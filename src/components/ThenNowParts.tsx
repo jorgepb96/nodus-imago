@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, ExternalLink, Globe, Pause, Play, ZoomIn, ZoomOut } from "lucide-react";
 import type { CommonsPhoto } from "../../shared/commons";
 import {
+  chronology,
   dividerMask,
   dividerSegment,
   matrix3d,
@@ -20,18 +21,22 @@ import {
 import { useT } from "../i18n";
 import { Button, Modal } from "./ui";
 
-/** Measures an element's box as it changes. */
+/**
+ * Measures an element's box as it changes. The element may appear after the
+ * component that measures it (a step shown later): it is watched from the
+ * moment it is attached.
+ */
 export function useBox<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  const [el, setEl] = useState<T | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const observer = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
-  return [ref, box] as const;
+  }, [el]);
+  /** The ref to attach, the box, and the element itself (for handlers). */
+  return [setEl, box, el] as const;
 }
 /** The largest box of this aspect that fits. */
 export function fit(aspect: number, room: { w: number; h: number }) {
@@ -110,14 +115,18 @@ export function CompareStage({
   };
   const segment = mode === "divider" && settings.line ? dividerSegment({ x: 0, y: 0, w: size.w, h: size.h }, settings.angle, settings.split) : null;
   const label = (i: number) => layers[i]?.label.trim();
+  const order = chronology(layers);
   let content: ReactNode;
   if (mode === "single") content = <LayerImage layer={layers[only!]} url={urls[only!]} matrix={view(only!)} />;
   else if (mode === "sequence") {
+    // Through time: the position on the slider is a place in the chronology.
     const time = Math.min(n - 1, Math.max(0, settings.time));
-    const i = Math.floor(time),
-      f = time - i;
+    const k = Math.floor(time),
+      f = time - k;
+    const at = order[k],
+      next = order[k + 1];
     content = layers.map((l, j) =>
-      j === i || (j === i + 1 && f > 0) ? <LayerImage key={l.id} layer={l} url={urls[j]} matrix={view(j)} style={{ opacity: j === i ? 1 : f }} /> : null,
+      j === at || (j === next && f > 0) ? <LayerImage key={l.id} layer={l} url={urls[j]} matrix={view(j)} style={{ opacity: j === at ? 1 : f }} /> : null,
     );
   } else {
     const top: React.CSSProperties =
@@ -144,7 +153,7 @@ export function CompareStage({
   }
   const shownLabel = (): [string | undefined, string | undefined] => {
     if (mode === "single") return [label(only!), undefined];
-    if (mode === "sequence") return [label(Math.round(Math.min(n - 1, settings.time))), undefined];
+    if (mode === "sequence") return [label(order[Math.round(Math.min(n - 1, settings.time))]), undefined];
     if (mode === "blink") return [label(blinkOn ? b : a), undefined];
     return [label(a), label(b)];
   };
@@ -238,7 +247,7 @@ export function PointPane({
   testId: string;
 }) {
   const t = useT();
-  const [frame, room] = useBox<HTMLDivElement>();
+  const [frame, room, frameEl] = useBox<HTMLDivElement>();
   const base = fit(size.w / size.h, room);
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
   const [loupe, setLoupe] = useState<{ pt: Pt } | null>(null);
@@ -248,7 +257,7 @@ export function PointPane({
     top = (room.h - base.h) / 2;
   const box = { x: left * view.zoom + view.x, y: top * view.zoom + view.y, w: base.w * view.zoom, h: base.h * view.zoom };
   const toPt = (clientX: number, clientY: number): Pt => {
-    const r = frame.current!.getBoundingClientRect();
+    const r = frameEl!.getBoundingClientRect();
     return [Math.min(1, Math.max(0, (clientX - r.left - box.x) / box.w)), Math.min(1, Math.max(0, (clientY - r.top - box.y) / box.h))];
   };
   const clamp = (v: { zoom: number; x: number; y: number }) => {
@@ -263,7 +272,7 @@ export function PointPane({
     });
   useEffect(() => setView({ zoom: 1, x: 0, y: 0 }), [url]);
   useEffect(() => {
-    const el = frame.current;
+    const el = frameEl;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -319,7 +328,7 @@ export function PointPane({
           setLoupe(null);
           if (a?.kind === "pan" && !a.moved) {
             const pt = toPt(e.clientX, e.clientY);
-            const r = frame.current!.getBoundingClientRect();
+            const r = frameEl!.getBoundingClientRect();
             const x = e.clientX - r.left,
               y = e.clientY - r.top;
             if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) onAdd(pt);
@@ -347,7 +356,7 @@ export function PointPane({
             onPointerDown={(e) => {
               if (p.pending) return;
               e.stopPropagation();
-              frame.current!.setPointerCapture(e.pointerId);
+              frameEl!.setPointerCapture(e.pointerId);
               action.current = { kind: "point", index: i };
               onSelect(i);
               setLoupe({ pt: p.pt });
@@ -510,6 +519,9 @@ export function ExportThenNow({ preview, layers, onClose, onExport }: { preview:
           )}
         </label>
         {kind !== "still" && <p className="hint">{t("Las animaciones se guardan a 1200 px como máximo, para que pesen poco al compartirlas.")}</p>}
+        {kind === "fade" && moving === "gif" && (
+          <p className="hint">{t("Un fundido en GIF pesa varios megas y se guarda a 800 px; en WebP animado ocupa unas cinco veces menos y conserva la calidad.")}</p>
+        )}
         {error && <p className="restoration-error">{t(error)}</p>}
       </div>
       <footer>

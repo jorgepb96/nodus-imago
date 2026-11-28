@@ -3721,7 +3721,7 @@ const en: Record<string, string> = {
   "Año o fecha": "Year or date",
   "Años sobre las imágenes": "Years on the images",
   "Borde suave": "Soft edge",
-  "Busca alrededor de cada punto de la imagen la posición que mejor encaja con la referencia. Mueve los puntos unos pocos píxeles como mucho.": "Looks around each point of the image for the position that best matches the reference. Points move a few pixels at most.",
+  "Busca alrededor de cada punto la posición que mejor encaja con la referencia y lo mueve unos pocos píxeles. Funciona mejor entre fotografías parecidas; si no está seguro, no mueve nada.": "Looks around each point for the position that best matches the reference and moves it a few pixels. Works best between similar photographs; when it is not sure, it moves nothing.",
   "Buscar en Wikimedia Commons": "Search Wikimedia Commons",
   "Buscar en mis bases de datos": "Search my databases",
   "Compara esta fotografía con otras del mismo lugar, antiguas o actuales: alinéalas y monta una imagen de antes y ahora.": "Compare this photograph with others of the same place, old or recent: align them and compose a then-and-now image.",
@@ -3781,7 +3781,7 @@ const en: Record<string, string> = {
   "Muestra solo la parte del lugar que aparece en todas las imágenes comparadas.": "Shows only the part of the place every compared image covers.",
   "Mueve el control para pasar de una época a la siguiente.": "Move the slider to go from one period to the next.",
   "Máquina de escribir": "Typewriter",
-  "No se ha encontrado un ajuste más preciso: los puntos se quedan donde estaban.": "No closer fit was found: the points stay where they were.",
+  "No se ha encontrado un ajuste más fiable, así que los puntos se quedan donde estaban. Es lo habitual entre fotografías muy distintas (una copia antigua impresa y una foto digital actual).": "No more reliable fit was found, so the points stay where they were. This is usual between very different photographs (an old printed copy and a present-day digital photo).",
   "Nueva composición": "New composition",
   "Orientación": "Orientation",
   "Parpadeo": "Blink",
@@ -3832,6 +3832,10 @@ const en: Record<string, string> = {
   "este lugar": "this place",
   "pareja": "pair",
   "{n} parejas de puntos": "{n} point pairs",
+  "Tamaño": "Size",
+  "1 imagen": "1 image",
+  "Ya está en la composición": "Already in the composition",
+  "Un fundido en GIF pesa varios megas y se guarda a 800 px; en WebP animado ocupa unas cinco veces menos y conserva la calidad.": "A GIF fade weighs several megabytes and is saved at 800 px; as an animated WebP it takes about a fifth of the space and keeps its quality.",
   "Tonos medios": "Midtones",
 };
 Object.assign(en, backendEn);

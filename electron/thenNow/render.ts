@@ -5,6 +5,7 @@
 import sharp, { type Sharp } from "sharp";
 import {
   apply,
+  chronology,
   designArea,
   designLayout,
   dividerWeight,
@@ -189,12 +190,12 @@ export function layoutFor(c: ThenNowComposition, s: Scene, longSide: number, des
  * The frames of an animation: the divider sweeping across and back, or a
  * fade through every image, with a pause on each.
  */
-export async function animationFrames(c: ThenNowComposition, s: Scene, kind: "sweep" | "fade", longSide: number): Promise<{ frames: Buffer[]; delay: number[] }> {
+export async function animationFrames(c: ThenNowComposition, s: Scene, kind: "sweep" | "fade", longSide: number, fadeSteps = 10): Promise<{ frames: Buffer[]; delay: number[] }> {
   const frames: Buffer[] = [],
     delay: number[] = [];
   const encode = async (p: Sharp) => p.png({ compressionLevel: 1 }).toBuffer();
   if (kind === "sweep") {
-    const steps = 28;
+    const steps = 20;
     // Ease in and out, from 8 % to 92 % and back, pausing at each end.
     const at = (k: number) => 0.08 + 0.84 * (0.5 - 0.5 * Math.cos(Math.PI * k));
     const positions = [...Array.from({ length: steps + 1 }, (_, i) => at(i / steps)), ...Array.from({ length: steps - 1 }, (_, i) => at(1 - (i + 1) / steps))];
@@ -220,9 +221,12 @@ export async function animationFrames(c: ThenNowComposition, s: Scene, kind: "sw
       ],
     };
   };
-  const steps = 10;
-  for (let i = 0; i < n; i++) {
-    const next = (i + 1) % n;
+  const steps = fadeSteps;
+  // Through time, then back to the start.
+  const order = chronology(c.layers);
+  for (let k = 0; k < n; k++) {
+    const i = order[k],
+      next = order[(k + 1) % n];
     frames.push(await encode(await renderLayout(s, withLabel(c.layers[i].label), () => ({ kind: "blend", a: i, b: next, t: 0 }))));
     delay.push(1400);
     for (let k = 1; k < steps; k++) {
@@ -255,12 +259,45 @@ function gradient(g: Float32Array, w: number, h: number): Float32Array {
 }
 
 export type Refined = { points: PointPair[]; moved: (number | null)[] };
+
+/** Normalised cross-correlation of a template with an image around a centre, for every shift in ±search. */
+function correlate(T: Float32Array, norm: number, G: Float32Array, W: number, cx: number, cy: number, patch: number, search: number): Float32Array {
+  const size = (2 * patch + 1) ** 2,
+    side = 2 * search + 1;
+  const scores = new Float32Array(side * side);
+  for (let oy = -search; oy <= search; oy++)
+    for (let ox = -search; ox <= search; ox++) {
+      let m = 0;
+      for (let dy = -patch; dy <= patch; dy++) {
+        const row = (cy + oy + dy) * W + cx + ox;
+        for (let dx = -patch; dx <= patch; dx++) m += G[row + dx];
+      }
+      m /= size;
+      let num = 0,
+        den = 0;
+      for (let dy = -patch, t = 0; dy <= patch; dy++) {
+        const row = (cy + oy + dy) * W + cx + ox;
+        for (let dx = -patch; dx <= patch; dx++, t++) {
+          const v = G[row + dx] - m;
+          num += T[t] * v;
+          den += v * v;
+        }
+      }
+      scores[(oy + search) * side + ox + search] = den > 0 ? num / Math.sqrt(norm * den) : 0;
+    }
+  return scores;
+}
+
 /**
  * Moves each point of the image (not the reference's) to where the patch
  * around the reference point matches best, within a small window: the image
  * is first laid on the reference with the current points, so the patches are
- * compared at the same scale and angle. Needs two pairs or more. A point
- * whose patch is flat, or that matches nowhere clearly, is left as it was.
+ * compared at the same scale and angle. Needs two pairs or more.
+ *
+ * A point is left where it was when the match would be a guess: on a flat
+ * patch (sky, a wall), on a straight edge (it could slide along it), when
+ * the best match is weak, or when another place a few pixels away matches
+ * almost as well.
  */
 export function refinePoints(refImg: Img, ref: ThenNowLayer, img: Img, layer: ThenNowLayer, rounds = 2): Refined {
   let points = layer.points.map((p) => ({ ref: [...p.ref] as [number, number], img: [...p.img] as [number, number] }));
@@ -269,67 +306,90 @@ export function refinePoints(refImg: Img, ref: ThenNowLayer, img: Img, layer: Th
   const W = refImg.w,
     H = refImg.h;
   const k = W / ref.width; // reference pixels → analysis pixels
-  const R = gradient(grey(refImg), W, H);
-  const patch = Math.max(8, Math.round(Math.min(W, H) * 0.022)),
+  const grey0 = grey(refImg);
+  const R = gradient(grey0, W, H);
+  const base = Math.max(8, Math.round(Math.min(W, H) * 0.022)),
     search = Math.max(10, Math.round(Math.min(W, H) * 0.035));
+  /** How corner-like a patch of the reference is: the smaller eigenvalue of its structure tensor, and its ratio to the larger. */
+  const corner = (cx: number, cy: number, patch: number) => {
+    let a = 0,
+      b = 0,
+      c = 0;
+    for (let y = cy - patch; y <= cy + patch; y++)
+      for (let x = cx - patch; x <= cx + patch; x++) {
+        const i = y * W + x;
+        const gx = grey0[i + 1] - grey0[i - 1],
+          gy = grey0[i + W] - grey0[i - W];
+        a += gx * gx;
+        b += gx * gy;
+        c += gy * gy;
+      }
+    const n = (2 * patch + 1) ** 2;
+    (a /= n), (b /= n), (c /= n);
+    const tr = a + c,
+      det = a * c - b * b,
+      disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
+    const max = tr / 2 + disc,
+      min = tr / 2 - disc;
+    return { min, ratio: max > 0 ? min / max : 0 };
+  };
   for (let round = 0; round < rounds; round++) {
     const toRef = fitTransform(points, { w: layer.width, h: layer.height }, { w: ref.width, h: ref.height });
     const inv = invert(toRef);
     if (!inv) break;
-    // The image laid on the reference, at the analysis size.
+    // The image laid on the reference, at the analysis size (black where it does not reach).
     const warped = new Float32Array(W * H);
     const sample = sampler(img, layer, toRef);
     const px = new Float32Array(3);
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++)
-        warped[y * W + x] = sample((x + 0.5) / k, (y + 0.5) / k, px, 0) ? 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2] : NaN;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Number.isNaN(warped[y * W + x])) warped[y * W + x] = 0;
+        warped[y * W + x] = sample((x + 0.5) / k, (y + 0.5) / k, px, 0) ? 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2] : 0;
     const G = gradient(warped, W, H);
     points = points.map((p, n) => {
-      const cx = Math.round(p.ref[0] * W),
-        cy = Math.round(p.ref[1] * H);
-      if (cx - patch - search < 1 || cy - patch - search < 1 || cx + patch + search >= W - 1 || cy + patch + search >= H - 1) return p;
-      // The reference patch, centred and scaled.
-      const size = (2 * patch + 1) ** 2;
-      const T = new Float32Array(size);
-      let mean = 0;
-      for (let dy = -patch, t = 0; dy <= patch; dy++) for (let dx = -patch; dx <= patch; dx++, t++) mean += T[t] = R[(cy + dy) * W + cx + dx];
-      mean /= size;
-      let norm = 0;
-      for (let t = 0; t < size; t++) norm += (T[t] -= mean) ** 2;
-      // A flat patch (sky, a wall) has nothing to match.
-      if (Math.sqrt(norm / size) < 6) return p;
-      const scores = new Float32Array((2 * search + 1) ** 2);
-      let best = -1,
-        bx = 0,
-        by = 0;
-      for (let oy = -search; oy <= search; oy++)
-        for (let ox = -search; ox <= search; ox++) {
-          let m = 0;
-          for (let dy = -patch; dy <= patch; dy++) for (let dx = -patch; dx <= patch; dx++) m += G[(cy + oy + dy) * W + cx + ox + dx];
-          m /= size;
-          let num = 0,
-            den = 0;
-          for (let dy = -patch, t = 0; dy <= patch; dy++)
-            for (let dx = -patch; dx <= patch; dx++, t++) {
-              const v = G[(cy + oy + dy) * W + cx + ox + dx] - m;
-              num += T[t] * v;
-              den += v * v;
-            }
-          const score = den > 0 ? num / Math.sqrt(norm * den) : 0;
-          scores[(oy + search) * (2 * search + 1) + ox + search] = score;
-          if (score > best) (best = score), (bx = ox), (by = oy);
-        }
-      if (best < 0.45) return p;
-      // Sub-pixel: a parabola through the best score and its neighbours.
-      const at = (ox: number, oy: number) => (Math.abs(ox) <= search && Math.abs(oy) <= search ? scores[(oy + search) * (2 * search + 1) + ox + search] : best);
-      const sub = (l: number, c: number, r: number) => (l - 2 * c + r < 0 ? (0.5 * (l - r)) / (l - 2 * c + r) : 0);
-      const fx = bx + Math.max(-0.5, Math.min(0.5, sub(at(bx - 1, by), best, at(bx + 1, by)))),
-        fy = by + Math.max(-0.5, Math.min(0.5, sub(at(bx, by - 1), best, at(bx, by + 1))));
-      if (Math.abs(bx) === search || Math.abs(by) === search) return p;
-      const [ix, iy] = apply(inv, (cx + fx) / k, (cy + fy) / k);
-      moved[n] = (moved[n] ?? 0) + Math.hypot(fx, fy) / k;
-      return { ref: p.ref, img: [Math.min(1, Math.max(0, ix / layer.width)), Math.min(1, Math.max(0, iy / layer.height))] as [number, number] };
+      // The reference point, continuous and as the pixel it falls in.
+      const fx0 = p.ref[0] * W - 0.5,
+        fy0 = p.ref[1] * H - 0.5;
+      const cx = Math.round(fx0),
+        cy = Math.round(fy0);
+      for (const patch of [base, base * 2]) {
+        if (cx - patch - search < 2 || cy - patch - search < 2 || cx + patch + search >= W - 2 || cy + patch + search >= H - 2) continue;
+        const shape = corner(cx, cy, patch);
+        // Flat, or a straight edge only: try a larger patch, then give up.
+        if (shape.min < 25 || shape.ratio < 0.12) continue;
+        const size = (2 * patch + 1) ** 2;
+        const T = new Float32Array(size);
+        let mean = 0;
+        for (let dy = -patch, t = 0; dy <= patch; dy++) for (let dx = -patch; dx <= patch; dx++, t++) mean += T[t] = R[(cy + dy) * W + cx + dx];
+        mean /= size;
+        let norm = 0;
+        for (let t = 0; t < size; t++) norm += (T[t] -= mean) ** 2;
+        if (norm <= 0) continue;
+        const scores = correlate(T, norm, G, W, cx, cy, patch, search);
+        const side = 2 * search + 1;
+        let best = -1,
+          bx = 0,
+          by = 0;
+        for (let oy = -search; oy <= search; oy++)
+          for (let ox = -search; ox <= search; ox++) {
+            const v = scores[(oy + search) * side + ox + search];
+            if (v > best) (best = v), (bx = ox), (by = oy);
+          }
+        // Another place 3 px or more away that matches almost as well: ambiguous.
+        let rival = -1;
+        for (let oy = -search; oy <= search; oy++)
+          for (let ox = -search; ox <= search; ox++)
+            if (Math.max(Math.abs(ox - bx), Math.abs(oy - by)) >= 3) rival = Math.max(rival, scores[(oy + search) * side + ox + search]);
+        if (best < 0.5 || best - rival < 0.04 || Math.abs(bx) === search || Math.abs(by) === search) break;
+        // Sub-pixel: a parabola through the best score and its neighbours.
+        const at = (ox: number, oy: number) => scores[(oy + search) * side + ox + search];
+        const sub = (l: number, c: number, r: number) => (l - 2 * c + r < 0 ? (0.5 * (l - r)) / (l - 2 * c + r) : 0);
+        const dx = bx + Math.max(-0.5, Math.min(0.5, sub(at(bx - 1, by), best, at(bx + 1, by)))),
+          dy = by + Math.max(-0.5, Math.min(0.5, sub(at(bx, by - 1), best, at(bx, by + 1))));
+        const [ix, iy] = apply(inv, (fx0 + 0.5 + dx) / k, (fy0 + 0.5 + dy) / k);
+        moved[n] = (moved[n] ?? 0) + Math.hypot(dx, dy) / k;
+        return { ref: p.ref, img: [Math.min(1, Math.max(0, ix / layer.width)), Math.min(1, Math.max(0, iy / layer.height))] as [number, number] };
+      }
+      return p;
     });
   }
   return { points, moved };

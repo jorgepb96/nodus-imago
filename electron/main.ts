@@ -26,7 +26,7 @@ import { runCalc, sandboxScript } from "./chat/sandbox";
 import { McpHost } from "./mcp/server";
 import { McpTunnel } from "./mcp/tunnel";
 import { isMcpTunnelDiagnosticsUrl } from "../shared/mcpTunnel";
-import { commonsQuery, parseCommons, type CommonsPhoto } from "../shared/commons";
+import { commonsError, commonsQuery, parseCommons, type CommonsPhoto } from "../shared/commons";
 import {
   AUTHORITY_SOURCES,
   fitsKind,
@@ -959,14 +959,24 @@ app.whenReady().then(async () => {
       if (command === "commonsNearby") {
         // Only the place's coordinates are sent, and only when the user asks.
         const data = safe as { latitude: number; longitude: number; radius?: number };
-        const response = await fetch(commonsQuery(data.latitude, data.longitude, data.radius), {
-          headers: { "User-Agent": WIKIMEDIA_USER_AGENT },
-          signal: AbortSignal.timeout(20_000),
-        }).catch(() => {
-          throw new Error("No se pudo conectar con Wikimedia Commons.");
-        });
-        if (!response.ok) throw new Error(`Wikimedia Commons: HTTP ${response.status}`);
-        return parseCommons(await response.json(), data, metres);
+        // Commons' search is sometimes too busy and answers with an error
+        // instead of photographs: that is tried again, never shown as «none nearby».
+        for (let attempt = 0; ; attempt++) {
+          const response = await fetch(commonsQuery(data.latitude, data.longitude, data.radius), {
+            headers: { "User-Agent": WIKIMEDIA_USER_AGENT },
+            signal: AbortSignal.timeout(20_000),
+          }).catch(() => {
+            throw new Error("No se pudo conectar con Wikimedia Commons.");
+          });
+          const busy = response.status === 429 || response.status === 503;
+          if (!response.ok && !busy) throw new Error(`Wikimedia Commons: HTTP ${response.status}`);
+          const json = busy ? null : await response.json();
+          const problem = busy ? "busy" : commonsError(json);
+          if (!problem) return parseCommons(json, data, metres);
+          if (problem === "other") throw new Error("Wikimedia Commons no ha podido responder. Inténtalo de nuevo más tarde.");
+          if (attempt >= 3) throw new Error("Wikimedia Commons está muy ocupado ahora mismo. Inténtalo de nuevo en unos segundos.");
+          await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        }
       }
       if (command === "thenNowAddFiles") {
         const result = await dialog.showOpenDialog(window, {
@@ -981,14 +991,15 @@ app.whenReady().then(async () => {
       if (command === "thenNowCommons") {
         // The photograph the researcher chose, from Wikimedia's servers only.
         const photo = (safe as { photo: CommonsPhoto }).photo;
-        const allowed = (url: string) => /^https:\/\/upload\.wikimedia\.org\//.test(url);
+        const allowed = (url: string) => /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(url);
         if (!allowed(photo.large)) throw new Error("Solo se descargan fotografías de Wikimedia Commons.");
-        // A larger thumbnail when there is one; the size shown otherwise.
-        const candidates = [photo.large.replace(/\/\d+px-/, "/2560px-"), photo.large];
+        // The largest of the thumbnail server's standard sizes it has (it answers
+        // other sizes, and those larger than the original, with an error page).
+        const candidates = [photo.large.replace(/\/\d+px-/, "/2560px-"), photo.large.replace(/\/\d+px-/, "/1280px-"), photo.large];
         let bytes: Buffer | null = null;
         for (const url of [...new Set(candidates)]) {
           const response = await fetch(url, { headers: { "User-Agent": WIKIMEDIA_USER_AGENT }, signal: AbortSignal.timeout(60_000) }).catch(() => null);
-          if (!response?.ok || !allowed(response.url || url)) continue;
+          if (!response?.ok || !allowed(response.url || url) || !(response.headers.get("content-type") ?? "").startsWith("image/")) continue;
           const length = Number(response.headers.get("content-length") ?? 0);
           if (length > 60_000_000) continue;
           bytes = Buffer.from(await response.arrayBuffer());

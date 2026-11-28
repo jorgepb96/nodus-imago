@@ -443,8 +443,28 @@ export function yearLabel(date: string | null | undefined, year?: number | null)
   return y ? y[1] : text.slice(0, 24);
 }
 /** The subtitle a composition starts with: «1932 · 2024», or the years of every layer. */
+/** The first year written in a label, if any. */
+export function labelYear(label: string): number | null {
+  const y = /-?\b(\d{3,4})\b/.exec(label);
+  return y ? Number(y[1]) : null;
+}
+/**
+ * The order of the layers in time: by the year in their labels, when every
+ * one has a year; otherwise the order the researcher gave them, which is
+ * never second-guessed. Ties keep their order.
+ */
+export function chronology(layers: ThenNowLayer[]): number[] {
+  const years = layers.map((l) => labelYear(l.label));
+  const order = layers.map((_, i) => i);
+  if (years.some((y) => y === null)) return order;
+  return order.sort((a, b) => years[a]! - years[b]! || a - b);
+}
+/** The years of the layers, in time: «1932 · 1965 · 2024». */
 export function yearsLine(layers: ThenNowLayer[]): string {
-  return layers.map((l) => l.label.trim()).filter(Boolean).join(" · ");
+  return chronology(layers)
+    .map((i) => layers[i].label.trim())
+    .filter(Boolean)
+    .join(" · ");
 }
 /** Credits, one line per distinct source. */
 export function creditsLine(layers: ThenNowLayer[]): string {
@@ -460,6 +480,8 @@ export type PanelView =
 export type LayoutItem =
   | { kind: "rect"; box: Rect; fill: string; stroke?: string; strokeWidth?: number; radius?: number }
   | { kind: "circle"; cx: number; cy: number; r: number; fill: string }
+  /** A dark gradient at the foot of a picture, so text over it reads on any photograph. */
+  | { kind: "scrim"; box: Rect }
   | { kind: "line"; x1: number; y1: number; x2: number; y2: number; color: string; width: number; shadow?: boolean }
   | { kind: "panel"; box: Rect; view: PanelView }
   | {
@@ -491,7 +513,7 @@ type FrameSpec = { bg: string; ink: string; muted: string; side: number; top: nu
 function frameSpec(frame: FrameStyle): FrameSpec {
   switch (frame) {
     case "line":
-      return { bg: "#1b1b1b", ink: "#1b1b1b", muted: "#555", side: 0.008, top: 0.008, bottom: 0.008, textOnImage: true };
+      return { bg: "#1b1b1b", ink: "#f2f2f2", muted: "#bdbdbd", side: 0.008, top: 0.008, bottom: 0.008, textOnImage: true };
     case "mat":
       return { bg: "#f5f1e8", ink: "#2b2620", muted: "#6f665a", side: 0.07, top: 0.07, bottom: 0.07, rule: "#cfc6b4", textOnImage: false };
     case "polaroid":
@@ -501,7 +523,7 @@ function frameSpec(frame: FrameStyle): FrameSpec {
     case "dark":
       return { bg: "#141414", ink: "#f0ede6", muted: "#a5a097", side: 0.06, top: 0.06, bottom: 0.06, rule: "#3a3a3a", textOnImage: false };
     default:
-      return { bg: "#000000", ink: "#ffffff", muted: "#dddddd", side: 0, top: 0, bottom: 0, textOnImage: true };
+      return { bg: "#000000", ink: "#f2f2f2", muted: "#bdbdbd", side: 0, top: 0, bottom: 0, textOnImage: true };
   }
 }
 /** The templates that need three images or more, and those that compare two. */
@@ -545,9 +567,9 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
     const w = (W - gap * (cols - 1)) / cols,
       h = w / A;
     H = rows * h + (rows - 1) * gap;
-    layers.forEach((_, i) => {
-      const r = Math.floor(i / cols),
-        c = i % cols;
+    chronology(layers).forEach((i, k) => {
+      const r = Math.floor(k / cols),
+        c = k % cols;
       // The last row, if shorter, is centred.
       const inRow = r === rows - 1 ? n - r * cols : cols;
       const offset = ((cols - inRow) * (w + gap)) / 2;
@@ -558,7 +580,7 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
       h = w / A;
     // Room under the images for the time line.
     H = h + 90;
-    layers.forEach((_, i) => cells.push({ box: { x: i * (w + gap), y: 0, w, h }, view: { kind: "layer", layer: i }, labels: [{ text: label(i), at: "under" }] }));
+    chronology(layers).forEach((i, k) => cells.push({ box: { x: k * (w + gap), y: 0, w, h }, view: { kind: "layer", layer: i }, labels: [{ text: label(i), at: "under" }] }));
   } else if (template === "window") {
     H = W / A;
     cells.push({
@@ -578,15 +600,18 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
       ],
     });
   }
-  // Texts around (or over) the content.
+  // Texts around the content, or over it: only a single picture has room for them.
+  const overlay = spec.textOnImage && (template === "divider" || template === "fade" || template === "window");
   const title = d.title.trim(),
     subtitle = d.subtitle.trim(),
     credits = d.credits ? creditsLine(layers) : "";
+  // Type a little larger on small, square layouts and smaller on long ones; the bands follow it.
+  const fontScale = Math.max(0.75, Math.min(1.25, Math.sqrt(1000 / Math.max(W, H)) * 1.1));
   const titleSize = 40,
     subSize = 24,
     creditSize = 15;
-  const header = !spec.textOnImage && d.frame !== "polaroid" && d.frame !== "archive" && (title || subtitle) ? (title ? titleSize * 1.5 : 0) + (subtitle ? subSize * 1.6 : 0) + 18 : 0;
-  const footer = !spec.textOnImage && credits ? creditSize * 2.4 : 0;
+  const header = !overlay && d.frame !== "polaroid" && d.frame !== "archive" && (title || subtitle) ? ((title ? titleSize * 1.5 : 0) + (subtitle ? subSize * 1.6 : 0)) * fontScale + 18 + (spec.top ? 0 : 24) : 0;
+  const footer = !overlay && credits ? creditSize * 2.4 * fontScale : 0;
   const archiveBar = d.frame === "archive" ? 130 + (credits ? creditSize * 1.6 : 0) : 0;
   const side = spec.side * W,
     top = spec.top * W + header,
@@ -598,7 +623,6 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
   const items: LayoutItem[] = [];
   const ox = side,
     oy = top;
-  const fontScale = Math.max(0.75, Math.min(1.25, Math.sqrt(1000 / Math.max(totalW, totalH)) * 1.1));
   const fs = (v: number) => S(v * fontScale);
   if (d.frame === "mat" || d.frame === "dark") {
     const inset = 10;
@@ -624,8 +648,8 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
       if (l.at === "under") {
         const cx = box.x + box.w / 2,
           lineY = S(oy + H - 90 + 34);
-        items.push({ kind: "circle", cx, cy: lineY, r: S(7), fill: spec.textOnImage ? "#ffffff" : spec.ink });
-        items.push({ kind: "text", x: cx, y: lineY + S(44), text: l.text, size: fs(26), color: spec.textOnImage ? "#ffffff" : spec.ink, anchor: "middle", weight: 600 });
+        items.push({ kind: "circle", cx, cy: lineY, r: S(7), fill: spec.ink });
+        items.push({ kind: "text", x: cx, y: lineY + S(44), text: l.text, size: fs(26), color: spec.ink, anchor: "middle", weight: 600 });
         continue;
       }
       const right = l.at === "tr" || l.at === "br",
@@ -650,17 +674,22 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
     items.splice(
       items.findIndex((i) => i.kind === "circle" && i.cy === y),
       0,
-      { kind: "line", x1: S(ox + first.x + first.w / 2), y1: y, x2: S(ox + last.x + last.w / 2), y2: y, color: spec.textOnImage ? "#ffffff" : spec.ink, width: S(2) },
+      { kind: "line", x1: S(ox + first.x + first.w / 2), y1: y, x2: S(ox + last.x + last.w / 2), y2: y, color: spec.ink, width: S(2) },
     );
   }
   // Title, subtitle and credits.
   const textW = S(W);
-  if (spec.textOnImage) {
+  if (overlay) {
     // Over the image: the title at the foot (above the labels), the credits along the bottom edge.
     const room = credits ? fs(creditSize) * 2.2 : 0;
-    const foot = S(oy + (template === "strip" ? H - 90 : H));
+    const foot = S(oy + H);
+    if (title || subtitle || credits) {
+      const reach = (title ? fs(titleSize) * 1.6 : 0) + (subtitle ? fs(subSize) * 1.6 : 0) + room + S(60);
+      // First of what goes over the picture: labels and lines stay on top of it.
+      items.unshift({ kind: "scrim", box: { x: S(ox), y: Math.max(S(oy), foot - reach), w: S(W), h: Math.min(reach, foot - S(oy)) } });
+    }
     if (title || subtitle) {
-      const base = foot - S(d.labels && template !== "divider" && template !== "fade" && template !== "window" ? 70 : 28) - room;
+      const base = foot - S(28) - room;
       if (subtitle) items.push({ kind: "text", x: S(ox + 30), y: base, text: subtitle, size: fs(subSize), color: "#ffffff", anchor: "start", shadow: true, maxWidth: textW * 0.9 });
       if (title) items.push({ kind: "text", x: S(ox + 30), y: base - (subtitle ? fs(subSize) * 1.5 : 0), text: title, size: fs(titleSize), color: "#ffffff", anchor: "start", weight: 600, shadow: true, maxWidth: textW * 0.9 });
     }
@@ -679,17 +708,20 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
     if (subtitle) items.push({ kind: "text", x: S(ox + W - 4), y: y0 + S(34), text: subtitle, size: fs(26), color: spec.ink, anchor: "end", maxWidth: textW * 0.3 });
     if (credits) items.push({ kind: "text", x: S(ox + 4), y: y0 + S(78), text: credits, size: fs(creditSize), color: spec.muted, anchor: "start", maxWidth: textW });
   } else {
-    let y = S(spec.top * W);
+    // A band above (title) and below (credits), in the frame's colours; a frameless image gets a margin for it.
+    let y = S(spec.top * W + (spec.top ? 0 : 12));
+    // Text never touches the edge of a frameless image.
+    const tx = S(ox + (spec.side < 0.02 ? 14 : 0));
     if (title) {
       y += fs(titleSize);
-      items.push({ kind: "text", x: S(ox), y, text: title, size: fs(titleSize), color: spec.ink, anchor: "start", weight: 600, maxWidth: textW });
+      items.push({ kind: "text", x: tx, y, text: title, size: fs(titleSize), color: spec.ink, anchor: "start", weight: 600, maxWidth: textW });
       y += fs(titleSize) * 0.3;
     }
     if (subtitle) {
       y += fs(subSize) * 1.3;
-      items.push({ kind: "text", x: S(ox), y, text: subtitle, size: fs(subSize), color: spec.muted, anchor: "start", maxWidth: textW });
+      items.push({ kind: "text", x: tx, y, text: subtitle, size: fs(subSize), color: spec.muted, anchor: "start", maxWidth: textW });
     }
-    if (credits) items.push({ kind: "text", x: S(ox), y: S(oy + H + 18) + fs(creditSize) * 1.2, text: credits, size: fs(creditSize), color: spec.muted, anchor: "start", maxWidth: textW });
+    if (credits) items.push({ kind: "text", x: tx, y: S(oy + H) + fs(creditSize) * 1.7, text: credits, size: fs(creditSize), color: spec.muted, anchor: "start", maxWidth: textW });
   }
   return { width: Math.round(S(totalW)), height: Math.round(S(totalH)), background: spec.bg, items, font: d.font };
 }
@@ -705,7 +737,7 @@ export const xml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", 
 export function layoutSvg(layout: Layout, part: "under" | "over"): string {
   const family = FONT_FAMILIES[layout.font];
   const body: string[] = [];
-  const defs = `<defs><filter id="s" x="-20%" y="-50%" width="140%" height="200%"><feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#000" flood-opacity="0.65"/></filter></defs>`;
+  const defs = `<defs><filter id="s" x="-20%" y="-50%" width="140%" height="200%"><feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#000" flood-opacity="0.65"/></filter><linearGradient id="scrim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.62"/></linearGradient></defs>`;
   if (part === "under") body.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" fill="${layout.background}"/>`);
   for (const it of layout.items) {
     if (part === "under" && it.kind === "rect") {
@@ -714,11 +746,18 @@ export function layoutSvg(layout: Layout, part: "under" | "over"): string {
       );
     }
     if (part !== "over") continue;
-    if (it.kind === "circle") body.push(`<circle cx="${it.cx.toFixed(1)}" cy="${it.cy.toFixed(1)}" r="${it.r.toFixed(1)}" fill="${it.fill}"/>`);
-    if (it.kind === "line")
+    if (it.kind === "scrim")
       body.push(
-        `<line x1="${it.x1.toFixed(1)}" y1="${it.y1.toFixed(1)}" x2="${it.x2.toFixed(1)}" y2="${it.y2.toFixed(1)}" stroke="${it.color}" stroke-width="${it.width.toFixed(2)}" stroke-linecap="round"${it.shadow ? ' filter="url(#s)"' : ""}/>`,
+        `<rect x="${it.box.x.toFixed(1)}" y="${it.box.y.toFixed(1)}" width="${it.box.w.toFixed(1)}" height="${it.box.h.toFixed(1)}" fill="url(#scrim)"/>`,
       );
+    if (it.kind === "circle") body.push(`<circle cx="${it.cx.toFixed(1)}" cy="${it.cy.toFixed(1)}" r="${it.r.toFixed(1)}" fill="${it.fill}"/>`);
+    if (it.kind === "line") {
+      const at = `x1="${it.x1.toFixed(1)}" y1="${it.y1.toFixed(1)}" x2="${it.x2.toFixed(1)}" y2="${it.y2.toFixed(1)}" stroke-linecap="round"`;
+      // The shadow is a wider dark line beneath: a filter would erase a perfectly
+      // vertical or horizontal line (its bounding box has no width or height).
+      if (it.shadow) body.push(`<line ${at} stroke="#000" stroke-opacity="0.45" stroke-width="${(it.width + Math.max(2, it.width)).toFixed(2)}"/>`);
+      body.push(`<line ${at} stroke="${it.color}" stroke-width="${it.width.toFixed(2)}"/>`);
+    }
     if (it.kind === "text") {
       // Shrinks text that would run past its room (a rough measure: 0.56 em a letter).
       const estimate = it.text.length * it.size * (layout.font === "mono" ? 0.62 : 0.53) * (1 + (it.spacing ?? 0));

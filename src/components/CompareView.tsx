@@ -416,6 +416,7 @@ export function ImagePicker({
   title,
   action,
   equivalences = [],
+  takenLabel,
 }: {
   databases: DatabaseSummary[];
   taken: string[];
@@ -426,6 +427,8 @@ export function ImagePicker({
   action?: string;
   /** The equivalent fields of Settings, offered as filters across databases. */
   equivalences?: EquivalenceGroup[];
+  /** What an image already chosen says (translated); «Ya está en la mesa» by default. */
+  takenLabel?: string;
 }) {
   const t = useT();
   const [query, setQuery] = useState("");
@@ -543,7 +546,7 @@ export function ImagePicker({
               >
                 <Thumbnail id={image.id} revision={image.revision} alt={row.title} />
                 <span>{row.title}</span>
-                {used && <small>{t("Ya está en la mesa")}</small>}
+                {used && <small>{takenLabel ?? t("Ya está en la mesa")}</small>}
               </button>
             );
           })}

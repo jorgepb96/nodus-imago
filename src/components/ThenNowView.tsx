@@ -36,6 +36,7 @@ import {
   MAX_LAYERS,
   OUTPUT_SIZES,
   alignKind,
+  chronology,
   commonArea,
   creditsLine,
   designArea,
@@ -67,6 +68,10 @@ import { CommonsPicker, CompareStage, ExportThenNow, PointPane, fit, useBox, typ
 type Step = "align" | "compare" | "design";
 /** Where an image goes: the old one, the recent one, one more, or in place of one. */
 type Slot = "then" | "now" | "add" | `replace:${number}`;
+/** A composition is named after the place, when the record has one, and the old image. */
+const defaultName = (img: ThenNowImage | null | undefined) => [img?.place?.name, img?.caption].filter(Boolean).join(" · ");
+/** The title of the finished image: the place, or what the old image is. */
+const defaultTitle = (img: ThenNowImage | null | undefined, fallback: string) => img?.place?.name || img?.caption || fallback;
 const keyOf = (s: LayerSource) => (s.kind === "asset" ? `a:${s.assetId}` : `f:${s.hash}`);
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -193,7 +198,7 @@ function SavedList({
                 {cover ? <img src={cover.url} alt="" /> : <span className="tn-saved-blank" />}
                 <span>
                   <strong>{c.name || t("Sin título")}</strong>
-                  <small>{t("{n} imágenes").replace("{n}", String(c.layers))}</small>
+                  <small>{c.layers === 1 ? t("1 imagen") : t("{n} imágenes").replace("{n}", String(c.layers))}</small>
                 </span>
               </button>
               <button type="button" className="tn-saved-delete" aria-label={t("Eliminar")} data-tooltip={t("Eliminar")} onClick={() => onDelete(c)}>
@@ -287,9 +292,9 @@ export function ThenNowView({
       }),
     );
   }, [api, layers, images]);
-  // Saved a moment after each change.
+  // Saved a moment after each change, once it compares something (two images or more).
   useEffect(() => {
-    if (!comp || !comp.layers.length) return;
+    if (!comp || comp.layers.length < 2) return;
     const body = JSON.stringify({ name: comp.name, layers: comp.layers, compare: comp.compare, design: comp.design });
     if (body === saved.current) return;
     const timer = setTimeout(() => {
@@ -308,6 +313,24 @@ export function ThenNowView({
     }, 500);
     return () => clearTimeout(timer);
   }, [api, comp, loadList]);
+
+  // Leaving the section saves what was changed a moment ago and not saved yet.
+  const unsaved = useRef<ThenNowComposition | null>(null);
+  useEffect(() => {
+    unsaved.current = comp;
+  });
+  useEffect(
+    () => () => {
+      const c = unsaved.current;
+      if (!c || c.layers.length < 2) return;
+      const body = JSON.stringify({ name: c.name, layers: c.layers, compare: c.compare, design: c.design });
+      if (body === saved.current) return;
+      const { createdAt: _c, updatedAt: _u, id, ...rest } = c;
+      void _c, void _u;
+      void (saving.current ?? Promise.resolve()).then(() => api.call("thenNowSave", { ...rest, id: id || memory.comp?.id || null })).catch(() => {});
+    },
+    [api],
+  );
 
   // ---------------------------------------------------------------- changes
   const update = (patch: (c: ThenNowComposition) => ThenNowComposition) => setComp((c) => (c ? patch(c) : c));
@@ -388,7 +411,7 @@ export function ThenNowView({
       next = next.slice(0, MAX_LAYERS);
     }
     const reference = found.find((x) => x && keyOf(x.source) === keyOf(next[0].source));
-    const name = base.name || reference?.caption || "";
+    const name = base.name || defaultName(reference);
     const composed = reindex({ ...base, name }, next);
     setPast([]);
     setFuture([]);
@@ -396,7 +419,8 @@ export function ThenNowView({
     if (next.length >= 2) {
       const target = slot === "add" ? next.length - 1 : slot === "now" ? 1 : slot.startsWith("replace:") ? Number(slot.slice(8)) : 1;
       setAlignLayer(Math.max(1, Math.min(next.length - 1, target)));
-      if (!base.layers.length || base.layers.length < 2) setStep("align");
+      // A new image is not aligned yet: that is the next thing to do with it.
+      setStep("align");
     }
   };
   const addFiles = async (slot: Slot) => {
@@ -446,7 +470,7 @@ export function ThenNowView({
     setImages((current) => ({ ...current, [keyOf(img.source)]: img }));
     const fresh: ThenNowComposition = {
       id: "",
-      name: img.caption,
+      name: defaultName(img),
       layers: [layerFrom(img)],
       compare: { ...DEFAULT_COMPARE },
       design: { ...DEFAULT_DESIGN },
@@ -505,7 +529,7 @@ export function ThenNowView({
   };
   const close = () => {
     // A change made a moment ago is saved before leaving.
-    if (comp?.layers.length) {
+    if (comp && comp.layers.length >= 2) {
       const body = JSON.stringify({ name: comp.name, layers: comp.layers, compare: comp.compare, design: comp.design });
       if (body !== saved.current) {
         const { createdAt: _c, updatedAt: _u, id, ...rest } = comp;
@@ -598,7 +622,7 @@ export function ThenNowView({
       setNotice(
         moved.length
           ? t("Se han afinado {n} de {total} parejas de puntos.").replace("{n}", String(moved.length)).replace("{total}", String(r.points.length))
-          : "No se ha encontrado un ajuste más preciso: los puntos se quedan donde estaban.",
+          : "No se ha encontrado un ajuste más fiable, así que los puntos se quedan donde estaban. Es lo habitual entre fotografías muy distintas (una copia antigua impresa y una foto digital actual).",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -641,7 +665,7 @@ export function ThenNowView({
   // Filled in with what the images say, the first time the design is opened.
   useEffect(() => {
     if (step !== "design" || !comp || comp.design.title || comp.design.subtitle) return;
-    setDesign({ title: comp.name, subtitle: yearsLine(comp.layers) });
+    setDesign({ title: defaultTitle(reference, comp.name), subtitle: yearsLine(comp.layers) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, comp?.id]);
   useEffect(() => {
@@ -658,6 +682,16 @@ export function ThenNowView({
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, step, comp?.layers, comp?.design, comp?.compare.crop, n]);
+  // The subtitle the images gave follows them (a year written, an image added), until the researcher writes their own.
+  const years = yearsLine(layers);
+  const lastYears = useRef(years);
+  useEffect(() => {
+    const before = lastYears.current;
+    lastYears.current = years;
+    // Only a subtitle already written by the images: an empty one is filled when the design is first opened.
+    if (comp && before && before !== years && comp.design.subtitle === before) setDesign({ subtitle: years });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [years]);
   const designAspect = useMemo(() => {
     if (!comp || n < 2) return 4 / 3;
     const area = designArea(comp, transforms);
@@ -881,7 +915,8 @@ export function ThenNowView({
                   );
                 })}
               </ol>
-              {n < MAX_LAYERS && (
+              {/* With fewer than two, the places in the main view ask for them. */}
+              {n >= 2 && n < MAX_LAYERS && (
                 <div className="tn-add">
                   <Button onClick={() => setPicking(n === 0 ? "then" : n === 1 ? "now" : "add")} data-testid="then-now-add-database">
                     <ImageIcon size={14} />
@@ -935,7 +970,7 @@ export function ThenNowView({
                   </ul>
                 )}
                 <div className="row tn-align-actions">
-                  <Button disabled={pairs.length < 2 || refining} onClick={() => void refine()} data-testid="then-now-refine" data-tooltip={t("Busca alrededor de cada punto de la imagen la posición que mejor encaja con la referencia. Mueve los puntos unos pocos píxeles como mucho.")}>
+                  <Button disabled={pairs.length < 2 || refining} onClick={() => void refine()} data-testid="then-now-refine" data-tooltip={t("Busca alrededor de cada punto la posición que mejor encaja con la referencia y lo mueve unos pocos píxeles. Funciona mejor entre fotografías parecidas; si no está seguro, no mueve nada.")}>
                     <Wand2 size={14} />
                     {t(refining ? "Afinando…" : "Afinar puntos")}
                   </Button>
@@ -1000,7 +1035,7 @@ export function ThenNowView({
                 )}
                 {cmp.mode === "opacity" && slider("Transparencia de la segunda", 1 - cmp.opacity, 0, 1, 0.01, (v) => setCompare({ opacity: 1 - v }), `${Math.round((1 - cmp.opacity) * 100)} %`, "then-now-opacity")}
                 {cmp.mode === "lens" && slider("Tamaño de la lupa", cmp.lens, 0.05, 0.4, 0.01, (v) => setCompare({ lens: v }), `${Math.round(cmp.lens * 100)} %`)}
-                {cmp.mode === "sequence" && slider("Momento", cmp.time, 0, n - 1, 0.01, (v) => setCompare({ time: v }), layers[Math.round(cmp.time)]?.label || String(Math.round(cmp.time) + 1), "then-now-time")}
+                {cmp.mode === "sequence" && slider("Momento", cmp.time, 0, n - 1, 0.01, (v) => setCompare({ time: v }), layers[chronology(layers)[Math.round(cmp.time)]]?.label || String(Math.round(cmp.time) + 1), "then-now-time")}
                 <label className="check-label" data-tooltip={t("Muestra solo la parte del lugar que aparece en todas las imágenes comparadas.")}>
                   <input type="checkbox" checked={cmp.crop} onChange={(e) => setCompare({ crop: e.target.checked })} />
                   {t("Recortar a la zona común")}
@@ -1104,7 +1139,7 @@ export function ThenNowView({
                   {t("Subtítulo")}
                   <input value={design.subtitle} maxLength={300} onChange={(e) => setDesign({ subtitle: e.target.value })} />
                 </label>
-                <button type="button" className="link-button tn-refill" onClick={() => comp && setDesign({ title: comp.name, subtitle: yearsLine(layers) })}>
+                <button type="button" className="link-button tn-refill" onClick={() => comp && setDesign({ title: defaultTitle(reference, comp.name), subtitle: yearsLine(layers) })}>
                   {t("Rellenar con los datos de las imágenes")}
                 </button>
                 <label>
@@ -1314,6 +1349,7 @@ export function ThenNowView({
           equivalences={settings.fieldEquivalences ?? []}
           title={t(picking === "then" ? "Elegir la imagen antigua" : picking === "now" ? "Elegir la imagen actual" : "Elegir imágenes")}
           action={t("Elegir")}
+          takenLabel={t("Ya está en la composición")}
           onClose={() => setPicking(null)}
           onAdd={(ids) => {
             const slotNow = picking;
