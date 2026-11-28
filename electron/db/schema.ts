@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS option_restores(id INTEGER PRIMARY KEY,batch_id TEXT 
 CREATE INDEX IF NOT EXISTS option_restores_batch ON option_restores(batch_id);
 CREATE TABLE IF NOT EXISTS visual_maps(database_id TEXT PRIMARY KEY REFERENCES db_databases(id) ON DELETE CASCADE,key TEXT NOT NULL,created_at TEXT NOT NULL,data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS compare_boards(id TEXT PRIMARY KEY,name TEXT NOT NULL,asset_ids_json TEXT NOT NULL DEFAULT '[]',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS then_now_compositions(id TEXT PRIMARY KEY,name TEXT NOT NULL,data_json TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS then_now_files(hash TEXT PRIMARY KEY,name TEXT NOT NULL,file TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,date TEXT,credit TEXT,page TEXT,created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_folders(id TEXT PRIMARY KEY,parent_id TEXT REFERENCES chat_folders(id) ON DELETE CASCADE,name TEXT NOT NULL,color TEXT,icon TEXT,position INTEGER NOT NULL,created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_conversations(id TEXT PRIMARY KEY,title TEXT NOT NULL,folder_id TEXT REFERENCES chat_folders(id) ON DELETE SET NULL,database_ids_json TEXT NOT NULL,model_json TEXT,mode TEXT NOT NULL DEFAULT 'fast',pinned_at TEXT,archived INTEGER NOT NULL DEFAULT 0,messages_json TEXT NOT NULL DEFAULT '[]',message_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS chat_conversations_updated ON chat_conversations(archived,updated_at);

@@ -719,6 +719,32 @@ export type Commands = {
   valueClusters: { input: { columnId: string }; result: import("./cleanup").ValueCluster[] };
   valueCounts: { input: { columnId: string }; result: import("./cleanup").ValueCount[] };
   valueMerge: { input: { columnId: string; groups: { members: string[]; target: string }[] }; result: number };
+  /** «Antes y ahora»: compositions of photographs of one place, aligned and compared. */
+  thenNowList: { input: void; result: import("./thenNow").ThenNowSummary[] };
+  thenNowGet: { input: { id: string }; result: import("./thenNow").ThenNowComposition };
+  thenNowSave: {
+    input: Omit<import("./thenNow").ThenNowComposition, "id" | "createdAt" | "updatedAt"> & { id?: string | null };
+    result: import("./thenNow").ThenNowComposition;
+  };
+  thenNowDelete: { input: { id: string }; result: void };
+  thenNowImages: { input: { sources: import("./thenNow").LayerSource[] }; result: (import("./thenNow").ThenNowImage | null)[] };
+  /** Handled in the main process: asks for image files and keeps a copy of each. */
+  thenNowAddFiles: { input: void; result: import("./thenNow").ThenNowFile[] };
+  /** Handled in the main process: downloads a Wikimedia Commons photograph and keeps it. */
+  thenNowCommons: { input: { photo: import("./commons").CommonsPhoto }; result: import("./thenNow").ThenNowFile };
+  thenNowPreview: {
+    input: { session: string; composition: import("./thenNow").ThenNowComposition; maxSide?: number };
+    result: { name: string; width: number; height: number; ms: number };
+  };
+  thenNowRefine: {
+    input: { composition: import("./thenNow").ThenNowComposition; layer: number };
+    result: { points: import("./thenNow").PointPair[]; moved: (number | null)[] };
+  };
+  /** Handled in the main process: asks where to save the finished image. */
+  thenNowExport: {
+    input: { composition: import("./thenNow").ThenNowComposition; format: "png" | "jpeg" | "webp" | "gif"; animation?: "sweep" | "fade" | null };
+    result: string | null;
+  };
   /** Handled in the main process: present-day photographs near a place. */
   commonsNearby: {
     input: { latitude: number; longitude: number; radius?: number };
@@ -1191,6 +1217,8 @@ export interface ImagoApi {
     listener: (payload: {
       plan?: ImagePlan;
       queryImage?: { token: string; fileName: string };
+      /** Files dropped on «Antes y ahora», kept, and the place they were dropped on. */
+      thenNow?: { slot: string; files: import("./thenNow").ThenNowFile[] };
       error?: string;
     }) => void,
   ): () => void;

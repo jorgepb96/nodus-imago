@@ -43,6 +43,16 @@ export function commonsDate(text: string | null): string | null {
   const year = /\b(1[89]\d{2}|20\d{2})\b/.exec(text);
   return year ? year[1] : null;
 }
+/**
+ * An error the API answered with instead of results: «busy» when its search
+ * is overloaded or asks to slow down (worth trying again in a moment), or
+ * «other». An answer without results is not an error: there are none nearby.
+ */
+export function commonsError(json: any): "busy" | "other" | null {
+  const code = typeof json?.error?.code === "string" ? json.error.code : null;
+  if (!code) return null;
+  return /too-busy|maxlag|ratelimited|readonly/i.test(code) ? "busy" : "other";
+}
 export function parseCommons(json: any, origin: { latitude: number; longitude: number }, distance: (a: any, b: any) => number): CommonsPhoto[] {
   const pages = Object.values(json?.query?.pages ?? {}) as any[];
   return pages

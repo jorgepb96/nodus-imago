@@ -2,13 +2,22 @@
 // nearby, from Wikimedia Commons. Only the place's coordinates are sent, and
 // only when the user opens this window.
 import { useEffect, useState } from "react";
-import { Columns2, ExternalLink, Layers, History } from "lucide-react";
+import { Columns2, ExternalLink, Layers, History, SquareSplitHorizontal } from "lucide-react";
 import type { MapRecord } from "../../shared/imago";
 import type { CommonsPhoto } from "../../shared/commons";
 import { useT } from "../i18n";
 import { Button, Modal } from "./ui";
 
-export function ThenNow({ record, onClose }: { record: MapRecord; onClose: () => void }) {
+export function ThenNow({
+  record,
+  onClose,
+  onOpen,
+}: {
+  record: MapRecord;
+  onClose: () => void;
+  /** Continues in «Antes y ahora» with the photograph chosen, to align and compose them. */
+  onOpen?: (photo: CommonsPhoto | null) => void;
+}) {
   const t = useT();
   const [radius, setRadius] = useState(300);
   const [photos, setPhotos] = useState<CommonsPhoto[] | null>(null);
@@ -108,6 +117,12 @@ export function ThenNow({ record, onClose }: { record: MapRecord; onClose: () =>
       </div>
       <footer>
         <Button onClick={onClose}>{t("Cerrar")}</Button>
+        {onOpen && (
+          <Button primary onClick={() => onOpen(chosen)} data-testid="then-now-open-section" data-tooltip={t("Alinea las dos fotografías, compáralas y monta una imagen final para exportarla.")}>
+            <SquareSplitHorizontal size={14} />
+            {t("Abrir en Antes y ahora")}
+          </Button>
+        )}
       </footer>
     </Modal>
   );
