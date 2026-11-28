@@ -56,6 +56,7 @@ import { modelChoiceLabel } from "../shared/aiConfig";
 import { Restorations } from "./db/restorations";
 import { Upscaler } from "./ai/upscaler";
 import { Workshop } from "./workshop/workshop";
+import { ThenNow } from "./thenNow/thenNow";
 import { exportLabel } from "../shared/workshop";
 import { version as APP_VERSION } from "../package.json";
 import { UPSCALE_ENV_ID, UPSCALE_MODEL_ID, UPSCALE_RUNTIME_ID } from "../shared/upscale";
@@ -139,6 +140,7 @@ export class Service {
   restorations: Restorations;
   upscaler: Upscaler;
   workshop: Workshop;
+  thenNow: ThenNow;
   suggestions: NeighbourSuggestions;
   details: DetailSearch;
   chatData: ChatData;
@@ -223,6 +225,8 @@ export class Service {
     this.upscaler.seal = (id) => this.restorations.seal(id);
     // The image workshop renders in a thread of its own (dist-electron/workshop/renderWorker.cjs).
     this.workshop = new Workshop(this.repo, path.join(__dirname, "workshop", "renderWorker.cjs"));
+    // «Antes y ahora» renders in a thread of its own too (dist-electron/thenNow/renderWorker.cjs).
+    this.thenNow = new ThenNow(this.repo, path.join(__dirname, "thenNow", "renderWorker.cjs"));
     this.queue.upscaleOne = async (payload, index, signal, message) => {
       await this.upscaler.runItem(payload, index, signal, message);
       return "imported";
@@ -1389,6 +1393,28 @@ export class Service {
         return this.workshop.versions(input.assetId);
       case "workshopIntegrity":
         return this.workshop.integrity(input.assetId);
+      case "thenNowList":
+        return this.thenNow.store.list();
+      case "thenNowGet":
+        return this.thenNow.store.get(input.id);
+      case "thenNowSave":
+        return this.thenNow.store.save(input);
+      case "thenNowDelete":
+        return this.thenNow.store.delete(input.id);
+      case "thenNowImages":
+        return this.thenNow.store.images(input.sources);
+      case "thenNowPreview":
+        return this.thenNow.preview(input);
+      case "thenNowRefine":
+        return this.thenNow.refine(input);
+      case "_thenNowImportFile":
+        return this.thenNow.store.importFile(input);
+      case "_thenNowFile":
+        return this.thenNow.store.filePath(input.hash);
+      case "_thenNowPreviewFile":
+        return this.thenNow.previewFile(input.name);
+      case "_thenNowExport":
+        return this.thenNow.export(input);
       case "variantsStatus":
         return this.variants.status(input.databaseIds);
       case "variantsPrepare": {
@@ -1576,6 +1602,7 @@ export class Service {
         await this.queue.close();
         this.upscaler.close();
         this.workshop.close();
+        this.thenNow.close();
         this.engine.close();
         this.repo.close();
         return;

@@ -326,6 +326,71 @@ export const settingsSchema = z
       .max(100),
   })
   .strict();
+/** «Antes y ahora»: a composition as the page sends it. */
+const unit = z.number().min(-2).max(3);
+const thenNowSource = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("asset"), assetId: id }).strict(),
+  z.object({ kind: z.literal("file"), hash: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+]);
+const thenNowPoint = z.tuple([unit, unit]);
+const thenNowComposition = z
+  .object({
+    id: id,
+    name: z.string().max(300),
+    layers: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1).max(64),
+            source: thenNowSource,
+            width: z.number().int().min(1).max(200000),
+            height: z.number().int().min(1).max(200000),
+            label: z.string().max(80),
+            caption: z.string().max(500),
+            credit: z.string().max(500),
+            points: z.array(z.object({ ref: thenNowPoint, img: thenNowPoint }).strict()).max(24),
+          })
+          .strict(),
+      )
+      .max(6),
+    compare: z
+      .object({
+        mode: z.enum(["divider", "opacity", "lens", "blink", "side", "sequence"]),
+        a: z.number().int().min(0).max(5),
+        b: z.number().int().min(0).max(5),
+        split: unit,
+        angle: z.number().min(-180).max(180),
+        feather: z.number().min(0).max(1),
+        line: z.boolean(),
+        opacity: unit,
+        lens: z.number().min(0.02).max(0.6),
+        time: z.number().min(0).max(5),
+        crop: z.boolean(),
+      })
+      .strict(),
+    design: z
+      .object({
+        template: z.enum(["divider", "diptych", "window", "fade", "grid", "strip"]),
+        frame: z.enum(["none", "line", "mat", "polaroid", "archive", "dark"]),
+        font: z.enum(["serif", "sans", "mono"]),
+        title: z.string().max(300),
+        subtitle: z.string().max(300),
+        labels: z.boolean(),
+        credits: z.boolean(),
+        size: z.number().int().min(256).max(6000),
+        split: unit,
+        angle: z.number().min(-180).max(180),
+        line: z.boolean(),
+        orientation: z.enum(["auto", "row", "column"]),
+        window: z.object({ x: unit, y: unit, w: unit, h: unit }).strict(),
+        a: z.number().int().min(0).max(5),
+        b: z.number().int().min(0).max(5),
+      })
+      .strict(),
+    createdAt: z.string().max(40),
+    updatedAt: z.string().max(40),
+  })
+  .strict();
 export const schemas: Record<string, z.ZodTypeAny> = {
   updateStatus:z.undefined(),updateConfigure:updatePreferencesSchema,updateCheck:z.undefined(),updateDownload:z.undefined(),updateInstall:z.union([z.undefined(),z.object({password:z.string().min(8).max(1024).optional()}).strict()]),
   reloadInterface:z.undefined(),
@@ -774,6 +839,35 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   valueCounts: z.object({ columnId: id }).strict(),
   valueMerge: z
     .object({ columnId: id, groups: z.array(z.object({ members: z.array(z.string().min(1).max(2000)).min(2).max(500), target: z.string().trim().min(1).max(500) }).strict()).min(1).max(1000) })
+    .strict(),
+  thenNowList: z.undefined(),
+  thenNowGet: z.object({ id }).strict(),
+  thenNowSave: thenNowComposition.omit({ id: true, createdAt: true, updatedAt: true }).extend({ id: id.nullable().optional() }).strict(),
+  thenNowDelete: z.object({ id }).strict(),
+  thenNowImages: z.object({ sources: z.array(thenNowSource).max(12) }).strict(),
+  thenNowAddFiles: z.undefined(),
+  thenNowCommons: z
+    .object({
+      photo: z
+        .object({
+          title: z.string().max(500),
+          page: z.string().max(1000),
+          thumbnail: z.string().max(1000),
+          large: z.string().max(1000),
+          latitude: z.number().min(-90).max(90),
+          longitude: z.number().min(-180).max(180),
+          distance: z.number(),
+          author: z.string().max(1000).nullable(),
+          license: z.string().max(200).nullable(),
+          date: z.string().max(40).nullable(),
+        })
+        .strict(),
+    })
+    .strict(),
+  thenNowPreview: z.object({ session: z.string().min(1).max(64), composition: thenNowComposition, maxSide: z.number().int().min(256).max(2400).optional() }).strict(),
+  thenNowRefine: z.object({ composition: thenNowComposition, layer: z.number().int().min(1).max(5) }).strict(),
+  thenNowExport: z
+    .object({ composition: thenNowComposition, format: z.enum(["png", "jpeg", "webp", "gif"]), animation: z.enum(["sweep", "fade"]).nullable().optional() })
     .strict(),
   commonsNearby: z
     .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), radius: z.number().min(10).max(10000).optional() })
