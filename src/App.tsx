@@ -28,6 +28,7 @@ import {
   CalendarRange,
   ChartColumn,
   SlidersHorizontal,
+  SquareSplitHorizontal,
   FolderInput,
   ImagePlus,
   ArrowUpRight,
@@ -182,6 +183,8 @@ import { ImagoMark } from "./components/ImagoMark";
 import { buildHierarchy, type HierarchyNode } from "../shared/hierarchy";
 import { QueuePopover, type QueueFilter } from "./components/QueuePopover";
 import { DatabaseMap } from "./components/DatabaseMap";
+import { ThenNowView } from "./components/ThenNowView";
+import type { CommonsPhoto } from "../shared/commons";
 import { AgreementWorkbench } from "./components/AgreementWorkbench";
 import { Automations } from "./components/Automations";
 
@@ -210,14 +213,14 @@ function formatDay(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(uiLocale());
 }
 /** The sections of the side menu's «Tools» group. */
-const TOOL_AREAS: string[] = ["compare", "workshop", "restorations", "colorize", "upscale"];
+const TOOL_AREAS: string[] = ["compare", "workshop", "restorations", "colorize", "upscale", "thennow"];
 /** The image workshop and the AI engines it leads to. */
-const WORKSHOP_AREAS: string[] = ["workshop", "restorations", "colorize", "upscale"];
+const WORKSHOP_AREAS: string[] = ["workshop", "restorations", "colorize", "upscale", "thennow"];
 function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const t = useT(),
     api = window.imago;
   const [area, setArea] = useState<
-      "home" | "databases" | "search" | "settings" | "chat" | "compare" | "workshop" | "restorations" | "colorize" | "upscale" | "tutorials"
+      "home" | "databases" | "search" | "settings" | "chat" | "compare" | "workshop" | "restorations" | "colorize" | "upscale" | "thennow" | "tutorials"
     >("home"),
     [databases, setDatabases] = useState<DatabaseSummary[]>([]),
     [databaseId, setDatabaseId] = useState(""),
@@ -662,6 +665,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       area === "restorations" ||
       area === "colorize" ||
       area === "upscale" ||
+      area === "thennow" ||
       area === "tutorials" ||
       (area === "databases" && !databaseId) ||
       criteriaContext !== criteriaKey
@@ -820,6 +824,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const [upscaleSeed, setUpscaleSeed] = useState<{ assetId: string; baseId?: string | null } | null>(null);
   const clearUpscaleSeed = useCallback(() => setUpscaleSeed(null), [setUpscaleSeed]);
   const [workshopSeed, setWorkshopSeed] = useState<{ assetId: string; versionId?: string | null } | null>(null);
+  const [thenNowSeed, setThenNowSeed] = useState<{ assetId: string; photo?: CommonsPhoto | null } | null>(null);
+  const clearThenNowSeed = useCallback(() => setThenNowSeed(null), [setThenNowSeed]);
+  /** Where files dropped on «Antes y ahora» go (the old image, the recent one, one more). */
+  const [thenNowDrop, setThenNowDrop] = useState("thennow:then");
   const clearWorkshopSeed = useCallback(() => setWorkshopSeed(null), [setWorkshopSeed]);
   /** An AI section opened from the workshop offers the way back to it. */
   const [fromWorkshop, setFromWorkshop] = useState(false);
@@ -2231,6 +2239,15 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                   <ImageUpscale size={16} />
                   <span className="nav-title">{t("Escalado IA")}</span>
                 </button>
+                <button
+                  title={t("Antes y ahora")}
+                  data-testid="nav-thennow"
+                  className={`nav-sub ${area === "thennow" ? "active" : ""}`}
+                  onClick={() => setArea("thennow")}
+                >
+                  <SquareSplitHorizontal size={16} />
+                  <span className="nav-title">{t("Antes y ahora")}</span>
+                </button>
               </>
             )}
             </>)}
@@ -2330,14 +2347,16 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
           }}
           onDrop={() => setDraggingFiles(false)}
           data-drop-target={
-            area === "search" && mode !== "literal"
+            area === "thennow"
+              ? thenNowDrop
+              : area === "search" && mode !== "literal"
               ? "search"
               : area === "databases" && detail
                 ? databaseId
                 : ""
           }
         >
-          {draggingFiles && (
+          {draggingFiles && area !== "thennow" && (
             <div className="drop-files-hint" role="status">
               <ImagePlus size={18} />
               {t("Suelta las imágenes: se creará un registro por cada una")}
@@ -2388,6 +2407,16 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                 onOpenSettings={openEmbeddingSettings}
                 onOpenProviders={openApiSettings}
                 onBack={fromWorkshop ? () => setArea("workshop") : undefined}
+              />
+            )
+          ) : area === "thennow" ? (
+            status && (
+              <ThenNowView
+                settings={status.settings}
+                databases={databases}
+                seed={thenNowSeed}
+                onSeedUsed={clearThenNowSeed}
+                onDropTarget={setThenNowDrop}
               />
             )
           ) : area === "workshop" ? (
@@ -3445,6 +3474,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                       onCompare={(assets) => {
                         setCompareSeed(assets);
                         setArea("compare");
+                      }}
+                      onThenNow={(assetId, photo) => {
+                        setThenNowSeed({ assetId, photo });
+                        setArea("thennow");
                       }}
                       filters={effectiveCriteria.filters}
                       groups={effectiveCriteria.filterGroups}
@@ -4986,6 +5019,11 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
             setOpenRow(null);
             setWorkshopSeed({ assetId, versionId });
             setArea("workshop");
+          }}
+          onThenNow={(assetId) => {
+            setOpenRow(null);
+            setThenNowSeed({ assetId });
+            setArea("thennow");
           }}
           perform={perform}
         />

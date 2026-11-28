@@ -5,7 +5,7 @@
 import sharp, { type Sharp } from "sharp";
 import {
   apply,
-  commonArea,
+  designArea,
   designLayout,
   dividerWeight,
   fitTransform,
@@ -76,9 +76,10 @@ export type Scene = {
   /** The area compared, as fractions of the reference. */
   crop: Rect;
 };
-export function scene(c: ThenNowComposition, images: Img[], crop: boolean, which?: number[]): Scene {
+/** The composition ready to draw: what its design shows of the reference. */
+export function scene(c: ThenNowComposition, images: Img[]): Scene {
   const transforms = layerTransforms(c.layers);
-  return { layers: c.layers, images, transforms, crop: crop ? commonArea(c.layers, transforms, which) : { x: 0, y: 0, w: 1, h: 1 } };
+  return { layers: c.layers, images, transforms, crop: designArea(c, transforms) };
 }
 
 /** Draws one panel: the area compared, as the view says, at the panel's size. */

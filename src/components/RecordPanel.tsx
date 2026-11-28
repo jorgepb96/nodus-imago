@@ -23,6 +23,7 @@ import {
   ImageOff,
   Tag,
   SlidersHorizontal,
+  SquareSplitHorizontal,
 } from "lucide-react";
 import type { DatabaseDetail } from "../../shared/databases";
 import type { RecordRow } from "../../shared/imago";
@@ -47,6 +48,7 @@ export function RecordPanel({
   onRestore,
   onUpscale,
   onWorkshop,
+  onThenNow,
   onOpenRecord,
   onCompare,
   citation,
@@ -71,6 +73,8 @@ export function RecordPanel({
   onUpscale?: (assetId: string) => void;
   /** Opens the image workshop with this image, or one of its versions. */
   onWorkshop?: (assetId: string, versionId: string | null) => void;
+  /** Compares this image with photographs of the same place today («Antes y ahora»). */
+  onThenNow?: (assetId: string) => void;
   onOpenRecord?: (rowId: string) => void;
   onCompare?: (assetIds: string[]) => void;
   /** The database's citation template. */
@@ -467,6 +471,16 @@ export function RecordPanel({
                   >
                     <SlidersHorizontal size={15} />
                     {t("Abrir en el Taller")}
+                  </Button>
+                )}
+                {onThenNow && (
+                  <Button
+                    data-testid="record-then-now"
+                    data-tooltip={t("Compara esta fotografía con otras del mismo lugar, antiguas o actuales: alinéalas y monta una imagen de antes y ahora.")}
+                    onClick={() => onThenNow(image.id)}
+                  >
+                    <SquareSplitHorizontal size={15} />
+                    {t("Antes y ahora")}
                   </Button>
                 )}
                 <Button data-tour="record-similar" onClick={() => onSimilar(image.id)}>

@@ -410,6 +410,7 @@ export function DatabaseMap({
   onOpen,
   onProperties,
   onCompare,
+  onThenNow,
 }: {
   detail: DatabaseDetail;
   filters: PropertyFilter[];
@@ -423,6 +424,8 @@ export function DatabaseMap({
   onProperties: () => void;
   /** Opens images on a comparison table. */
   onCompare?: (assetIds: string[]) => void;
+  /** Opens a record's image, and a Commons photograph, in «Antes y ahora». */
+  onThenNow?: (assetId: string, photo: import("../../shared/commons").CommonsPhoto | null) => void;
 }) {
   const t = useT(),
     locationColumns = detail.columns.filter((column) => column.type === "location"),
@@ -864,7 +867,13 @@ export function DatabaseMap({
               )}
             </div>
           )}
-          {thenNow && <ThenNow record={thenNow} onClose={() => setThenNow(null)} />}
+          {thenNow && (
+            <ThenNow
+              record={thenNow}
+              onClose={() => setThenNow(null)}
+              onOpen={onThenNow && thenNow.image ? (photo) => (setThenNow(null), onThenNow(thenNow.image!.id, photo)) : undefined}
+            />
+          )}
           {!viewsTab && !visible.length && !loading && (
             <p className="hint">
               {t(

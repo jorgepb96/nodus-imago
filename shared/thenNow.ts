@@ -364,6 +364,15 @@ export function commonArea(layers: ThenNowLayer[], transforms: Mat3[], which?: n
   return { x: x0 / ref.width, y: y0 / ref.height, w: (x1 - x0) / ref.width, h: (y1 - y0) / ref.height };
 }
 
+/** The images a design uses: every one for the grid and the strip, two for the rest. */
+export function designLayers(c: Pick<ThenNowComposition, "layers" | "design">): number[] | undefined {
+  return c.design.template === "grid" || c.design.template === "strip" ? undefined : [c.design.a, c.design.b];
+}
+/** The area a design shows: what its images have in common, or the whole reference. */
+export function designArea(c: Pick<ThenNowComposition, "layers" | "design" | "compare">, transforms = layerTransforms(c.layers)): Rect {
+  return c.compare.crop ? commonArea(c.layers, transforms, designLayers(c)) : { x: 0, y: 0, w: 1, h: 1 };
+}
+
 // ---------------------------------------------------------------- divider
 
 /**

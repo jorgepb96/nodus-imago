@@ -844,7 +844,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   thenNowGet: z.object({ id }).strict(),
   thenNowSave: thenNowComposition.omit({ id: true, createdAt: true, updatedAt: true }).extend({ id: id.nullable().optional() }).strict(),
   thenNowDelete: z.object({ id }).strict(),
-  thenNowImages: z.object({ sources: z.array(thenNowSource).max(12) }).strict(),
+  thenNowImages: z.object({ sources: z.array(thenNowSource).max(60) }).strict(),
   thenNowAddFiles: z.undefined(),
   thenNowCommons: z
     .object({
