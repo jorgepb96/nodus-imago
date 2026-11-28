@@ -62,9 +62,15 @@ async function run(job: ThenNowJob) {
   const images = await Promise.all(job.sources.map((s) => load(s, decodeSide)));
   const sc = scene(c, images);
   if (job.animation) {
-    const { frames, delay } = await animationFrames(c, sc, job.animation, job.longSide);
+    // A fade changes every pixel of every frame, which GIF stores badly: a
+    // GIF fade is made smaller and with fewer steps (WebP keeps them all).
+    const gifFade = job.format !== "webp" && job.animation === "fade";
+    const { frames, delay } = await animationFrames(c, sc, job.animation, gifFade ? Math.min(800, job.longSide) : job.longSide, gifFade ? 6 : 10);
     const joined = sharp(frames, { join: { animated: true } });
-    const out = job.format === "webp" ? joined.webp({ quality: 82, loop: 0, delay }) : joined.gif({ loop: 0, delay, effort: job.draft ? 1 : 7 });
+    const out =
+      job.format === "webp"
+        ? joined.webp({ quality: 82, loop: 0, delay })
+        : joined.gif({ loop: 0, delay, effort: job.draft ? 1 : 3, dither: 0.3, interFrameMaxError: 6, interPaletteMaxError: 8 });
     const info = await out.toFile(job.output);
     return { width: info.width, height: frames.length ? info.height : 0, frames: frames.length };
   }

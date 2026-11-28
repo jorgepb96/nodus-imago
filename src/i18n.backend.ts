@@ -376,6 +376,8 @@ export const backendEn: Record<string, string> = {
   "Marca al menos dos parejas de puntos antes de afinarlas.": "Mark at least two point pairs before refining them.",
   "Solo se descargan fotografías de Wikimedia Commons.": "Only Wikimedia Commons photographs are downloaded.",
   "No se pudo descargar la fotografía de Wikimedia Commons.": "The photograph could not be downloaded from Wikimedia Commons.",
+  "Wikimedia Commons no ha podido responder. Inténtalo de nuevo más tarde.": "Wikimedia Commons could not answer. Try again later.",
+  "Wikimedia Commons está muy ocupado ahora mismo. Inténtalo de nuevo en unos segundos.": "Wikimedia Commons is very busy right now. Try again in a few seconds.",
 };
 
 /** Messages with variable parts: "{n}" matches any text and is carried over. */
