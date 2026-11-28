@@ -26,7 +26,7 @@ import { runCalc, sandboxScript } from "./chat/sandbox";
 import { McpHost } from "./mcp/server";
 import { McpTunnel } from "./mcp/tunnel";
 import { isMcpTunnelDiagnosticsUrl } from "../shared/mcpTunnel";
-import { commonsQuery, parseCommons } from "../shared/commons";
+import { commonsQuery, parseCommons, type CommonsPhoto } from "../shared/commons";
 import {
   AUTHORITY_SOURCES,
   fitsKind,
@@ -484,6 +484,21 @@ app.whenReady().then(async () => {
         parts = u.pathname.split("/").filter(Boolean);
       // A restored version: imago://restoration/<id>; what changed in it: imago://restoration/<id>/changes.
       // A workshop preview: imago://workshop/<file>.
+      // «Antes y ahora»: a kept file (imago://thennow/file/<hash>) or a design preview (imago://thennow/preview/<file>).
+      if (u.hostname === "thennow" && parts.length === 2 && (parts[0] === "file" || parts[0] === "preview")) {
+        const file: string =
+          parts[0] === "file"
+            ? /^[a-f0-9]{64}$/.test(parts[1])
+              ? await call("_thenNowFile", { hash: parts[1] })
+              : ""
+            : await call("_thenNowPreviewFile", { name: parts[1] });
+        if (!file) return new Response(null, { status: 404 });
+        const ext = path.extname(file).toLowerCase();
+        const type = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg";
+        return new Response(new Uint8Array(await fs.readFile(file)), {
+          headers: { "Content-Type": type, "Cache-Control": parts[0] === "file" ? "private, max-age=86400" : "no-store" },
+        });
+      }
       if (u.hostname === "workshop" && parts.length === 1) {
         const file = await call("_workshopFile", { name: parts[0] });
         return new Response(await fs.readFile(file), { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } });
@@ -565,6 +580,13 @@ app.whenReady().then(async () => {
         )
       )
         throw new Error("Archivos arrastrados no válidos.");
+      // Files dropped on «Antes y ahora»: kept, one by one, for the place they fell on.
+      if (input.target.startsWith("thennow:")) {
+        const files = [];
+        for (const file of input.paths.slice(0, 6)) files.push(await call("_thenNowImportFile", { path: file }));
+        event.sender.send("imago:dropped", { thenNow: { slot: input.target.slice(8, 40), files } });
+        return;
+      }
       const result =
         input.target === "search"
           ? { queryImage: await call("queryImage", { file: input.paths[0] }) }
@@ -945,6 +967,57 @@ app.whenReady().then(async () => {
         });
         if (!response.ok) throw new Error(`Wikimedia Commons: HTTP ${response.status}`);
         return parseCommons(await response.json(), data, metres);
+      }
+      if (command === "thenNowAddFiles") {
+        const result = await dialog.showOpenDialog(window, {
+          properties: ["openFile", "multiSelections"],
+          filters: [{ name: "Imágenes", extensions: ["jpg", "jpeg", "png", "webp", "tif", "tiff", "heic", "heif", "gif", "bmp", "avif"] }],
+        });
+        if (result.canceled) return [];
+        const files = [];
+        for (const file of result.filePaths.slice(0, 6)) files.push(await call("_thenNowImportFile", { path: file }));
+        return files;
+      }
+      if (command === "thenNowCommons") {
+        // The photograph the researcher chose, from Wikimedia's servers only.
+        const photo = (safe as { photo: CommonsPhoto }).photo;
+        const allowed = (url: string) => /^https:\/\/upload\.wikimedia\.org\//.test(url);
+        if (!allowed(photo.large)) throw new Error("Solo se descargan fotografías de Wikimedia Commons.");
+        // A larger thumbnail when there is one; the size shown otherwise.
+        const candidates = [photo.large.replace(/\/\d+px-/, "/2560px-"), photo.large];
+        let bytes: Buffer | null = null;
+        for (const url of [...new Set(candidates)]) {
+          const response = await fetch(url, { headers: { "User-Agent": WIKIMEDIA_USER_AGENT }, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+          if (!response?.ok || !allowed(response.url || url)) continue;
+          const length = Number(response.headers.get("content-length") ?? 0);
+          if (length > 60_000_000) continue;
+          bytes = Buffer.from(await response.arrayBuffer());
+          break;
+        }
+        if (!bytes) throw new Error("No se pudo descargar la fotografía de Wikimedia Commons.");
+        const folder = path.join(app.getPath("temp"), `imago-commons-${randomUUID()}`);
+        await fs.mkdir(folder, { recursive: true });
+        try {
+          const file = path.join(folder, "photo");
+          await fs.writeFile(file, bytes);
+          const credit = [photo.author, photo.license, "Wikimedia Commons"].filter(Boolean).join(" · ");
+          return await call("_thenNowImportFile", { path: file, name: photo.title, credit, date: photo.date, page: photo.page });
+        } finally {
+          await fs.rm(folder, { recursive: true, force: true });
+        }
+      }
+      if (command === "thenNowExport") {
+        const data = safe as { composition: { name: string }; format: "png" | "jpeg" | "webp" | "gif"; animation?: "sweep" | "fade" | null };
+        const format = data.animation ? (data.format === "webp" ? "webp" : "gif") : data.format;
+        const ext = format === "jpeg" ? "jpg" : format;
+        const label = { png: "PNG", jpeg: "JPEG", webp: "WebP", gif: "GIF" }[format];
+        const result = await dialog.showSaveDialog(window, {
+          defaultPath: path.join(app.getPath("pictures"), `${(data.composition.name || "Antes y ahora").replace(/[\\/:*?"<>|]/g, "-").slice(0, 120)}.${ext}`),
+          filters: [{ name: label, extensions: [ext] }],
+        });
+        if (result.canceled || !result.filePath) return null;
+        await call("_thenNowExport", { ...data, format, target: result.filePath });
+        return result.filePath;
       }
       if (command === "annotationsExport") {
         const data = safe as { databaseId: string };

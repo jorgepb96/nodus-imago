@@ -8,6 +8,7 @@ await build({
     "electron/preload.ts",
     "electron/worker.ts",
     "electron/workshop/renderWorker.ts",
+    "electron/thenNow/renderWorker.ts",
   ],
   outdir: "dist-electron",
   bundle: true,
