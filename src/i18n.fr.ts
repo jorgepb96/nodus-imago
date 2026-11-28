@@ -4050,6 +4050,16 @@ export const fr: Record<string, string> = {
   "4. Tarea": "4. Tâche",
   "5. Contexto": "5. Contexte",
   "Cerrar imágenes": "Fermer les images",
+  "Recorte superpuesto": "Découpe superposée",
+  "Solo una parte de una imagen sobre la otra: la gente de antes en la calle de hoy.": "Seulement une partie d'une image sur l'autre : les gens d'autrefois dans la rue d'aujourd'hui.",
+  "Óvalo": "Ovale",
+  "A mano alzada": "À main levée",
+  "Dibuja sobre la vista previa la parte que quieres superponer; arrástrala para moverla.": "Dessinez sur l'aperçu la partie à superposer ; faites-la glisser pour la déplacer.",
+  "Forma": "Forme",
+  "Fondo": "Fond",
+  "Intercambiar": "Intervertir",
+  "Opacidad": "Opacité",
+  "Contorno": "Contour",
   "Tonos medios": "Tons moyens",
 };
 /** Messages with variable parts ({0}), in the order of backendPatterns. */

@@ -3843,6 +3843,16 @@ const en: Record<string, string> = {
   "4. Tarea": "4. Task",
   "5. Contexto": "5. Context",
   "Cerrar imágenes": "Close images",
+  "Recorte superpuesto": "Overlaid cutout",
+  "Solo una parte de una imagen sobre la otra: la gente de antes en la calle de hoy.": "Only a part of one image over the other: people of the past in today's street.",
+  "Óvalo": "Oval",
+  "A mano alzada": "Freehand",
+  "Dibuja sobre la vista previa la parte que quieres superponer; arrástrala para moverla.": "Draw on the preview the part you want to overlay; drag it to move it.",
+  "Forma": "Shape",
+  "Fondo": "Background",
+  "Intercambiar": "Swap",
+  "Opacidad": "Opacity",
+  "Contorno": "Outline",
   "Tonos medios": "Midtones",
 };
 Object.assign(en, backendEn);

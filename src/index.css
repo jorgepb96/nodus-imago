@@ -1138,6 +1138,8 @@ dialog,
   margin-top: 30px;
   flex: 1;
   overflow: auto;
+  /* It scrolls within the room left by the menu, and never goes under the foot (Tutorials, Settings). */
+  min-height: 72px;
 }
 .sidebar-databases > .row {
   justify-content: space-between;
@@ -4374,6 +4376,26 @@ thead th:last-child {
 }
 .nodus-layout .sidebar-bottom {
   gap: 12px;
+}
+/* Short windows: the menu tightens so the collections keep their room. */
+@media (max-height: 820px) {
+  .nodus-layout .sidebar nav > button,
+  .nodus-layout .sidebar-bottom > button {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+  .nodus-layout .sidebar nav {
+    gap: 2px;
+  }
+  .nodus-layout .nav-group-label {
+    padding-top: 10px;
+  }
+  .nodus-layout .sidebar-databases {
+    margin-top: 12px;
+  }
+  .nodus-layout .sidebar-bottom {
+    gap: 4px;
+  }
 }
 .sidebar-collapsed .nav-title,
 .sidebar-collapsed .nav-count,
@@ -12515,8 +12537,15 @@ tr:hover .ai-cell-button,
 .tn-check-bar input[type="range"] { width: 160px; accent-color: var(--accent); }
 /* Design. */
 .tn-design { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; min-height: 360px; }
-.tn-design-preview { border-radius: 4px; box-shadow: 0 2px 14px rgba(0,0,0,.25); user-select: none; touch-action: none; }
-.tn-design-preview.is-interactive { cursor: crosshair; }
+.tn-design-canvas { position: relative; flex-shrink: 0; border-radius: 4px; box-shadow: 0 2px 14px rgba(0,0,0,.25); user-select: none; touch-action: none; }
+.tn-design-canvas.is-interactive, .tn-design-canvas.is-cutout { cursor: crosshair; }
+.tn-design-preview { display: block; width: 100%; height: 100%; border-radius: 4px; pointer-events: none; }
+.tn-cutout-guide { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.tn-cutout-guide path { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 6 4; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); }
+.tn-cutout-guide path.is-drawing { stroke-dasharray: none; stroke: var(--accent); stroke-width: 2; }
+.tn-cutout-panel { display: flex; flex-direction: column; gap: 10px; }
+.tn-cutout-layers { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 6px; }
+.tn-cutout-layers label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
 .tn-rendering { position: absolute; right: 8px; top: 8px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; background: rgba(0,0,0,.6); color: #fff; }
 .tn-export { display: flex; flex-direction: column; gap: 12px; }
 .tn-export-preview { width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; background: var(--hover); }

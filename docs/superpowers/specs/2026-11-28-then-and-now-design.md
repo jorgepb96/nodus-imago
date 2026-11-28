@@ -92,7 +92,7 @@ compare two of them, chosen in the side panel.
 
 ## Design (finished image)
 
-Templates, each from the same layers:
+Seven templates, each from the same layers:
 
 - **Divisor** — one frame, the line and the years as badges.
 - **Díptico** — side by side (or one above the other for wide images).
@@ -101,6 +101,12 @@ Templates, each from the same layers:
 - **Fundido** — a soft gradient from the old image to the new one.
 - **Mosaico** — every image in a grid with its year (three or more).
 - **Tira cronológica** — every image in a row on a time line.
+- **Recorte superpuesto** — one image as the background and only a part of
+  another over it, aligned: a rectangle, an oval or a shape drawn by hand on
+  the preview, with its opacity, a soft edge and an optional outline (people
+  of the past in today's street, or the other way round). Its mask is one SVG
+  shared by the preview and the export; its animation fades the part in and
+  out.
 
 Frames: none, thin line, mat (passe-partout), Polaroid, archive card, dark.
 Texts: title, subtitle, a label per image, and credits (on by default; built

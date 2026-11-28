@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Blend,
   Columns2,
   Crosshair,
@@ -39,6 +40,10 @@ import {
   chronology,
   commonArea,
   creditsLine,
+  cutoutBounds,
+  cutoutPath,
+  insideCutout,
+  simplifyOutline,
   designArea,
   designLayout,
   layerTransforms,
@@ -46,6 +51,7 @@ import {
   yearsLine,
   type CompareMode,
   type CompareSettings,
+  type Cutout,
   type DesignSettings,
   type DesignTemplate,
   type FontStyle,
@@ -94,6 +100,12 @@ const TEMPLATES: { id: DesignTemplate; label: string; help: string }[] = [
   { id: "fade", label: "Fundido", help: "Un degradado suave de una a otra." },
   { id: "grid", label: "Mosaico", help: "Todas las imágenes en cuadrícula." },
   { id: "strip", label: "Tira cronológica", help: "Todas en fila, sobre una línea de tiempo." },
+  { id: "cutout", label: "Recorte superpuesto", help: "Solo una parte de una imagen sobre la otra: la gente de antes en la calle de hoy." },
+];
+const SHAPES: { id: Cutout["shape"]; label: string }[] = [
+  { id: "rect", label: "Rectángulo" },
+  { id: "ellipse", label: "Óvalo" },
+  { id: "lasso", label: "A mano alzada" },
 ];
 const FRAMES: { id: FrameStyle; label: string }[] = [
   { id: "none", label: "Sin marco" },
@@ -153,6 +165,12 @@ function TemplateIcon({ id }: { id: DesignTemplate }) {
         </>
       )}
       {id === "grid" && [0, 1, 2, 3].map((i) => <rect key={i} x={2 + (i % 2) * 23} y={2 + Math.floor(i / 2) * 16} width="21" height="14" fill={i % 2 ? now : old} />)}
+      {id === "cutout" && (
+        <>
+          <rect x="2" y="2" width="44" height="30" fill={now} />
+          <path d="M9 31 C8 22 12 16 17 15 C23 14 27 19 31 18 C35 17 38 23 37 31 Z" fill={old} opacity="0.9" stroke="#fff" strokeWidth="1" strokeDasharray="2 1.5" />
+        </>
+      )}
       {id === "strip" && (
         <>
           {[0, 1, 2].map((i) => (
@@ -698,7 +716,15 @@ export function ThenNowView({
     return (area.w * layers[0].width) / (area.h * layers[0].height);
   }, [comp, transforms, layers, n]);
   const [designWrap, designRoom] = useBox<HTMLDivElement>();
-  const designDrag = useRef<null | { kind: "split" } | { kind: "window"; dx: number; dy: number }>(null);
+  const designDrag = useRef<
+    | null
+    | { kind: "split" }
+    | { kind: "window"; dx: number; dy: number }
+    | { kind: "draw"; u: number; v: number; points: Pt[] }
+    | { kind: "move"; u: number; v: number; from: Cutout }
+  >(null);
+  /** The cutout while it is drawn or moved; saved when the pointer is let go. */
+  const [sketch, setSketch] = useState<Cutout | null>(null);
   /** Where the pointer is on the design: the panel it is over, in its fractions. */
   const designAt = (e: React.PointerEvent<HTMLElement>) => {
     if (!preview) return null;
@@ -729,6 +755,32 @@ export function ThenNowView({
         hi = Math.max(...proj);
       const split = Math.min(1, Math.max(0, (u * panel.w * nx + v * panel.h * ny - lo) / (hi - lo || 1)));
       setDesign({ split });
+    } else if (design.template === "cutout") {
+      const cut = design.cutout;
+      const cu = Math.min(1, Math.max(0, u)),
+        cv = Math.min(1, Math.max(0, v));
+      if (phase === "down") {
+        // Inside the cutout's shape: it moves; anywhere else a new one is drawn.
+        designDrag.current = insideCutout(cut, cu, cv) ? { kind: "move", u: cu, v: cv, from: cut } : { kind: "draw", u: cu, v: cv, points: [[cu, cv]] };
+        return;
+      }
+      const d = designDrag.current;
+      if (d?.kind === "move") {
+        const b = cutoutBounds(d.from);
+        const dx = Math.min(1 - b.x - b.w, Math.max(-b.x, cu - d.u)),
+          dy = Math.min(1 - b.y - b.h, Math.max(-b.y, cv - d.v));
+        setSketch({
+          ...d.from,
+          box: { ...d.from.box, x: d.from.box.x + dx, y: d.from.box.y + dy },
+          points: d.from.points.map(([x, y]) => [x + dx, y + dy] as Pt),
+        });
+      } else if (d?.kind === "draw") {
+        if (cut.shape === "lasso") {
+          const last = d.points[d.points.length - 1];
+          if (Math.hypot(cu - last[0], cv - last[1]) > 0.004) d.points.push([cu, cv]);
+          setSketch({ ...cut, points: [...d.points] });
+        } else setSketch({ ...cut, box: { x: Math.min(d.u, cu), y: Math.min(d.v, cv), w: Math.abs(cu - d.u), h: Math.abs(cv - d.v) } });
+      }
     } else if (design.template === "window") {
       const win = design.window;
       if (phase === "down") designDrag.current = { kind: "window", dx: u - win.x, dy: v - win.y };
@@ -741,6 +793,27 @@ export function ThenNowView({
       setDesign({ window: { ...win, x: Math.min(1 - win.w, Math.max(0, u - dx)), y: Math.min(1 - win.h, Math.max(0, v - dy)) } });
     }
   };
+
+  /** The pointer let go: a drawn or moved cutout is kept (a mere click changes nothing). */
+  const designRelease = () => {
+    const d = designDrag.current;
+    designDrag.current = null;
+    if (!sketch) return;
+    setSketch(null);
+    if (d?.kind === "draw" && sketch.shape === "lasso") {
+      const points = simplifyOutline(sketch.points);
+      if (points.length >= 3) setDesign({ cutout: { ...sketch, points } });
+    } else if (d?.kind === "draw") {
+      if (sketch.box.w > 0.02 && sketch.box.h > 0.02) setDesign({ cutout: sketch });
+    } else setDesign({ cutout: sketch });
+  };
+  /** The panel of the design, as shown on screen (for the outline drawn over the preview). */
+  const shownPanel = useMemo(() => {
+    if (!preview) return null;
+    const layout = designLayout(layers, design, designAspect, Math.max(preview.width, preview.height));
+    const panel = layout.items.find((it) => it.kind === "panel");
+    return panel && panel.kind === "panel" ? { layoutWidth: layout.width, box: panel.box } : null;
+  }, [preview, layers, design, designAspect]);
 
   const exportImage = async (choice: { format: "png" | "jpeg" | "webp" | "gif"; animation: "sweep" | "fade" | null }) => {
     if (!comp) return;
@@ -1081,7 +1154,55 @@ export function ThenNowView({
                     </button>
                   ))}
                 </div>
-                {design.template !== "grid" && design.template !== "strip" && pairSelect(design, (v) => setDesign(v))}
+                {design.template !== "grid" && design.template !== "strip" && design.template !== "cutout" && pairSelect(design, (v) => setDesign(v))}
+                {design.template === "cutout" && (
+                  <div className="tn-cutout-panel" data-testid="then-now-cutout-panel">
+                    <p className="hint">{t("Dibuja sobre la vista previa la parte que quieres superponer; arrástrala para moverla.")}</p>
+                    <div className="segmented" role="radiogroup" aria-label={t("Forma")}>
+                      {SHAPES.map((sh) => (
+                        <button
+                          key={sh.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={design.cutout.shape === sh.id}
+                          className={design.cutout.shape === sh.id ? "active" : ""}
+                          onClick={() => setDesign({ cutout: { ...design.cutout, shape: sh.id } })}
+                          data-testid={`then-now-shape-${sh.id}`}
+                        >
+                          {t(sh.label)}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="tn-cutout-layers">
+                      {(
+                        [
+                          ["a", "Encima"],
+                          ["b", "Fondo"],
+                        ] as const
+                      ).map(([k, label]) => (
+                        <label key={k}>
+                          {t(label)}
+                          <select value={design[k]} onChange={(e) => setDesign({ [k]: Number(e.target.value) })} data-testid={`then-now-cutout-${k}`}>
+                            {layers.map((l, i) => (
+                              <option key={l.id} value={i}>
+                                {`${i + 1}. ${l.label || l.caption}`}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                      <Button icon aria-label={t("Intercambiar")} data-tooltip={t("Intercambiar")} onClick={() => setDesign({ a: design.b, b: design.a })} data-testid="then-now-cutout-swap">
+                        <ArrowUpDown size={14} />
+                      </Button>
+                    </div>
+                    {slider("Opacidad", design.cutout.opacity, 0.05, 1, 0.01, (v) => setDesign({ cutout: { ...design.cutout, opacity: v } }), `${Math.round(design.cutout.opacity * 100)} %`, "then-now-cutout-opacity")}
+                    {slider("Borde suave", design.cutout.feather, 0, 0.3, 0.005, (v) => setDesign({ cutout: { ...design.cutout, feather: v } }), `${Math.round(design.cutout.feather * 100)} %`, "then-now-cutout-feather")}
+                    <label className="check-label">
+                      <input type="checkbox" checked={design.cutout.outline} onChange={(e) => setDesign({ cutout: { ...design.cutout, outline: e.target.checked } })} />
+                      {t("Contorno")}
+                    </label>
+                  </div>
+                )}
                 {(design.template === "divider" || design.template === "fade") && (
                   <>
                     {slider("Posición", design.split, 0, 1, 0.01, (v) => setDesign({ split: v }), `${Math.round(design.split * 100)} %`)}
@@ -1335,20 +1456,29 @@ export function ThenNowView({
             {step === "design" && (
               <div className="tn-design" ref={designWrap} data-testid="then-now-design">
                 {preview ? (
-                      <img
-                        src={preview.url}
-                        alt={t("Vista previa del diseño")}
-                        draggable={false}
-                        className={`tn-design-preview ${design.template === "divider" || design.template === "fade" || design.template === "window" ? "is-interactive" : ""}`}
-                        style={{ width: shownPreview.w, height: shownPreview.h }}
-                        data-testid="then-now-preview"
-                        onPointerDown={(e) => {
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                          designPointer(e, "down");
-                        }}
-                        onPointerMove={(e) => designDrag.current && designPointer(e, "move")}
-                        onPointerUp={() => (designDrag.current = null)}
-                      />
+                  <div
+                    className={`tn-design-canvas ${design.template === "cutout" ? "is-cutout" : design.template === "divider" || design.template === "fade" || design.template === "window" ? "is-interactive" : ""}`}
+                    style={{ width: shownPreview.w, height: shownPreview.h }}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      designPointer(e, "down");
+                    }}
+                    onPointerMove={(e) => designDrag.current && designPointer(e, "move")}
+                    onPointerUp={designRelease}
+                  >
+                    <img src={preview.url} alt={t("Vista previa del diseño")} draggable={false} className="tn-design-preview" data-testid="then-now-preview" />
+                    {design.template === "cutout" && shownPanel && (
+                      // Where the cutout is (not part of the image): dashed, and solid while drawn or moved.
+                      <svg className="tn-cutout-guide" width={shownPreview.w} height={shownPreview.h} aria-hidden>
+                        {(() => {
+                          const k = shownPreview.w / shownPanel.layoutWidth;
+                          const b = shownPanel.box;
+                          const d = cutoutPath(sketch ?? design.cutout, b.w * k, b.h * k, b.x * k, b.y * k);
+                          return <path d={d} className={sketch ? "is-drawing" : ""} />;
+                        })()}
+                      </svg>
+                    )}
+                  </div>
                 ) : (
                   <p className="muted">{t("Preparando la vista previa…")}</p>
                 )}

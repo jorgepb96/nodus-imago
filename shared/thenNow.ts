@@ -53,7 +53,25 @@ export type CompareSettings = {
   crop: boolean;
 };
 
-export type DesignTemplate = "divider" | "diptych" | "window" | "fade" | "grid" | "strip";
+export type DesignTemplate = "divider" | "diptych" | "window" | "fade" | "grid" | "strip" | "cutout";
+/**
+ * A part of one image laid over another (people of the past walking in
+ * today's street): a rectangle, an oval or a shape drawn by hand, in
+ * fractions of the picture, shown with some transparency and a soft edge.
+ */
+export type Cutout = {
+  shape: "rect" | "ellipse" | "lasso";
+  /** The rectangle or the oval's box. */
+  box: Rect;
+  /** The outline drawn by hand. */
+  points: Pt[];
+  /** 0-1: how much of the overlaid image shows. */
+  opacity: number;
+  /** Soft edge, as a fraction of the picture's shorter side. */
+  feather: number;
+  /** A thin light line around it. */
+  outline: boolean;
+};
 export type FrameStyle = "none" | "line" | "mat" | "polaroid" | "archive" | "dark";
 export type FontStyle = "serif" | "sans" | "mono";
 export type DesignSettings = {
@@ -73,9 +91,10 @@ export type DesignSettings = {
   orientation: "auto" | "row" | "column";
   /** The window onto the past, as fractions of the image. */
   window: Rect;
-  /** Which layers the two-image templates use. */
+  /** Which layers the two-image templates use. In a cutout, «a» is laid over «b». */
   a: number;
   b: number;
+  cutout: Cutout;
 };
 
 export type ThenNowComposition = {
@@ -145,6 +164,7 @@ export const DEFAULT_DESIGN: DesignSettings = {
   window: { x: 0.3, y: 0.25, w: 0.4, h: 0.45 },
   a: 0,
   b: 1,
+  cutout: { shape: "rect", box: { x: 0.12, y: 0.5, w: 0.45, h: 0.4 }, points: [], opacity: 1, feather: 0.04, outline: false },
 };
 export const OUTPUT_SIZES = [1600, 2400, 3600] as const;
 
@@ -476,10 +496,13 @@ export function creditsLine(layers: ThenNowLayer[]): string {
 export type PanelView =
   | { kind: "layer"; layer: number }
   | { kind: "divider"; a: number; b: number; split: number; angle: number; feather: number }
-  | { kind: "window"; base: number; inset: number; window: Rect; border: number; shadow: number };
+  | { kind: "window"; base: number; inset: number; window: Rect; border: number; shadow: number }
+  | { kind: "cutout"; base: number; overlay: number; cutout: Cutout };
 export type LayoutItem =
   | { kind: "rect"; box: Rect; fill: string; stroke?: string; strokeWidth?: number; radius?: number }
   | { kind: "circle"; cx: number; cy: number; r: number; fill: string }
+  /** An outline, in the image's pixels (SVG path data). */
+  | { kind: "path"; d: string; color: string; width: number }
   /** A dark gradient at the foot of a picture, so text over it reads on any photograph. */
   | { kind: "scrim"; box: Rect }
   | { kind: "line"; x1: number; y1: number; x2: number; y2: number; color: string; width: number; shadow?: boolean }
@@ -527,7 +550,96 @@ function frameSpec(frame: FrameStyle): FrameSpec {
   }
 }
 /** The templates that need three images or more, and those that compare two. */
-export const TEMPLATE_MIN: Record<DesignTemplate, number> = { divider: 2, diptych: 2, window: 2, fade: 2, grid: 2, strip: 2 };
+export const TEMPLATE_MIN: Record<DesignTemplate, number> = { divider: 2, diptych: 2, window: 2, fade: 2, grid: 2, strip: 2, cutout: 2 };
+
+/** The cutout's outline as SVG path data, in a box of this size (from its top-left corner). */
+export function cutoutPath(c: Cutout, w: number, h: number, x0 = 0, y0 = 0): string {
+  const f = (v: number) => v.toFixed(1);
+  if (c.shape === "lasso" && c.points.length >= 3)
+    return c.points.map(([x, y], i) => `${i ? "L" : "M"}${f(x0 + x * w)} ${f(y0 + y * h)}`).join(" ") + " Z";
+  const b = c.box;
+  const x = x0 + b.x * w,
+    y = y0 + b.y * h,
+    bw = b.w * w,
+    bh = b.h * h;
+  if (c.shape === "ellipse") {
+    const rx = bw / 2,
+      ry = bh / 2;
+    return `M${f(x)} ${f(y + ry)} A${f(rx)} ${f(ry)} 0 1 0 ${f(x + bw)} ${f(y + ry)} A${f(rx)} ${f(ry)} 0 1 0 ${f(x)} ${f(y + ry)} Z`;
+  }
+  return `M${f(x)} ${f(y)} H${f(x + bw)} V${f(y + bh)} H${f(x)} Z`;
+}
+/** The box around the cutout, in fractions. */
+export function cutoutBounds(c: Cutout): Rect {
+  if (c.shape !== "lasso" || c.points.length < 3) return c.box;
+  const xs = c.points.map((p) => p[0]),
+    ys = c.points.map((p) => p[1]);
+  const x = Math.min(...xs),
+    y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+/**
+ * Whether a point (fractions of the picture) is inside the cutout's own
+ * shape — not just its box. A hand-drawn shape with no outline yet has no
+ * inside, so pressing anywhere draws a new one.
+ */
+export function insideCutout(c: Cutout, u: number, v: number): boolean {
+  if (c.shape === "lasso") {
+    const p = c.points;
+    if (p.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++)
+      if (p[i][1] > v !== p[j][1] > v && u < ((p[j][0] - p[i][0]) * (v - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
+    return inside;
+  }
+  const b = c.box;
+  if (c.shape === "ellipse") {
+    const dx = (u - (b.x + b.w / 2)) / (b.w / 2 || 1e-9),
+      dy = (v - (b.y + b.h / 2)) / (b.h / 2 || 1e-9);
+    return dx * dx + dy * dy <= 1;
+  }
+  return u >= b.x && u <= b.x + b.w && v >= b.y && v <= b.y + b.h;
+}
+/**
+ * The cutout as a mask: white where the overlaid image shows, black
+ * elsewhere, blurred at the edge. The page uses it as a CSS mask and the
+ * export renders it with librsvg, so both show the same edge.
+ */
+export function cutoutMaskSvg(c: Cutout, w: number, h: number): string {
+  const sigma = Math.max(0, c.feather) * Math.min(w, h) * 0.5;
+  const filter = sigma > 0.3 ? `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><feGaussianBlur stdDeviation="${sigma.toFixed(2)}"/></filter>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>${filter}</defs><rect width="${w}" height="${h}" fill="#000"/><path d="${cutoutPath(c, w, h)}" fill="#fff"${filter ? ' filter="url(#f)"' : ""}/></svg>`;
+}
+/** Simplifies a hand-drawn outline (Ramer–Douglas–Peucker), keeping its shape within `tolerance`. */
+export function simplifyOutline(points: Pt[], tolerance = 0.002, max = 300): Pt[] {
+  if (points.length <= 3) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = keep[points.length - 1] = 1;
+  const stack: [number, number][] = [[0, points.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const [ax, ay] = points[a],
+      [bx, by] = points[b];
+    const len = Math.hypot(bx - ax, by - ay);
+    let far = -1,
+      dist = 0;
+    for (let i = a + 1; i < b; i++) {
+      // A closed outline ends where it began: then the distance is to that point, not to a line.
+      const d =
+        len < 1e-9
+          ? Math.hypot(points[i][0] - ax, points[i][1] - ay)
+          : Math.abs((bx - ax) * (ay - points[i][1]) - (ax - points[i][0]) * (by - ay)) / len;
+      if (d > dist) (dist = d), (far = i);
+    }
+    if (far >= 0 && dist > tolerance) {
+      keep[far] = 1;
+      stack.push([a, far], [far, b]);
+    }
+  }
+  const out = points.filter((_, i) => keep[i]);
+  // Still too many: a coarser tolerance.
+  return out.length > max ? simplifyOutline(out, tolerance * 2, max) : out;
+}
 
 /**
  * Lays out the finished image: where each panel, label and line goes, at the
@@ -543,7 +655,8 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
   // Content in units where the content is 1000 wide.
   const W = 1000;
   const gap = d.frame === "none" ? 6 : d.frame === "line" ? 8 : 24;
-  type Cell = { box: Rect; view: PanelView; labels: { text: string; at: "tl" | "tr" | "bl" | "br" | "under" }[] };
+  /** Where a label goes: a corner, under the picture (time line), or at a point (fractions of the picture). */
+  type Cell = { box: Rect; view: PanelView; labels: { text: string; at: "tl" | "tr" | "bl" | "br" | "under" | { x: number; y: number } }[] };
   const cells: Cell[] = [];
   const label = (i: number) => layers[i]?.label.trim() ?? "";
   const template = n < 2 ? "divider" : d.template;
@@ -581,12 +694,24 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
     // Room under the images for the time line.
     H = h + 90;
     chronology(layers).forEach((i, k) => cells.push({ box: { x: k * (w + gap), y: 0, w, h }, view: { kind: "layer", layer: i }, labels: [{ text: label(i), at: "under" }] }));
+  } else if (template === "cutout") {
+    H = W / A;
+    const bounds = cutoutBounds(d.cutout);
+    cells.push({
+      box: { x: 0, y: 0, w: W, h: H },
+      view: { kind: "cutout", base: b, overlay: a, cutout: d.cutout },
+      // The background's year top right: the credits run along the foot.
+      labels: [
+        { text: label(b), at: "tr" },
+        { text: label(a), at: { x: bounds.x, y: bounds.y } },
+      ],
+    });
   } else if (template === "window") {
     H = W / A;
     cells.push({
       box: { x: 0, y: 0, w: W, h: H },
       view: { kind: "window", base: b, inset: a, window: d.window, border: 10, shadow: 26 },
-      labels: [{ text: label(b), at: "br" }],
+      labels: [{ text: label(b), at: "tr" }],
     });
   } else {
     H = W / A;
@@ -601,7 +726,7 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
     });
   }
   // Texts around the content, or over it: only a single picture has room for them.
-  const overlay = spec.textOnImage && (template === "divider" || template === "fade" || template === "window");
+  const overlay = spec.textOnImage && (template === "divider" || template === "fade" || template === "window" || template === "cutout");
   const title = d.title.trim(),
     subtitle = d.subtitle.trim(),
     credits = d.credits ? creditsLine(layers) : "";
@@ -640,6 +765,8 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
       const seg = dividerSegment(box, c.view.angle, c.view.split);
       if (seg) items.push({ kind: "line", x1: seg[0][0], y1: seg[0][1], x2: seg[1][0], y2: seg[1][1], color: "#ffffff", width: Math.max(2, S(3)), shadow: true });
     }
+    if (c.view.kind === "cutout" && c.view.cutout.outline)
+      items.push({ kind: "path", d: cutoutPath(c.view.cutout, box.w, box.h, box.x, box.y), color: "rgba(255,255,255,0.85)", width: Math.max(1.5, S(2)) });
     if (!d.labels) continue;
     for (const l of c.labels) {
       if (!l.text) continue;
@@ -650,6 +777,13 @@ export function designLayout(layers: ThenNowLayer[], d: DesignSettings, aspect: 
           lineY = S(oy + H - 90 + 34);
         items.push({ kind: "circle", cx, cy: lineY, r: S(7), fill: spec.ink });
         items.push({ kind: "text", x: cx, y: lineY + S(44), text: l.text, size: fs(26), color: spec.ink, anchor: "middle", weight: 600 });
+        continue;
+      }
+      if (typeof l.at === "object") {
+        // At a point of the picture (the corner of a cutout), kept inside it.
+        const x = Math.min(box.x + box.w - pad * 4, Math.max(box.x + pad, box.x + l.at.x * box.w + pad * 0.6)),
+          y = Math.min(box.y + box.h - pad, Math.max(box.y + pad + size, box.y + l.at.y * box.h + pad * 0.6 + size));
+        items.push({ kind: "text", x, y, text: l.text, size, color: "#ffffff", anchor: "start", weight: 600, pill: { fill: "rgba(0,0,0,0.55)", color: "#ffffff" } });
         continue;
       }
       const right = l.at === "tr" || l.at === "br",
@@ -750,6 +884,8 @@ export function layoutSvg(layout: Layout, part: "under" | "over"): string {
       body.push(
         `<rect x="${it.box.x.toFixed(1)}" y="${it.box.y.toFixed(1)}" width="${it.box.w.toFixed(1)}" height="${it.box.h.toFixed(1)}" fill="url(#scrim)"/>`,
       );
+    if (it.kind === "path")
+      body.push(`<path d="${it.d}" fill="none" stroke="${it.color}" stroke-width="${it.width.toFixed(2)}" stroke-linejoin="round"/>`);
     if (it.kind === "circle") body.push(`<circle cx="${it.cx.toFixed(1)}" cy="${it.cy.toFixed(1)}" r="${it.r.toFixed(1)}" fill="${it.fill}"/>`);
     if (it.kind === "line") {
       const at = `x1="${it.x1.toFixed(1)}" y1="${it.y1.toFixed(1)}" x2="${it.x2.toFixed(1)}" y2="${it.y2.toFixed(1)}" stroke-linecap="round"`;
@@ -794,6 +930,14 @@ export function normaliseComposition(c: ThenNowComposition): ThenNowComposition 
   const w = design.window;
   design.window = { x: clamp01(w.x, 0.3), y: clamp01(w.y, 0.25), w: Math.max(0.08, clamp01(w.w, 0.4)), h: Math.max(0.08, clamp01(w.h, 0.45)) };
   design.window.x = Math.min(design.window.x, 1 - design.window.w);
+  const cut = { ...DEFAULT_DESIGN.cutout, ...design.cutout };
+  design.cutout = {
+    ...cut,
+    box: { x: clamp01(cut.box.x, 0.12), y: clamp01(cut.box.y, 0.5), w: Math.max(0.02, clamp01(cut.box.w, 0.45)), h: Math.max(0.02, clamp01(cut.box.h, 0.4)) },
+    points: (cut.points ?? []).filter((p) => p.every(Number.isFinite)).map(([x, y]) => [clamp01(x, 0), clamp01(y, 0)] as Pt),
+    opacity: Math.max(0.05, clamp01(cut.opacity, 1)),
+    feather: Math.min(0.5, Math.max(0, Number.isFinite(cut.feather) ? cut.feather : 0.04)),
+  };
   design.window.y = Math.min(design.window.y, 1 - design.window.h);
   return { ...c, compare, design };
 }
