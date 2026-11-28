@@ -366,7 +366,16 @@ export const backendEn: Record<string, string> = {
   "La región ya no existe.": "The region no longer exists.",
   "Elige o escribe una etiqueta.": "Choose or type a tag.",
   "La etiqueta no pertenece a esta base de datos.": "The tag does not belong to this database.",
-  "Elige una propiedad de selección de esta base de datos.": "Choose a select property of this database."
+  "Elige una propiedad de selección de esta base de datos.": "Choose a select property of this database.",
+  "Composición no encontrada.": "Composition not found.",
+  "Archivo no encontrado.": "File not found.",
+  "No se puede leer la imagen.": "The image cannot be read.",
+  "Hacen falta al menos dos imágenes.": "At least two images are needed.",
+  "Vista previa no encontrada.": "Preview not found.",
+  "Imagen no válida.": "Invalid image.",
+  "Marca al menos dos parejas de puntos antes de afinarlas.": "Mark at least two point pairs before refining them.",
+  "Solo se descargan fotografías de Wikimedia Commons.": "Only Wikimedia Commons photographs are downloaded.",
+  "No se pudo descargar la fotografía de Wikimedia Commons.": "The photograph could not be downloaded from Wikimedia Commons.",
 };
 
 /** Messages with variable parts: "{n}" matches any text and is carried over. */

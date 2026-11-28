@@ -57,12 +57,10 @@ async function run(job: ThenNowJob) {
     );
     return refinePoints(analysis, c.layers[0], img, c.layers[job.layer]);
   }
-  const d = c.design;
-  const which = d.template === "grid" || d.template === "strip" ? undefined : [d.a, d.b];
   // Detail enough for the panels: the area compared may be a part of the reference.
   const decodeSide = Math.min(4200, Math.ceil(job.longSide * 1.15));
   const images = await Promise.all(job.sources.map((s) => load(s, decodeSide)));
-  const sc = scene(c, images, c.compare.crop, which);
+  const sc = scene(c, images);
   if (job.animation) {
     const { frames, delay } = await animationFrames(c, sc, job.animation, job.longSide);
     const joined = sharp(frames, { join: { animated: true } });
