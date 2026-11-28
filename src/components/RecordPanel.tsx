@@ -470,7 +470,7 @@ export function RecordPanel({
                     onClick={() => onWorkshop(image.id, null)}
                   >
                     <SlidersHorizontal size={15} />
-                    {t("Abrir en el Taller")}
+                    {t("Abrir en el Editor")}
                   </Button>
                 )}
                 {onThenNow && (

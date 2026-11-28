@@ -444,7 +444,7 @@ export function RestorationsView({
         {onBack && (
           <button type="button" className="link-button workshop-back" onClick={onBack} data-testid="back-to-workshop">
             <ChevronLeft size={14} />
-            {t("Volver al Taller")}
+            {t("Volver al Editor")}
           </button>
         )}
         <h1>
@@ -855,7 +855,7 @@ export function RestorationsView({
             <p>
               {t(
                 colorMode
-                  ? "Elige una foto en blanco y negro de cualquier base de datos, o ábrela desde el Taller. Puedes colorear la imagen entera o una zona que hayas marcado."
+                  ? "Elige una foto en blanco y negro de cualquier base de datos, o ábrela desde el Editor. Puedes colorear la imagen entera o una zona que hayas marcado."
                   : "Elige una imagen de cualquier base de datos, o pulsa «Restaurar con IA» en la ficha de un registro. Puedes restaurar la imagen entera o una zona que hayas marcado.",
               )}
             </p>

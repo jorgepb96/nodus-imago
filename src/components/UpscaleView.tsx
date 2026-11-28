@@ -453,7 +453,7 @@ export function UpscaleView({
         {onBack && (
           <button type="button" className="link-button workshop-back" onClick={onBack} data-testid="back-to-workshop">
             <ChevronLeft size={14} />
-            {t("Volver al Taller")}
+            {t("Volver al Editor")}
           </button>
         )}
         <h1>
