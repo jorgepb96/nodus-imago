@@ -3836,6 +3836,13 @@ const en: Record<string, string> = {
   "1 imagen": "1 image",
   "Ya está en la composición": "Already in the composition",
   "Un fundido en GIF pesa varios megas y se guarda a 800 px; en WebP animado ocupa unas cinco veces menos y conserva la calidad.": "A GIF fade weighs several megabytes and is saved at 800 px; as an animated WebP it takes about a fifth of the space and keeps its quality.",
+  "Añadir otra imagen": "Add another image",
+  "2. Modelo": "2. Model",
+  "3. Zona": "3. Area",
+  "4. Colores": "4. Colours",
+  "4. Tarea": "4. Task",
+  "5. Contexto": "5. Context",
+  "Cerrar imágenes": "Close images",
   "Tonos medios": "Midtones",
 };
 Object.assign(en, backendEn);

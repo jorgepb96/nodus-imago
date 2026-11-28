@@ -8530,6 +8530,8 @@ body.is-resizing-side { cursor: col-resize; user-select: none; }
 .restoration-star { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); }
 .restoration-star.is-on { color: #f59e0b; }
 .restoration-run { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+/* The action of each section (restore, colourise, upscale, save, compare…) stays in view at the foot of its panel; the rest scrolls. */
+.restoration-side > .restoration-run, .restoration-side > .workshop-save { position: sticky; bottom: -24px; z-index: 3; margin: auto -16px -24px; padding: 12px 16px 18px; border-top: 1px solid var(--line); background: var(--canvas); box-shadow: 0 -8px 14px -12px rgba(0, 0, 0, .35); }
 .restoration-run .button.primary { justify-content: center; height: 40px; }
 .restoration-privacy { display: flex; gap: 6px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .restoration-privacy svg { flex-shrink: 0; margin-top: 1px; }
@@ -12229,7 +12231,7 @@ tr:hover .ai-cell-button,
 .workshop-source span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .workshop-source strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .workshop-source small { font-size: 11.5px; color: var(--muted); }
-.workshop-source-actions { flex-wrap: wrap; gap: 6px; }
+.workshop-source-actions { flex-wrap: wrap; justify-content: center; gap: 6px; }
 .workshop-auto { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--accent-line); border-radius: 12px; text-align: left; background: linear-gradient(135deg, var(--accent-soft), var(--panel)); }
 .workshop-auto:hover:not(:disabled) { border-color: var(--accent); }
 .workshop-auto:disabled { opacity: .7; }
@@ -12287,6 +12289,7 @@ tr:hover .ai-cell-button,
 .workshop-curve circle.is-dragging { fill: var(--accent); }
 .workshop-detect { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .workshop-save { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 6px; }
+.workshop-save > .button.primary, .restoration-run > .button { height: 40px; }
 .workshop-save > button { justify-content: center; }
 .workshop-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .workshop-title { overflow: hidden; max-width: 40%; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
@@ -12390,8 +12393,9 @@ tr:hover .ai-cell-button,
 .tn-layer-actions button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); }
 .tn-layer-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .tn-layer-actions button:disabled { opacity: .35; }
-.tn-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.tn-add .button { font-size: 12px; }
+.tn-add { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.tn-add .button { flex-direction: column; justify-content: center; gap: 4px; height: auto; min-height: 58px; padding: 8px 4px; font-size: 11.5px; line-height: 1.2; text-align: center; white-space: normal; }
+.tn-add-title { margin-top: 10px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .tn-align-kind { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
 .tn-align-kind strong { font-size: 12.5px; }
 .tn-align-kind small { font-size: 11px; color: var(--muted); }
@@ -12455,6 +12459,7 @@ tr:hover .ai-cell-button,
 .tn-slot { display: flex; flex-direction: column; gap: 10px; min-height: 320px; padding: 14px; border: 2px dashed var(--line); border-radius: 14px; background: var(--canvas); transition: border-color .15s, background .15s; }
 .tn-slot.is-over { border-color: var(--accent); background: var(--accent-soft); }
 .tn-slot.is-filled { border-style: solid; }
+.tn-slot .row { justify-content: center; }
 .tn-slot h2 { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .tn-slot > img { flex: 1; min-height: 0; width: 100%; max-height: 300px; object-fit: contain; border-radius: 8px; background: #111; }
 .tn-slot p { display: flex; flex-direction: column; gap: 2px; }
