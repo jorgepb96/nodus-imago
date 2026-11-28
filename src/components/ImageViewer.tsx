@@ -1545,7 +1545,7 @@ export function ImageViewer({
                 ))}
                 {onWorkshop && image && (
                   <button type="button" className="viewer-inspect-workshop" onClick={() => onWorkshop(image.id)} data-testid="viewer-open-workshop">
-                    <span>{t("Tratar en el Taller…")}</span>
+                    <span>{t("Tratar en el Editor…")}</span>
                     <SlidersHorizontal size={15} aria-hidden="true" />
                   </button>
                 )}

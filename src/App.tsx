@@ -213,8 +213,8 @@ function formatDay(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(uiLocale());
 }
 /** The sections of the side menu's «Tools» group. */
-const TOOL_AREAS: string[] = ["compare", "workshop", "restorations", "colorize", "upscale", "thennow"];
-/** The image workshop and the AI engines it leads to. */
+const TOOL_AREAS: string[] = ["workshop", "restorations", "colorize", "upscale", "thennow", "compare"];
+/** The editor and the AI engines it leads to (a section opened from the editor offers the way back). */
 const WORKSHOP_AREAS: string[] = ["workshop", "restorations", "colorize", "upscale", "thennow"];
 function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const t = useT(),
@@ -2189,67 +2189,65 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
               </button>
             </div>
             {(!toolsCollapsed || collapsed) && (<>
+            {/* The tools, each a section of its own, in the order they are used. */}
+            <button
+              title={t("Editor")}
+              data-tour="nav-workshop"
+              data-testid="nav-workshop"
+              className={area === "workshop" ? "active" : ""}
+              onClick={() => setArea("workshop")}
+            >
+              <SlidersHorizontal size={18} />
+              <span className="nav-title">{t("Editor")}</span>
+            </button>
+            <button
+              title={t("Restauración IA")}
+              data-tour="nav-restorations"
+              data-testid="nav-restorations"
+              className={area === "restorations" ? "active" : ""}
+              onClick={() => setArea("restorations")}
+            >
+              <Wand2 size={18} />
+              <span className="nav-title">{t("Restauración IA")}</span>
+            </button>
+            <button
+              title={t("Colorización IA")}
+              data-testid="nav-colorize"
+              className={area === "colorize" ? "active" : ""}
+              onClick={() => setArea("colorize")}
+            >
+              <Palette size={18} />
+              <span className="nav-title">{t("Colorización IA")}</span>
+            </button>
+            <button
+              title={t("Escalado IA")}
+              data-tour="nav-upscale"
+              data-testid="nav-upscale"
+              className={area === "upscale" ? "active" : ""}
+              onClick={() => setArea("upscale")}
+            >
+              <ImageUpscale size={18} />
+              <span className="nav-title">{t("Escalado IA")}</span>
+            </button>
+            <button
+              title={t("Antes y ahora")}
+              data-testid="nav-thennow"
+              className={area === "thennow" ? "active" : ""}
+              onClick={() => setArea("thennow")}
+            >
+              <SquareSplitHorizontal size={18} />
+              <span className="nav-title">{t("Antes y ahora")}</span>
+            </button>
             <button
               title={t("Mesa de comparación")}
               data-tour="nav-compare"
+              data-testid="nav-compare"
               className={area === "compare" ? "active" : ""}
               onClick={() => setArea("compare")}
             >
               <Columns2 size={18} />
               <span className="nav-title">{t("Mesa de comparación")}</span>
             </button>
-            <button
-              title={t("Taller de imágenes")}
-              data-tour="nav-workshop"
-              data-testid="nav-workshop"
-              className={area === "workshop" ? "active" : WORKSHOP_AREAS.includes(area) ? "active-parent" : ""}
-              onClick={() => setArea("workshop")}
-            >
-              <SlidersHorizontal size={18} />
-              <span className="nav-title">{t("Taller de imágenes")}</span>
-            </button>
-            {/* The AI engines, under the workshop: shown while working there. */}
-            {WORKSHOP_AREAS.includes(area) && (
-              <>
-                <button
-                  title={t("Restauración IA")}
-                  data-tour="nav-restorations"
-                  className={`nav-sub ${area === "restorations" ? "active" : ""}`}
-                  onClick={() => setArea("restorations")}
-                >
-                  <Wand2 size={16} />
-                  <span className="nav-title">{t("Restauración IA")}</span>
-                </button>
-                <button
-                  title={t("Colorización IA")}
-                  data-testid="nav-colorize"
-                  className={`nav-sub ${area === "colorize" ? "active" : ""}`}
-                  onClick={() => setArea("colorize")}
-                >
-                  <Palette size={16} />
-                  <span className="nav-title">{t("Colorización IA")}</span>
-                </button>
-                <button
-                  title={t("Escalado IA")}
-                  data-tour="nav-upscale"
-                  data-testid="nav-upscale"
-                  className={`nav-sub ${area === "upscale" ? "active" : ""}`}
-                  onClick={() => setArea("upscale")}
-                >
-                  <ImageUpscale size={16} />
-                  <span className="nav-title">{t("Escalado IA")}</span>
-                </button>
-                <button
-                  title={t("Antes y ahora")}
-                  data-testid="nav-thennow"
-                  className={`nav-sub ${area === "thennow" ? "active" : ""}`}
-                  onClick={() => setArea("thennow")}
-                >
-                  <SquareSplitHorizontal size={16} />
-                  <span className="nav-title">{t("Antes y ahora")}</span>
-                </button>
-              </>
-            )}
             </>)}
           </nav>
           <div className="sidebar-databases" data-tour="collections" data-tour-fit="content">
