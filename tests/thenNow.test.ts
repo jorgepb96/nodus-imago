@@ -11,7 +11,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { Repository } from "../electron/db/repository";
 import { ThenNowStore } from "../electron/thenNow/store";
-import { animationFrames, layoutFor, refinePoints, renderLayout, renderPanel, scene, type Img } from "../electron/thenNow/render";
+import { animationFrames, cutoutMask, layoutFor, refinePoints, renderLayout, renderPanel, scene, type Img } from "../electron/thenNow/render";
 import { schemas } from "../shared/validation";
 import {
   DEFAULT_COMPARE,
@@ -23,6 +23,10 @@ import {
   commonArea,
   coverTransform,
   creditsLine,
+  cutoutBounds,
+  cutoutPath,
+  insideCutout,
+  simplifyOutline,
   designArea,
   designLayout,
   dividerMask,
@@ -231,7 +235,7 @@ test("strips, grids and sequences go through time when every image has a year", 
 
 test("every template and frame lays out inside an image of the size asked for", () => {
   const layers = [0, 1, 2, 3, 4].map((i) => layer(`l${i}`, ref, [], { label: String(1900 + i * 30), credit: `Fuente ${i}` }));
-  const templates: DesignTemplate[] = ["divider", "diptych", "window", "fade", "grid", "strip"];
+  const templates: DesignTemplate[] = ["divider", "diptych", "window", "fade", "grid", "strip", "cutout"];
   const frames: FrameStyle[] = ["none", "line", "mat", "polaroid", "archive", "dark"];
   for (const template of templates)
     for (const frame of frames)
@@ -400,7 +404,7 @@ test("every template renders to an image of the layout's size, and animations ha
   const R = picture(400, 300, 3),
     B = picture(400, 300, 5);
   const layers = [layer("a", { w: 400, h: 300 }, [], { label: "1930", credit: "Archivo" }), layer("b", { w: 400, h: 300 }, [], { label: "2024", credit: "Wikimedia" }), layer("c", { w: 400, h: 300 }, [], { label: "1970" })];
-  for (const template of ["divider", "diptych", "window", "fade", "grid", "strip"] as DesignTemplate[]) {
+  for (const template of ["divider", "diptych", "window", "fade", "grid", "strip", "cutout"] as DesignTemplate[]) {
     const c = composition(layers, { design: { ...DEFAULT_DESIGN, template, frame: template === "grid" ? "none" : "archive", title: "Plaza", subtitle: "1930 · 2024" } });
     const s = scene(c, [R, B, R]);
     const layout = layoutFor(c, s, 600);
@@ -419,6 +423,87 @@ test("every template renders to an image of the layout's size, and animations ha
   const meta = await sharp(gif, { animated: true }).metadata();
   // The encoder may merge frames that came out identical.
   assert.ok(meta.pages! > 20 && meta.pages! <= sweep.frames.length);
+});
+
+// ------------------------------------------------------------ cutouts
+
+const solid = (w: number, h: number, rgb: [number, number, number]): Img => {
+  const data = new Uint8ClampedArray(w * h * 3);
+  for (let i = 0; i < w * h; i++) data.set(rgb, i * 3);
+  return { w, h, data };
+};
+const px = (img: Img, x: number, y: number) => [...img.data.subarray((y * img.w + x) * 3, (y * img.w + x) * 3 + 3)];
+
+test("a cutout lays only its part of one image over the other, with its transparency", async () => {
+  const size = { w: 200, h: 100 };
+  const layers = [layer("old", size), layer("new", size)];
+  const s = scene(composition(layers, { compare: { ...DEFAULT_COMPARE, crop: false } }), [solid(200, 100, [200, 40, 40]), solid(200, 100, [20, 60, 220])]);
+  // The old image (0) over the new one (1), in a rectangle, half transparent, with a hard edge.
+  const cut = { ...DEFAULT_DESIGN.cutout, shape: "rect" as const, box: { x: 0.25, y: 0.2, w: 0.5, h: 0.6 }, opacity: 0.5, feather: 0 };
+  const view = { kind: "cutout" as const, base: 1, overlay: 0, cutout: cut };
+  const out = renderPanel(s, view, 200, 100, await cutoutMask(cut, 200, 100));
+  assert.deepEqual(px(out, 10, 10), [20, 60, 220], "outside: the background only");
+  const inside = px(out, 100, 50);
+  assert.ok(Math.abs(inside[0] - 110) <= 2 && Math.abs(inside[2] - 130) <= 2, `inside: half and half ${inside}`);
+  // Opaque, the old image alone inside.
+  const full = renderPanel(s, { ...view, cutout: { ...cut, opacity: 1 } }, 200, 100, await cutoutMask(cut, 200, 100));
+  assert.deepEqual(px(full, 100, 50), [200, 40, 40]);
+  // A soft edge blends across the border instead of cutting.
+  const soft = { ...cut, opacity: 1, feather: 0.2 };
+  const edge = px(renderPanel(s, { ...view, cutout: soft }, 200, 100, await cutoutMask(soft, 200, 100)), 50, 50);
+  assert.ok(edge[0] > 30 && edge[0] < 190, `soft edge ${edge}`);
+  // An oval leaves its box's corners out; a hand-drawn triangle shows only inside it.
+  const oval = { ...cut, shape: "ellipse" as const, opacity: 1 };
+  const ovalOut = renderPanel(s, { ...view, cutout: oval }, 200, 100, await cutoutMask(oval, 200, 100));
+  assert.deepEqual(px(ovalOut, 52, 22), [20, 60, 220], "corner of the oval's box");
+  assert.deepEqual(px(ovalOut, 100, 50), [200, 40, 40], "centre of the oval");
+  const tri = { ...cut, shape: "lasso" as const, opacity: 1, points: [[0.1, 0.9], [0.5, 0.1], [0.9, 0.9]] as [number, number][] };
+  const triOut = renderPanel(s, { ...view, cutout: tri }, 200, 100, await cutoutMask(tri, 200, 100));
+  assert.deepEqual(px(triOut, 100, 70), [200, 40, 40], "inside the triangle");
+  assert.deepEqual(px(triOut, 20, 15), [20, 60, 220], "outside the triangle");
+  assert.deepEqual(cutoutBounds(tri), { x: 0.1, y: 0.1, w: 0.8, h: 0.8 });
+  // Pressing inside the shape moves it; inside its box but outside the shape draws anew.
+  assert.ok(insideCutout(tri, 0.5, 0.7));
+  assert.ok(!insideCutout(tri, 0.15, 0.15));
+  assert.ok(insideCutout(oval, 0.5, 0.5) && !insideCutout(oval, 0.26, 0.21));
+  assert.ok(!insideCutout({ ...tri, points: [] }, 0.5, 0.5), "no outline yet: always draws");
+  assert.match(cutoutPath(tri, 100, 100), /^M10\.0 90\.0 L50\.0 10\.0 L90\.0 90\.0 Z$/);
+});
+
+test("a hand-drawn outline is simplified without losing its shape", () => {
+  // A circle drawn with 2000 points, with a little hand tremble.
+  const pts: [number, number][] = Array.from({ length: 2000 }, (_, i) => {
+    const a = (i / 2000) * Math.PI * 2;
+    return [0.5 + 0.3 * Math.cos(a) + ((i % 7) - 3) * 0.0002, 0.5 + 0.3 * Math.sin(a)];
+  });
+  const simple = simplifyOutline(pts);
+  assert.ok(simple.length >= 20 && simple.length <= 300, `${simple.length} points`);
+  // Every kept point is still on the circle.
+  for (const [x, y] of simple) assert.ok(Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.3) < 0.005);
+  // Drawn back to where it started (a closed loop), it keeps its shape too.
+  const closed = simplifyOutline([...pts, pts[0]]);
+  assert.ok(closed.length >= 20, `closed loop kept ${closed.length} points`);
+});
+
+test("a cutout design validates, older compositions without one still load, and its animation fades it in and out", async () => {
+  const c = composition([layer("a", ref), layer("b", ref)], {
+    design: { ...DEFAULT_DESIGN, template: "cutout", cutout: { ...DEFAULT_DESIGN.cutout, shape: "lasso", points: [[0.1, 0.1], [0.4, 0.1], [0.3, 0.5]] } },
+  });
+  assert.ok(schemas.thenNowPreview.safeParse({ session: "s", composition: c }).success);
+  const { cutout: _cut, ...older } = c.design;
+  void _cut;
+  const old = { ...c, design: older };
+  assert.ok(schemas.thenNowPreview.safeParse({ session: "s", composition: old }).success);
+  assert.deepEqual(normaliseComposition(old as ThenNowComposition).design.cutout, DEFAULT_DESIGN.cutout);
+  const R = picture(160, 120, 2),
+    B = picture(160, 120, 9);
+  const small = composition([layer("a", { w: 160, h: 120 }, [], { label: "1950" }), layer("b", { w: 160, h: 120 }, [], { label: "2020" })], { design: { ...DEFAULT_DESIGN, template: "cutout" } });
+  const sc = scene(small, [R, B]);
+  const still = await (await renderLayout(sc, layoutFor(small, sc, 320))).raw().toBuffer({ resolveWithObject: true });
+  assert.ok(still.info.width > 0);
+  const ghost = await animationFrames(small, sc, "fade", 200);
+  assert.equal(ghost.frames.length, 20);
+  assert.equal(ghost.delay[0], 1200);
 });
 
 // ------------------------------------------------------------ the store

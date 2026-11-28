@@ -6,6 +6,8 @@ import sharp, { type Sharp } from "sharp";
 import {
   apply,
   chronology,
+  cutoutMaskSvg,
+  type Cutout,
   designArea,
   designLayout,
   dividerWeight,
@@ -84,7 +86,14 @@ export function scene(c: ThenNowComposition, images: Img[]): Scene {
 }
 
 /** Draws one panel: the area compared, as the view says, at the panel's size. */
-export function renderPanel(s: Scene, view: PanelView | { kind: "blend"; a: number; b: number; t: number }, width: number, height: number): Img {
+export function renderPanel(
+  s: Scene,
+  view: PanelView | { kind: "blend"; a: number; b: number; t: number },
+  width: number,
+  height: number,
+  /** For a cutout: its mask at the panel's size (0-255, one byte a pixel). */
+  mask?: Uint8Array,
+): Img {
   const ref = s.layers[0];
   const out = new Uint8ClampedArray(width * height * 3);
   const samplers = s.layers.map((l, i) => sampler(s.images[i], l, s.transforms[i]));
@@ -117,6 +126,10 @@ export function renderPanel(s: Scene, view: PanelView | { kind: "blend"; a: numb
         if (hasA && hasB) (r = A[0] + (B[0] - A[0]) * t), (g = A[1] + (B[1] - A[1]) * t), (bl = A[2] + (B[2] - A[2]) * t);
         else if (hasA) (r = A[0]), (g = A[1]), (bl = A[2]);
         else if (hasB) (r = B[0]), (g = B[1]), (bl = B[2]);
+      } else if (view.kind === "cutout") {
+        if (samplers[view.base](rx, ry, A, 0)) (r = A[0]), (g = A[1]), (bl = A[2]);
+        const m = mask ? (mask[y * width + x] / 255) * view.cutout.opacity : 0;
+        if (m > 0.002 && samplers[view.overlay](rx, ry, B, 0)) (r += (B[0] - r) * m), (g += (B[1] - g) * m), (bl += (B[2] - bl) * m);
       } else if (view.kind === "window" && win) {
         const px = x + 0.5,
           py = y + 0.5;
@@ -162,6 +175,13 @@ function paste(canvas: Img, panel: Img, left: number, top: number) {
     canvas.data.set(panel.data.subarray(from + x0 * 3, from + x1 * 3), (ty * canvas.w + left + x0) * 3);
   }
 }
+/** A cutout's mask, rendered by librsvg from the same SVG the page uses. */
+export async function cutoutMask(c: Cutout, w: number, h: number): Promise<Uint8Array> {
+  const { data, info } = await sharp(Buffer.from(cutoutMaskSvg(c, w, h))).extractChannel(0).raw().toBuffer({ resolveWithObject: true });
+  if (info.width === w && info.height === h) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  const resized = await sharp(data, { raw: { width: info.width, height: info.height, channels: 1 } }).resize(w, h, { fit: "fill" }).raw().toBuffer();
+  return new Uint8Array(resized.buffer, resized.byteOffset, resized.byteLength);
+}
 /** The aspect (width/height) of the area compared, in reference pixels. */
 export const aspectOf = (s: Scene) => (s.crop.w * s.layers[0].width) / (s.crop.h * s.layers[0].height);
 
@@ -176,7 +196,8 @@ export async function renderLayout(s: Scene, layout: Layout, override?: (view: P
       w = Math.max(1, Math.round(it.box.x + it.box.w) - left),
       h = Math.max(1, Math.round(it.box.y + it.box.h) - top);
     const view = override ? override(it.view, index) : it.view;
-    paste(canvas, renderPanel(s, view, w, h), left, top);
+    const mask = view.kind === "cutout" ? await cutoutMask(view.cutout, w, h) : undefined;
+    paste(canvas, renderPanel(s, view, w, h, mask), left, top);
     index++;
   }
   return fromImg(canvas).composite([{ input: Buffer.from(layoutSvg(layout, "over")), left: 0, top: 0 }]);
@@ -203,6 +224,21 @@ export async function animationFrames(c: ThenNowComposition, s: Scene, kind: "sw
       const moved = designLayout(c.layers, { ...c.design, template: "divider", split }, aspectOf(s), longSide);
       frames.push(await encode(await renderLayout(s, moved)));
       delay.push(i === 0 || i === steps ? 700 : 50);
+    }
+    return { frames, delay };
+  }
+  // A cutout fades in and out over the other image, like a ghost.
+  if (c.design.template === "cutout") {
+    const layout = designLayout(c.layers, c.design, aspectOf(s), longSide);
+    const steps = Math.max(6, fadeSteps);
+    const levels = [...Array.from({ length: steps + 1 }, (_, i) => i / steps), ...Array.from({ length: steps - 1 }, (_, i) => 1 - (i + 1) / steps)];
+    for (const [i, k] of levels.entries()) {
+      frames.push(
+        await encode(
+          await renderLayout(s, layout, (view) => (view.kind === "cutout" ? { ...view, cutout: { ...view.cutout, opacity: view.cutout.opacity * (0.5 - 0.5 * Math.cos(Math.PI * k)) } } : view)),
+        ),
+      );
+      delay.push(i === 0 || i === steps ? 1200 : 70);
     }
     return { frames, delay };
   }

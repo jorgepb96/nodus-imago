@@ -370,7 +370,7 @@ const thenNowComposition = z
       .strict(),
     design: z
       .object({
-        template: z.enum(["divider", "diptych", "window", "fade", "grid", "strip"]),
+        template: z.enum(["divider", "diptych", "window", "fade", "grid", "strip", "cutout"]),
         frame: z.enum(["none", "line", "mat", "polaroid", "archive", "dark"]),
         font: z.enum(["serif", "sans", "mono"]),
         title: z.string().max(300),
@@ -385,6 +385,18 @@ const thenNowComposition = z
         window: z.object({ x: unit, y: unit, w: unit, h: unit }).strict(),
         a: z.number().int().min(0).max(5),
         b: z.number().int().min(0).max(5),
+        cutout: z
+          .object({
+            shape: z.enum(["rect", "ellipse", "lasso"]),
+            box: z.object({ x: unit, y: unit, w: unit, h: unit }).strict(),
+            points: z.array(thenNowPoint).max(400),
+            opacity: z.number().min(0).max(1),
+            feather: z.number().min(0).max(0.5),
+            outline: z.boolean(),
+          })
+          .strict()
+          // Compositions saved before cutouts existed.
+          .optional(),
       })
       .strict(),
     createdAt: z.string().max(40),

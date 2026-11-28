@@ -34,6 +34,54 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.11.0",
+    date: "2026-11-29",
+    highlights: [
+      {
+        scope: "compare",
+        category: "new",
+        es: "Nueva herramienta «Antes y ahora»: pon una fotografía antigua junto a otras actuales del mismo lugar, tomadas de tus bases de datos, de un archivo o de Wikimedia Commons. Alinéalas marcando unos pocos puntos comunes y compáralas con un divisor, transparencias, una lupa, parpadeo o una secuencia en el tiempo.",
+        en: "New «Then and now» tool: set an old photograph beside present-day ones of the same place, from your databases, a file or Wikimedia Commons. Align them by marking a few common points and compare them with a divider, transparency, a magnifier, blinking or a sequence through time.",
+        fr: "Nouvel outil « Avant et maintenant » : placez une photographie ancienne à côté d’autres actuelles du même lieu, issues de vos bases, d’un fichier ou de Wikimedia Commons. Alignez-les en marquant quelques points communs et comparez-les avec un séparateur, des transparences, une loupe, un clignotement ou une séquence dans le temps.",
+      },
+      {
+        scope: "compare",
+        category: "new",
+        es: "«Antes y ahora» monta una imagen final con siete plantillas (divisor, díptico, ventana al pasado, fundido, mosaico, tira cronológica y recorte superpuesto), seis marcos, título, años y créditos, y la exporta como JPEG, PNG, WebP o animación GIF o WebP.",
+        en: "«Then and now» composes a finished image with seven templates (divider, diptych, window onto the past, fade, grid, timeline strip and overlaid cutout), six frames, a title, years and credits, and exports it as JPEG, PNG, WebP or an animated GIF or WebP.",
+        fr: "« Avant et maintenant » compose une image finale avec sept modèles (séparateur, diptyque, fenêtre sur le passé, fondu, mosaïque, frise chronologique et découpe superposée), six cadres, un titre, les années et les crédits, et l’exporte en JPEG, PNG, WebP ou en animation GIF ou WebP.",
+      },
+      {
+        scope: "compare",
+        category: "new",
+        es: "Con el recorte superpuesto dibujas una parte de una imagen (un rectángulo, un óvalo o a mano alzada) y la ves sobre la otra con la transparencia y el borde que elijas: la gente de antes paseando por la calle de hoy, o al revés.",
+        en: "With the overlaid cutout you draw a part of one image (a rectangle, an oval or freehand) and see it over the other with the transparency and edge you choose: people of the past walking down today's street, or the other way round.",
+        fr: "Avec la découpe superposée, vous dessinez une partie d’une image (rectangle, ovale ou à main levée) et la voyez sur l’autre avec la transparence et le bord choisis : les gens d’autrefois dans la rue d’aujourd’hui, ou l’inverse.",
+      },
+      {
+        scope: "general",
+        category: "enhancement",
+        es: "Las herramientas del menú lateral están todas al mismo nivel: Editor (antes «Taller de imágenes»), Restauración IA, Colorización IA, Escalado IA, Antes y ahora y Mesa de comparación.",
+        en: "The side menu lists every tool at one level: Editor (formerly «Image workshop»), AI restoration, AI colourising, AI upscaling, Then and now and Comparison table.",
+        fr: "Le menu latéral présente tous les outils au même niveau : Éditeur (anciennement « Atelier d’images »), Restauration IA, Colorisation IA, Agrandissement IA, Avant et maintenant et Table de comparaison.",
+      },
+      {
+        scope: "ai",
+        category: "enhancement",
+        es: "En Restauración y Colorización IA eliges primero el modelo y después la zona, la tarea y el contexto, que dependen de él. El botón principal de cada herramienta queda siempre a la vista al pie del panel, y la imagen se puede cerrar.",
+        en: "In AI restoration and colourising you choose the model first, then the area, task and context that depend on it. Each tool's main button stays in view at the foot of its panel, and the image can be closed.",
+        fr: "En Restauration et Colorisation IA, vous choisissez d’abord le modèle, puis la zone, la tâche et le contexte qui en dépendent. Le bouton principal de chaque outil reste visible au pied du panneau, et l’image peut être fermée.",
+      },
+      {
+        scope: "places",
+        category: "fix",
+        es: "«Entonces y ahora» del mapa ya no dice que no hay fotografías cercanas cuando Wikimedia Commons está ocupado: vuelve a intentarlo y avisa si sigue sin responder.",
+        en: "The map's «Then and now» no longer says there are no photographs nearby when Wikimedia Commons is busy: it tries again and tells you if it still does not answer.",
+        fr: "« Avant et maintenant » de la carte n’indique plus qu’il n’y a pas de photographies à proximité quand Wikimedia Commons est occupé : il réessaie et prévient s’il ne répond toujours pas.",
+      },
+    ],
+  },
+  {
     version: "0.10.1",
     date: "2026-11-28",
     highlights: [
