@@ -55,6 +55,8 @@ export const RESTORE_EXTRA_TABLES = [
   "db_views",
   "visual_maps",
   "compare_boards",
+  "then_now_files",
+  "then_now_compositions",
   "chat_folders",
   "chat_conversations",
   "restorations",
@@ -168,6 +170,10 @@ export async function writeBackup(
       .get();
     if (hasRestorations)
       for (const r of backupDb.prepare("SELECT file FROM restorations").all() as { file: string }[])
+        if (fs.existsSync(r.file)) sources.add(r.file);
+    // So do the files added to «Antes y ahora».
+    if (backupDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='then_now_files'").get())
+      for (const r of backupDb.prepare("SELECT file FROM then_now_files").all() as { file: string }[])
         if (fs.existsSync(r.file)) sources.add(r.file);
     backupDb.close();
     backupDb=undefined;
@@ -452,6 +458,15 @@ export async function restoreBackup(
             const moved = relocated.get(r.file as string);
             if (!moved) continue;
             const target = path.join(repo.root, "restorations", path.basename(r.file as string));
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.copyFileSync(moved, target);
+            carried.add(moved);
+            r.file = target;
+          }
+          if (table === "then_now_files") {
+            const moved = relocated.get(r.file as string);
+            if (!moved) continue;
+            const target = path.join(repo.root, "then-now", path.basename(r.file as string));
             fs.mkdirSync(path.dirname(target), { recursive: true });
             fs.copyFileSync(moved, target);
             carried.add(moved);

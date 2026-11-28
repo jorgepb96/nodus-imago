@@ -367,7 +367,7 @@ export function WorkshopView({
       <aside className="restoration-side workshop-side" style={{ width: sideWidth }}>
         <h1>
           <SlidersHorizontal size={18} />
-          {t("Taller de imágenes")}
+          {t("Editor")}
         </h1>
         {!source && (
           <p className="hint">
@@ -554,8 +554,8 @@ export function WorkshopView({
         {!source ? (
           <div className="restoration-empty">
             <SlidersHorizontal size={32} />
-            <h2>{t("Taller de imágenes")}</h2>
-            <p>{t("Elige una imagen de cualquier base de datos, o pulsa «Abrir en el Taller» en la ficha de un registro.")}</p>
+            <h2>{t("Editor")}</h2>
+            <p>{t("Elige una imagen de cualquier base de datos, o pulsa «Abrir en el Editor» en la ficha de un registro.")}</p>
             <Button primary onClick={() => setPicking(true)}>
               <ImageIcon size={14} />
               {t("Elegir imagen")}
