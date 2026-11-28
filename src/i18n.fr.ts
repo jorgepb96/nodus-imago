@@ -4043,6 +4043,13 @@ export const fr: Record<string, string> = {
   "1 imagen": "1 image",
   "Ya está en la composición": "Déjà dans la composition",
   "Un fundido en GIF pesa varios megas y se guarda a 800 px; en WebP animado ocupa unas cinco veces menos y conserva la calidad.": "Un fondu en GIF pèse plusieurs mégaoctets et est enregistré à 800 px ; en WebP animé, il occupe environ cinq fois moins et garde sa qualité.",
+  "Añadir otra imagen": "Ajouter une autre image",
+  "2. Modelo": "2. Modèle",
+  "3. Zona": "3. Zone",
+  "4. Colores": "4. Couleurs",
+  "4. Tarea": "4. Tâche",
+  "5. Contexto": "5. Contexte",
+  "Cerrar imágenes": "Fermer les images",
   "Tonos medios": "Tons moyens",
 };
 /** Messages with variable parts ({0}), in the order of backendPatterns. */

@@ -651,10 +651,26 @@ export function UpscaleView({
               ))}
             </ul>
           )}
-          <Button onClick={() => setPicking(true)} data-testid="upscale-pick">
-            <ImageIcon size={14} />
-            {t(sources.length ? "Cambiar imágenes" : "Elegir imágenes")}
-          </Button>
+          <div className="row workshop-source-actions">
+            <Button onClick={() => setPicking(true)} data-testid="upscale-pick">
+              <ImageIcon size={14} />
+              {t(sources.length ? "Cambiar imágenes" : "Elegir imágenes")}
+            </Button>
+            {sources.length > 0 && (
+              <Button
+                disabled={running}
+                onClick={() => {
+                  setSources([]);
+                  setActive(0);
+                  void focus(null);
+                }}
+                data-testid="upscale-close-image"
+              >
+                <X size={14} />
+                {t(sources.length > 1 ? "Cerrar imágenes" : "Cerrar imagen")}
+              </Button>
+            )}
+          </div>
           {single && bases.length > 0 && (
             <label className="restoration-field">
               {t("Partir de")}

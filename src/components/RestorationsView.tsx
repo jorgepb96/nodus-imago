@@ -403,6 +403,22 @@ export function RestorationsView({
     });
   };
 
+  /** Back to no image: the versions made stay with the record. */
+  const closeImage = () => {
+    setSource(null);
+    setRegions([]);
+    setRegionId("");
+    setDrawn(null);
+    setDrawing(false);
+    setBaseId("");
+    setNote("");
+    setFields([]);
+    setExcluded(new Set());
+    setVersions([]);
+    setCurrent(null);
+    setError(null);
+    remember(mode, { ...blank(task), colorStyle });
+  };
   const run = async () => {
     if (!source || !choice) return;
     const promise = api.call("restorationRun", {
@@ -453,10 +469,18 @@ export function RestorationsView({
               </span>
             </div>
           ) : null}
-          <Button onClick={() => setPicking(true)} data-testid="restoration-pick">
-            <ImageIcon size={14} />
-            {t(source ? "Cambiar imagen" : "Elegir imagen")}
-          </Button>
+          <div className="row workshop-source-actions">
+            <Button onClick={() => setPicking(true)} data-testid="restoration-pick">
+              <ImageIcon size={14} />
+              {t(source ? "Cambiar imagen" : "Elegir imagen")}
+            </Button>
+            {source && (
+              <Button disabled={running} onClick={closeImage} data-testid="restoration-close-image">
+                <X size={14} />
+                {t("Cerrar imagen")}
+              </Button>
+            )}
+          </div>
           {source && versions.length > 0 && (
             <label className="restoration-field">
               {t("Partir de")}
@@ -474,189 +498,7 @@ export function RestorationsView({
         {source && (
           <>
             <section>
-              <h2>{t("2. Zona")}</h2>
-              <div className="restoration-zone">
-                <select aria-label={t("Zona")} value={regionId} onChange={(e) => setRegionId(e.target.value)} data-testid="restoration-zone">
-                  <option value="">{t("Imagen completa")}</option>
-                  {drawn && <option value="drawn">{t("Zona dibujada")}</option>}
-                  {regions.map((r, i) => (
-                    <option key={r.id} value={r.id}>
-                      {`${t("Anotación")} ${i + 1}${r.note ? ` · ${r.note.slice(0, 40)}` : ""}`}
-                    </option>
-                  ))}
-                </select>
-                <Button className={drawing ? "is-on" : ""} aria-pressed={drawing} onClick={() => setDrawing(!drawing)} data-testid="restoration-draw">
-                  <SquareDashed size={14} />
-                  {t(drawing ? "Arrastra sobre la imagen…" : "Dibujar zona")}
-                </Button>
-              </div>
-              <p className="hint">
-                {region
-                  ? t("Solo se envía ese recorte y el resultado se pega en su sitio, con el tono de lo que lo rodea; el resto de la imagen no cambia.")
-                  : t("Para arreglar solo una parte (una mancha, una rotura, una cara), dibuja un recuadro sobre la imagen.")}
-              </p>
-            </section>
-            <section>
-              <h2>{t(colorMode ? "3. Colores" : "3. Tarea")}</h2>
-              {specialised ? null : colorMode ? (
-                <div className="restoration-tasks" role="radiogroup" aria-label={t("Estilo de color")}>
-                  {COLOR_STYLES.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={colorStyle === c.id}
-                      className={colorStyle === c.id ? "is-selected" : ""}
-                      onClick={() => {
-                        setColorStyle(c.id);
-                        setEdited(c.id === "custom");
-                        if (c.id === "custom") setPrompt("");
-                      }}
-                      data-testid={`color-style-${c.id}`}
-                    >
-                      <Palette size={16} />
-                      <span>
-                        <strong>{t(c.label)}</strong>
-                        <small>{t(c.help)}</small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-              <div className="restoration-tasks" role="radiogroup" aria-label={t("Tarea")}>
-                {RESTORATION_TASKS.filter((key) => key !== "colorize").map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="radio"
-                    aria-checked={task === key}
-                    className={task === key ? "is-selected" : ""}
-                    onClick={() => {
-                      setTask(key);
-                      setEdited(key === "custom");
-                      if (key === "custom") setPrompt("");
-                    }}
-                  >
-                    {TASK_ICONS[key]}
-                    <span>
-                      <strong>{t(TASK_LABELS[key])}</strong>
-                      <small>{t(TASK_HELP[key])}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-              )}
-              {task === "colorize" && (
-                <label className="check-label restoration-keep">
-                  <input
-                    type="checkbox"
-                    checked={keepDetail}
-                    onChange={(e) => {
-                      setKeepDetail(e.target.checked);
-                      saveBool("imago.restoration.keepDetail", e.target.checked);
-                    }}
-                    data-testid="restoration-keep-detail"
-                  />
-                  <span>
-                    {t("Conservar la luz y los detalles")}
-                    <small>{t("Del modelo solo se toma el color: nada puede moverse, añadirse ni suavizarse.")}</small>
-                  </span>
-                </label>
-              )}
-              {specialised ? (
-                <p className="hint restoration-specialised">
-                  {t(colorMode ? "El modelo elegido es un colorizador especializado: colorea siempre a su manera y no lee instrucciones ni contexto." : "El modelo elegido es un restaurador especializado: restaura siempre a su manera y no lee instrucciones ni contexto.")}
-                </p>
-              ) : (
-              <label className="restoration-prompt">
-                {t("Instrucciones para el modelo")}
-                <textarea
-                  rows={5}
-                  value={prompt}
-                  placeholder={t("Describe qué debe hacer el modelo con la imagen.")}
-                  onChange={(e) => {
-                    setPrompt(e.target.value);
-                    setEdited(true);
-                  }}
-                />
-              </label>
-              )}
-              {edited && !specialised && task !== "custom" && !(colorMode && colorStyle === "custom") && (
-                <button type="button" className="link-button" onClick={() => setEdited(false)}>
-                  {t("Volver a las instrucciones de la tarea")}
-                </button>
-              )}
-            </section>
-            {specialised ? (
-              <section>
-                <h2>{t("4. Contexto")}</h2>
-                <p className="hint">{t("Este modelo no usa el contexto: solo recibe la imagen.")}</p>
-              </section>
-            ) : (
-            <section>
-              <h2>{t("4. Contexto")}</h2>
-              <label className="restoration-prompt">
-                {t("Lo que sabes de la foto (opcional)")}
-                <textarea
-                  rows={3}
-                  maxLength={2000}
-                  value={note}
-                  placeholder={t("Lugar, fecha, quiénes son, colores reales (la fachada era ocre, el uniforme azul marino)…")}
-                  onChange={(e) => setNote(e.target.value)}
-                  data-testid="restoration-note"
-                />
-              </label>
-              {fields.length > 0 && (
-                <div className="restoration-record">
-                  <label className="check-label">
-                    <input
-                      type="checkbox"
-                      checked={useRecord}
-                      onChange={(e) => {
-                        setUseRecord(e.target.checked);
-                        saveBool("imago.restoration.record", e.target.checked);
-                      }}
-                      data-testid="restoration-use-record"
-                    />
-                    {t("Usar los datos del registro")}
-                  </label>
-                  {useRecord && (
-                    <ul>
-                      {fields.map((f) => (
-                        <li key={f.label}>
-                          <label className="check-label">
-                            <input
-                              type="checkbox"
-                              checked={!excluded.has(f.label)}
-                              onChange={(e) =>
-                                setExcluded((all) => {
-                                  const next = new Set(all);
-                                  if (e.target.checked) next.delete(f.label);
-                                  else next.add(f.label);
-                                  return next;
-                                })
-                              }
-                            />
-                            <span>
-                              <strong>{f.label}</strong>
-                              <small>{f.value}</small>
-                            </span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-              <p className="hint">{t("Ayuda al modelo a elegir colores y detalles verosímiles. Se le pide que no añada nada que no se vea.")}</p>
-              <details className="restoration-sent">
-                <summary>{t("Ver lo que se envía")}</summary>
-                <pre>{restorationRequest(prompt, context) || "—"}</pre>
-              </details>
-            </section>
-            )}
-            <section>
-              <h2>{t("5. Modelo")}</h2>
+              <h2>{t("2. Modelo")}</h2>
               {models.length > 0 && (
                 <>
                   <div className="restoration-kinds" role="radiogroup" aria-label={t("Tipo de modelo")}>
@@ -798,6 +640,188 @@ export function RestorationsView({
                 </Button>
               </div>
             </section>
+            <section>
+              <h2>{t("3. Zona")}</h2>
+              <div className="restoration-zone">
+                <select aria-label={t("Zona")} value={regionId} onChange={(e) => setRegionId(e.target.value)} data-testid="restoration-zone">
+                  <option value="">{t("Imagen completa")}</option>
+                  {drawn && <option value="drawn">{t("Zona dibujada")}</option>}
+                  {regions.map((r, i) => (
+                    <option key={r.id} value={r.id}>
+                      {`${t("Anotación")} ${i + 1}${r.note ? ` · ${r.note.slice(0, 40)}` : ""}`}
+                    </option>
+                  ))}
+                </select>
+                <Button className={drawing ? "is-on" : ""} aria-pressed={drawing} onClick={() => setDrawing(!drawing)} data-testid="restoration-draw">
+                  <SquareDashed size={14} />
+                  {t(drawing ? "Arrastra sobre la imagen…" : "Dibujar zona")}
+                </Button>
+              </div>
+              <p className="hint">
+                {region
+                  ? t("Solo se envía ese recorte y el resultado se pega en su sitio, con el tono de lo que lo rodea; el resto de la imagen no cambia.")
+                  : t("Para arreglar solo una parte (una mancha, una rotura, una cara), dibuja un recuadro sobre la imagen.")}
+              </p>
+            </section>
+            <section>
+              <h2>{t(colorMode ? "4. Colores" : "4. Tarea")}</h2>
+              {specialised ? null : colorMode ? (
+                <div className="restoration-tasks" role="radiogroup" aria-label={t("Estilo de color")}>
+                  {COLOR_STYLES.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={colorStyle === c.id}
+                      className={colorStyle === c.id ? "is-selected" : ""}
+                      onClick={() => {
+                        setColorStyle(c.id);
+                        setEdited(c.id === "custom");
+                        if (c.id === "custom") setPrompt("");
+                      }}
+                      data-testid={`color-style-${c.id}`}
+                    >
+                      <Palette size={16} />
+                      <span>
+                        <strong>{t(c.label)}</strong>
+                        <small>{t(c.help)}</small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+              <div className="restoration-tasks" role="radiogroup" aria-label={t("Tarea")}>
+                {RESTORATION_TASKS.filter((key) => key !== "colorize").map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={task === key}
+                    className={task === key ? "is-selected" : ""}
+                    onClick={() => {
+                      setTask(key);
+                      setEdited(key === "custom");
+                      if (key === "custom") setPrompt("");
+                    }}
+                  >
+                    {TASK_ICONS[key]}
+                    <span>
+                      <strong>{t(TASK_LABELS[key])}</strong>
+                      <small>{t(TASK_HELP[key])}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              )}
+              {task === "colorize" && (
+                <label className="check-label restoration-keep">
+                  <input
+                    type="checkbox"
+                    checked={keepDetail}
+                    onChange={(e) => {
+                      setKeepDetail(e.target.checked);
+                      saveBool("imago.restoration.keepDetail", e.target.checked);
+                    }}
+                    data-testid="restoration-keep-detail"
+                  />
+                  <span>
+                    {t("Conservar la luz y los detalles")}
+                    <small>{t("Del modelo solo se toma el color: nada puede moverse, añadirse ni suavizarse.")}</small>
+                  </span>
+                </label>
+              )}
+              {specialised ? (
+                <p className="hint restoration-specialised">
+                  {t(colorMode ? "El modelo elegido es un colorizador especializado: colorea siempre a su manera y no lee instrucciones ni contexto." : "El modelo elegido es un restaurador especializado: restaura siempre a su manera y no lee instrucciones ni contexto.")}
+                </p>
+              ) : (
+              <label className="restoration-prompt">
+                {t("Instrucciones para el modelo")}
+                <textarea
+                  rows={5}
+                  value={prompt}
+                  placeholder={t("Describe qué debe hacer el modelo con la imagen.")}
+                  onChange={(e) => {
+                    setPrompt(e.target.value);
+                    setEdited(true);
+                  }}
+                />
+              </label>
+              )}
+              {edited && !specialised && task !== "custom" && !(colorMode && colorStyle === "custom") && (
+                <button type="button" className="link-button" onClick={() => setEdited(false)}>
+                  {t("Volver a las instrucciones de la tarea")}
+                </button>
+              )}
+            </section>
+            {specialised ? (
+              <section>
+                <h2>{t("5. Contexto")}</h2>
+                <p className="hint">{t("Este modelo no usa el contexto: solo recibe la imagen.")}</p>
+              </section>
+            ) : (
+            <section>
+              <h2>{t("5. Contexto")}</h2>
+              <label className="restoration-prompt">
+                {t("Lo que sabes de la foto (opcional)")}
+                <textarea
+                  rows={3}
+                  maxLength={2000}
+                  value={note}
+                  placeholder={t("Lugar, fecha, quiénes son, colores reales (la fachada era ocre, el uniforme azul marino)…")}
+                  onChange={(e) => setNote(e.target.value)}
+                  data-testid="restoration-note"
+                />
+              </label>
+              {fields.length > 0 && (
+                <div className="restoration-record">
+                  <label className="check-label">
+                    <input
+                      type="checkbox"
+                      checked={useRecord}
+                      onChange={(e) => {
+                        setUseRecord(e.target.checked);
+                        saveBool("imago.restoration.record", e.target.checked);
+                      }}
+                      data-testid="restoration-use-record"
+                    />
+                    {t("Usar los datos del registro")}
+                  </label>
+                  {useRecord && (
+                    <ul>
+                      {fields.map((f) => (
+                        <li key={f.label}>
+                          <label className="check-label">
+                            <input
+                              type="checkbox"
+                              checked={!excluded.has(f.label)}
+                              onChange={(e) =>
+                                setExcluded((all) => {
+                                  const next = new Set(all);
+                                  if (e.target.checked) next.delete(f.label);
+                                  else next.add(f.label);
+                                  return next;
+                                })
+                              }
+                            />
+                            <span>
+                              <strong>{f.label}</strong>
+                              <small>{f.value}</small>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              <p className="hint">{t("Ayuda al modelo a elegir colores y detalles verosímiles. Se le pide que no añada nada que no se vea.")}</p>
+              <details className="restoration-sent">
+                <summary>{t("Ver lo que se envía")}</summary>
+                <pre>{restorationRequest(prompt, context) || "—"}</pre>
+              </details>
+            </section>
+            )}
             <div className="restoration-run">
               {choice && (
                 <p className="restoration-privacy">

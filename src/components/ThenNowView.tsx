@@ -917,22 +917,27 @@ export function ThenNowView({
               </ol>
               {/* With fewer than two, the places in the main view ask for them. */}
               {n >= 2 && n < MAX_LAYERS && (
-                <div className="tn-add">
-                  <Button onClick={() => setPicking(n === 0 ? "then" : n === 1 ? "now" : "add")} data-testid="then-now-add-database">
-                    <ImageIcon size={14} />
-                    {t("Desde una base de datos")}
-                  </Button>
-                  <Button disabled={adding} onClick={() => void addFiles(n === 0 ? "then" : n === 1 ? "now" : "add")}>
-                    <FolderOpen size={14} />
-                    {t("Desde un archivo")}
-                  </Button>
-                  {reference?.place && (
-                    <Button onClick={() => setCommonsFor(n === 1 ? "now" : "add")}>
-                      <Globe size={14} />
+                <>
+                  <h3 className="tn-add-title">{t("Añadir otra imagen")}</h3>
+                  <div className="tn-add">
+                    <Button onClick={() => setPicking("add")} data-testid="then-now-add-database">
+                      <ImageIcon size={16} />
+                      {t("Base de datos")}
+                    </Button>
+                    <Button disabled={adding} onClick={() => void addFiles("add")} data-testid="then-now-add-file">
+                      <FolderOpen size={16} />
+                      {t("Archivo")}
+                    </Button>
+                    <Button
+                      disabled={!reference?.place}
+                      onClick={() => setCommonsFor("add")}
+                      data-tooltip={reference?.place ? undefined : t("La imagen antigua debe venir de un registro con ubicación.")}
+                    >
+                      <Globe size={16} />
                       {t("Wikimedia Commons")}
                     </Button>
-                  )}
-                </div>
+                  </div>
+                </>
               )}
             </section>
 
@@ -984,9 +989,6 @@ export function ThenNowView({
                     <Trash2 size={14} />
                   </Button>
                 </div>
-                <Button primary onClick={() => setStep("compare")} data-testid="then-now-to-compare">
-                  {t(pairs.length ? "Comparar" : "Comparar sin alinear")}
-                </Button>
               </section>
             )}
 
@@ -1053,9 +1055,6 @@ export function ThenNowView({
                             : "Ajusta cuánto se ve la segunda imagen sobre la primera.",
                   )}
                 </p>
-                <Button primary onClick={() => setStep("design")} data-testid="then-now-to-design">
-                  {t("Diseñar la imagen final")}
-                </Button>
               </section>
             )}
 
@@ -1174,10 +1173,6 @@ export function ThenNowView({
                     ))}
                   </select>
                 </label>
-                <Button primary onClick={() => setExporting(true)} data-testid="then-now-export-open">
-                  <Download size={15} />
-                  {t("Exportar…")}
-                </Button>
               </section>
             )}
             {error && <p className="restoration-error">{t(error)}</p>}
@@ -1199,6 +1194,29 @@ export function ThenNowView({
         )}
         {!comp && error && <p className="restoration-error">{t(error)}</p>}
         {comp && <SavedList compact list={list} images={images} current={comp.id} onOpen={(id) => void open(id)} onDelete={setDeleting} />}
+        {/* The next step, always in view at the foot of the panel. */}
+        {comp && ready && (
+          <div className="restoration-run" data-testid="then-now-run">
+            {step === "align" && (
+              <Button primary onClick={() => setStep("compare")} data-testid="then-now-to-compare">
+                <SquareSplitHorizontal size={15} />
+                {t(pairs.length ? "Comparar" : "Comparar sin alinear")}
+              </Button>
+            )}
+            {step === "compare" && (
+              <Button primary onClick={() => setStep("design")} data-testid="then-now-to-design">
+                <Download size={15} />
+                {t("Diseñar la imagen final")}
+              </Button>
+            )}
+            {step === "design" && (
+              <Button primary onClick={() => setExporting(true)} data-testid="then-now-export-open">
+                <Download size={15} />
+                {t("Exportar…")}
+              </Button>
+            )}
+          </div>
+        )}
       </aside>
       <SectionSideResize width={sideWidth} onResize={resizeSide} />
       <section className="restoration-main tn-main">
