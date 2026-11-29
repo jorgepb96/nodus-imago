@@ -93,8 +93,12 @@ export class ChatRunner {
     const { choice, effort, mode, signal } = input;
     const api: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: input.user }];
     const limit = CALC_ROUNDS[mode];
-    const maxTokens = chatOutputTokens(mode === "extended" ? 8192 : 4096, choice, effort);
-    const extra = chatReasoningBody(choice, effort, maxTokens);
+    // The levels the catalogue publishes decide how the level is sent, as in Nodus.
+    const info = effort
+      ? await this.providers.reasoningInfo(choice, input.settings.apiProfiles, input.settings.remoteEnabled, signal)
+      : undefined;
+    const maxTokens = chatOutputTokens(mode === "extended" ? 8192 : 4096, choice, effort, info);
+    const extra = chatReasoningBody(choice, effort, maxTokens, info);
     let content = "",
       reasoning = "",
       calcs = 0;

@@ -6,16 +6,19 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
 import type { ModelChoice } from "../../../shared/aiConfig";
-import { EFFORT_LABELS, chatReasoningProfile, type ChatEffort } from "../../../shared/chatReasoning";
+import { EFFORT_LABELS, chatEffortChoices, type ChatEffort, type ReasoningInfo } from "../../../shared/chatReasoning";
 import { useT } from "../../i18n";
 
 export function EffortControl({
   model,
+  info,
   value,
   onChange,
   disabled,
 }: {
   model: ModelChoice | null;
+  /** The model's catalogue entry: its published levels are the only choices. */
+  info: ReasoningInfo | undefined;
   value: ChatEffort | undefined;
   onChange: (effort: ChatEffort) => void;
   disabled: boolean;
@@ -27,7 +30,7 @@ export function EffortControl({
   const panel = useRef<HTMLDivElement>(null);
   const slider = useRef<HTMLInputElement>(null);
   const id = useId();
-  const choices = chatReasoningProfile(model).levels;
+  const choices = chatEffortChoices(info);
   const index = Math.max(0, value ? choices.indexOf(value) : 0);
   const current = choices[index];
   const description = current === "none" || current === "off" ? t("Desactivado") : t("Más esfuerzo puede mejorar tareas complejas y tardar más.");

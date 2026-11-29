@@ -23,6 +23,7 @@ import {
   type EmbeddingApiProvider,
 } from "../../shared/embeddingApi";
 import { splitSse, sseData, streamDelta } from "../../shared/chat";
+import { advertisedEfforts, type ReasoningInfo } from "../../shared/chatReasoning";
 import { IMAGE_API, SUGGESTED_IMAGE_MODELS } from "../../shared/restoration";
 import { VISUAL_TAG_SCHEMA } from "../../shared/visualTags";
 import { HERITAGE_SUGGEST_SCHEMA } from "../../shared/heritage";
@@ -658,6 +659,33 @@ export class ApiProviders {
       ? models.sort((a, b) => (a.group === b.group ? a.id.localeCompare(b.id) : (a.group ?? "").localeCompare(b.group ?? "")))
       : models.sort((a, b) => a.id.localeCompare(b.id));
   }
+  private reasoningCache = new Map<string, { at: number; info: ReasoningInfo | undefined }>();
+  /**
+   * A model's thinking levels from its provider's catalogue, kept ten minutes,
+   * as Nodus reads them for each answer; undefined when the catalogue cannot be
+   * read in five seconds (the model's family then stands in).
+   */
+  async reasoningInfo(
+    choice: ModelChoice,
+    profiles: Partial<Record<ApiProvider, ApiProfile>>,
+    remoteEnabled: boolean,
+    signal: AbortSignal,
+  ): Promise<ReasoningInfo | undefined> {
+    if (choice.provider === "local") return undefined;
+    const key = `${choice.provider}|${profiles[choice.provider]?.baseUrl ?? ""}|${choice.model}`;
+    const cached = this.reasoningCache.get(key);
+    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.info;
+    try {
+      const models = await this.list(choice.provider, profiles, remoteEnabled, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+      const found = models.find((m) => m.id === choice.model);
+      const info = found ? { reasoningLevels: found.reasoningLevels, reasoningMandatory: found.reasoningMandatory } : undefined;
+      this.reasoningCache.set(key, { at: Date.now(), info });
+      return info;
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
+  }
   private visionCache: {
     signature: string;
     at: number;
@@ -853,6 +881,19 @@ function catalogModel(provider: ApiProvider, m: any): ProviderModel | null {
   const vision = declaredVision(m) ?? documentedVision(provider, m.id);
   const parameters = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
   const efforts = m.reasoning?.supported_efforts;
+  // Thinking levels, read as Nodus reads them: Anthropic's capabilities, the
+  // OpenAI-style effort lists (DeepSeek also takes thinking off, which it does
+  // not list) and OpenRouter's, which runs highest first.
+  const mandatory = typeof m.reasoning?.mandatory === "boolean" ? m.reasoning.mandatory : undefined;
+  let reasoningLevels =
+    provider === "anthropic"
+      ? m.capabilities?.effort?.supported === true
+        ? ["low", "medium", "high", "xhigh", "max"].filter((level) => m.capabilities?.effort?.[level]?.supported === true)
+        : []
+      : advertisedEfforts(m.effort?.supported_levels ?? efforts, mandatory);
+  if (provider === "deepseek" && reasoningLevels.length && !reasoningLevels.some((l) => l === "none" || l === "off"))
+    reasoningLevels = ["none", ...reasoningLevels];
+  if (provider === "openrouter") reasoningLevels = [...reasoningLevels].reverse();
   const structuredOutput = parameters.includes("structured_outputs") || m.capabilities?.structured_outputs?.supported === true
     ? "schema" : parameters.includes("response_format") ? "json" : undefined;
   return {
@@ -862,6 +903,8 @@ function catalogModel(provider: ApiProvider, m: any): ProviderModel | null {
     contextLength: contextOf(m.context_length, m.top_provider?.context_length, m.context_window, m.max_context_length, m.max_model_len, m.max_input_tokens),
     maxOutputTokens: outputLimitOf(m.max_output_tokens, m.max_completion_tokens, m.top_provider?.max_completion_tokens),
     ...(structuredOutput ? { structuredOutput } : {}),
+    ...(reasoningLevels.length ? { reasoningLevels } : {}),
+    ...(mandatory !== undefined ? { reasoningMandatory: mandatory } : {}),
     ...(provider === "openrouter" && efforts === null
       ? { mediumReasoning: true }
       : Array.isArray(efforts) ? { mediumReasoning: efforts.includes("medium") } : {}),
