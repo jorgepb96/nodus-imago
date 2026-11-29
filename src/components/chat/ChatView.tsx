@@ -351,12 +351,14 @@ export function ChatView({
         regenerate,
       });
       outcome = result.message.error ? "failed" : result.message.interrupted ? "cancelled" : "completed";
+      // The saved answer takes the place of the one being written in the same
+      // paint: ending the run first left the conversation without it a moment.
+      if (activeRef.current === id) {
+        const chat = await api.call("chatGet", { id }).catch(() => null);
+        if (chat && activeRef.current === id) setMessages(chat.messages);
+      }
     } finally {
       endRun(id);
-    }
-    if (activeRef.current === id) {
-      const chat = await api.call("chatGet", { id });
-      if (activeRef.current === id) setMessages(chat.messages);
     }
     await refreshList();
     return outcome;
