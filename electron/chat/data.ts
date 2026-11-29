@@ -9,9 +9,11 @@ import { exportCellText } from "../../shared/databaseExport";
 import { categoryValues, yearOf } from "../../shared/statistics";
 import { decodeHistoricalDate, representativeYear } from "../../shared/historicalDate";
 import type { RecordRow } from "../../shared/imago";
+import type { SavedViewCriteria } from "../../shared/savedViews";
 import {
   PROFILE_VALUES,
   SAMPLE_ROWS,
+  type ChatCriteria,
   type ChatDataPart,
   type ChatMode,
 } from "../../shared/chat";
@@ -136,9 +138,40 @@ export class ChatData {
     return loaded;
   }
 
-  context(databaseIds: string[], mode: ChatMode, language: Language): ChatDataPart[] {
-    return databaseIds.map((id) => {
-      const data = this.load(id);
+  /**
+   * What the chat reads: each database whole, or, when views of it were
+   * chosen, each of those views as a set of its own («database › view») with
+   * only the records the view shows.
+   */
+  private scopes(databaseIds: string[], viewIds: string[] = [], current: ChatCriteria | null = null): Loaded[] {
+    const views = viewIds.length
+      ? (this.repo.db
+          .prepare(`SELECT id,database_id databaseId,name,criteria_json FROM db_views WHERE id IN (${viewIds.map(() => "?").join(",")}) ORDER BY position,created_at`)
+          .all(...viewIds) as { id: string; databaseId: string; name: string; criteria_json: string }[])
+      : [];
+    const filtered = (data: Loaded, databaseId: string, name: string, criteria: Partial<SavedViewCriteria>): Loaded => {
+      const ids = new Set(
+        this.repo.literalIds({
+          databaseIds: [databaseId],
+          filters: criteria.filters ?? [],
+          filterLogic: criteria.filterLogic ?? "and",
+          filterGroups: criteria.filterGroups ?? [],
+        }),
+      );
+      return { ...data, name: `${data.name} › ${name}`, rows: data.rows.filter((row) => ids.has(row.id)) };
+    };
+    return databaseIds.flatMap((databaseId) => {
+      const data = this.load(databaseId);
+      const own = views
+        .filter((v) => v.databaseId === databaseId)
+        .map((view) => filtered(data, databaseId, view.name, JSON.parse(view.criteria_json) as Partial<SavedViewCriteria>));
+      if (current?.databaseId === databaseId) own.push(filtered(data, databaseId, current.name, current));
+      return own.length ? own : [data];
+    });
+  }
+
+  context(databaseIds: string[], mode: ChatMode, language: Language, viewIds: string[] = [], current: ChatCriteria | null = null): ChatDataPart[] {
+    return this.scopes(databaseIds, viewIds, current).map((data) => {
       return {
         name: data.name,
         rowCount: data.rows.length,
@@ -246,9 +279,8 @@ export class ChatData {
   }
 
   /** Every record as plain values, for the isolated calculation. */
-  dataset(databaseIds: string[]): ChatDataset[] {
-    return databaseIds.map((id) => {
-      const { name, columns, keys, rows } = this.load(id);
+  dataset(databaseIds: string[], viewIds: string[] = [], current: ChatCriteria | null = null): ChatDataset[] {
+    return this.scopes(databaseIds, viewIds, current).map(({ name, columns, keys, rows }) => {
       return {
         name,
         columns: columns.map((c, i) => ({ name: keys[i], type: c.type })),

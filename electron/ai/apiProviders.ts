@@ -300,9 +300,12 @@ export class ApiProviders {
       /** Plain text, or a provider's vision content array. */
       messages: { role: "user" | "assistant"; content: unknown }[];
       maxTokens?: number;
+      /** Provider fields merged into the request: the thinking level. */
+      extra?: Record<string, unknown>;
     },
     onText: (text: string) => void,
     signal: AbortSignal,
+    onReasoning?: (text: string) => void,
   ): Promise<string> {
     if (input.choice.provider === "local")
       throw new ApiFailure("El chat usa un modelo de un proveedor o de un servidor local (Ollama, LM Studio).");
@@ -324,6 +327,7 @@ export class ApiProviders {
             max_tokens: maxTokens,
             system: input.system,
             messages: input.messages,
+            ...input.extra,
             stream: true,
           }
         : {
@@ -332,6 +336,7 @@ export class ApiProviders {
             ...(provider === "openai"
               ? { max_completion_tokens: maxTokens }
               : { max_tokens: maxTokens }),
+            ...input.extra,
             stream: true,
           },
       signal,
@@ -355,6 +360,10 @@ export class ApiProviders {
         : result.choices?.[0]?.message?.content;
       if (typeof answer !== "string")
         throw new Error("El proveedor no devolvió una respuesta de texto.");
+      const thought = anthropic
+        ? result.content?.filter((p: any) => p.type === "thinking").map((p: any) => p.thinking).join("\n")
+        : (result.choices?.[0]?.message?.reasoning ?? result.choices?.[0]?.message?.reasoning_content);
+      if (typeof thought === "string" && thought) onReasoning?.(thought);
       onText(answer);
       return answer;
     }
@@ -373,6 +382,7 @@ export class ApiProviders {
           if (data == null) continue;
           const delta = streamDelta(anthropic ? "anthropic" : "openai", data);
           if (delta.error) throw new ApiFailure(`${PROVIDERS[provider].label}: ${delta.error}`);
+          if (delta.reasoning) onReasoning?.(delta.reasoning);
           if (delta.text) {
             text += delta.text;
             if (text.length > 2 * 2 ** 20)

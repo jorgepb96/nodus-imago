@@ -1585,9 +1585,19 @@ export class Service {
       case "_chatSaveMessages":
         return this.chats.saveMessages(input.id, input.messages, input.title);
       case "_chatContext":
-        return this.chatData.context(input.databaseIds, input.mode, input.language);
+        return this.chatData.context(input.databaseIds, input.mode, input.language, input.viewIds ?? [], input.criteria ?? null);
       case "_chatDataset":
-        return this.chatData.dataset(input.databaseIds);
+        return this.chatData.dataset(input.databaseIds, input.viewIds ?? [], input.criteria ?? null);
+      case "_chatPrompt":
+        return input.id ? this.chats.prompt(input.id) : null;
+      case "chatPrompts":
+        return this.chats.prompts();
+      case "chatPromptSave":
+        return this.chats.savePrompt(input);
+      case "chatPromptDelete":
+        return this.chats.deletePrompt(input.id);
+      case "chatViews":
+        return Object.fromEntries(input.databaseIds.map((id: string) => [id, this.savedViews.list(id)]));
       case "_settings":
         return this.repo.getSettings();
       case "_modelInfo":
