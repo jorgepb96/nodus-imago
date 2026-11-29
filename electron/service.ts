@@ -322,11 +322,11 @@ export class Service {
    * A restore point right before an operation the history cannot undo; if it
    * cannot be taken (no room on disk), the operation does not run.
    */
-  private async pointBefore(command: string, input: any) {
+  private async pointBefore(command: string, input: any): Promise<RestorePoint | null> {
     const point = this.pointFor(command, input);
-    if (!point) return;
+    if (!point) return null;
     try {
-      await this.restorePoints.create(point);
+      return await this.restorePoints.create(point);
     } catch (error) {
       throw new Error(
         `No se ha podido guardar un punto de restauración antes de esta operación, así que no se ha hecho: ${error instanceof Error ? error.message : String(error)}`,
@@ -416,7 +416,17 @@ export class Service {
       throw Error(
         "Espera a que termine la restauración; no se han modificado los datos.",
       );
-    await this.pointBefore(command, input);
+    const point = await this.pointBefore(command, input);
+    if (!point) return this.dispatch(command, input);
+    try {
+      return await this.dispatch(command, input);
+    } catch (error) {
+      // The operation did not happen: its point would only be noise.
+      await this.restorePoints.delete(point.id).catch(() => {});
+      throw error;
+    }
+  }
+  private async dispatch(command: string, input: any): Promise<any> {
     switch (command) {
       case "restorePointsList":
         return this.restorePoints.list();
