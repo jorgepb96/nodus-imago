@@ -752,12 +752,13 @@ export function OptionPicker({
                 <span
                   className="chip"
                   key={o.id}
+                  data-tooltip={o.label}
                   style={
                     { "--chip": o.color ?? DEFAULT_OPTION_COLOR } as React.CSSProperties
                   }
                 >
                   {iconOf(o.id)}
-                  {o.label}
+                  <span className="chip-label">{o.label}</span>
                 </span>
               ))
           ) : (

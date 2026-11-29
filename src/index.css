@@ -1980,6 +1980,8 @@ dialog,
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 .chip {
   display: inline-flex;
@@ -1992,7 +1994,15 @@ dialog,
   border-radius: 4px;
   padding: 1px 6px;
   white-space: nowrap;
-  max-width: 160px;
+  /* Never wider than the space it is in: a long label ends in «…». */
+  min-width: 0;
+  max-width: min(160px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Text inside a flex chip only ends in «…» when it is an element of its own. */
+.chip > .chip-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -3235,7 +3245,8 @@ thead th:last-child {
 }
 .record-property {
   display: grid;
-  grid-template-columns: 145px 1fr;
+  /* minmax(0, …): a long value shrinks into the column instead of pushing out of it. */
+  grid-template-columns: 145px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
   border-bottom: 1px solid var(--line);
