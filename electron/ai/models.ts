@@ -375,6 +375,9 @@ export class Models {
       await fsp.rm(partial);
       offset = 0;
     }
+    // A partial copy that is already whole (paused right after its last byte)
+    // needs no request: asking for the bytes after its end is refused (HTTP 416).
+    if (offset === file.size) return this.finishDownload(file, partial, destination);
     await ensureDiskSpace(path.dirname(destination), file.size - offset);
     let url =
       file.url ??
@@ -441,6 +444,10 @@ export class Models {
     }
     if (bytes !== file.size)
       throw new Error("Descarga incompleta. Puedes reanudarla.");
+    await this.finishDownload(file, partial, destination);
+  }
+  /** The downloaded copy, checked against its official digest and put in place. */
+  private async finishDownload(file: { algorithm?: string; digest: string }, partial: string, destination: string) {
     const stat = await fsp.stat(partial),
       hash = createHash(file.algorithm === "sha256" ? "sha256" : "sha1");
     if (file.algorithm === "git-sha1") hash.update(`blob ${stat.size}\0`);

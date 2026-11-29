@@ -328,7 +328,8 @@ export class ChatRunner {
         answer.error = true;
       }
     }
-    clearTimeout(pending);
+    // The last state always reaches the window, whatever the repaint limit held back.
+    emit(true);
     if (concilium) answer.concilium = concilium;
     if (reasoning.trim()) answer.reasoning = reasoning.trim();
     messages.push(answer);
