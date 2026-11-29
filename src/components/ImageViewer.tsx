@@ -66,6 +66,8 @@ type Draft = { id?: string; x: number; y: number; w: number; h: number; note: st
 type TagDraft = Region & { id?: string; choices: VisualTagChoice[] };
 type TagAppearance = { key: string; label: string; color: string; icon: string | null };
 type TagPreview = { draft: TagDraft; tags: TagAppearance[] };
+/** An image's tags as the viewer reads them. */
+type TagSelection = Commands["visualTagsList"]["result"];
 const VIEWER_SIDE_TABS = [
   { id: "annotations", label: "Anotaciones", icon: StickyNote },
   { id: "tags", label: "Etiquetas", icon: Tags },
@@ -493,16 +495,41 @@ export function ImageViewer({
     tagDrag.current = null;
     return () => { activeImage.current = undefined; };
   }, [imageId]);
+  // What each image of the browse has drawn on it (annotations, heritage
+  // marks, tags), kept while the viewer is open: moving to an image shows
+  // what it had at once and refreshes it in the background, and the images
+  // either side are read ahead. The calls are quick, but they share the
+  // worker with everything else the viewer asks for while it moves.
+  const noteCache = useRef(new Map<string, ImageAnnotation[]>());
+  const tagCache = useRef(new Map<string, TagSelection>());
+  const remember = <T,>(cache: Map<string, T>, key: string, value: T) => {
+    cache.delete(key);
+    cache.set(key, value);
+    if (cache.size > 60) cache.delete(cache.keys().next().value!);
+  };
   const load = useCallback(async () => {
     if (!imageId) return;
     const annotations = await window.imago.call("annotationsList", { assetId: imageId });
+    remember(noteCache.current, imageId, annotations);
     if (activeImage.current === imageId) setAnnotations(annotations);
   }, [imageId]);
   const tagLoad = useRef(0);
+  const applyTags = useCallback((found: TagSelection, asset: ImageAsset | undefined) => {
+    setTagRegions(found.regions);
+    setTagColumn(found.column);
+    setTagDictionary(found.dictionary);
+    setTagOptionIds(found.optionIds);
+    setReviewed(found.reviewed);
+    setCanUndoTag(found.canUndo);
+    setCanRedoTag(found.canRedo);
+    setTagViewImage(asset);
+  }, []);
   const loadTagsFor = useCallback(async (assetId: string | undefined) => {
     if (!assetId || activeImage.current !== assetId) return;
     const request = ++tagLoad.current;
+    const version = tagScopeVersion.current;
     const found = await window.imago.call("visualTagsList", { assetId });
+    if (version === tagScopeVersion.current) remember(tagCache.current, assetId, found);
     if (activeImage.current !== assetId || request !== tagLoad.current) return;
     setTagRegions(found.regions);
     setTagColumn(found.column);
@@ -515,6 +542,14 @@ export function ImageViewer({
     setTagDraft((draft) => draft?.id && !found.regions.some((r) => r.id === draft.id) ? null : draft);
   }, []);
   const loadTags = useCallback(() => loadTagsFor(imageId), [imageId, loadTagsFor]);
+  // Before the first paint of an image, what it had last time; the reads below refresh it.
+  useLayoutEffect(() => {
+    if (!imageId) return;
+    const notes = noteCache.current.get(imageId);
+    if (notes) setAnnotations(notes);
+    const tags = tagCache.current.get(imageId);
+    if (tags) applyTags(tags, activeImageAsset.current);
+  }, [imageId, applyTags]);
   useEffect(() => {
     void loadTags().catch(() => {});
   }, [loadTags]);
@@ -527,6 +562,8 @@ export function ImageViewer({
     setDrawing(null);
     tagDrag.current = null;
     setError(null);
+    // Every image's tags change scope with the dictionary.
+    tagCache.current.clear();
     try {
       await window.imago.call("visualTagDictionary", { databaseId: row.databaseId, columnId });
       await loadTagsFor(activeImage.current);
@@ -597,6 +634,29 @@ export function ImageViewer({
   const nextImage = row.images[index + 1] ?? stripItems.find((item) => item.index > stripIndex)?.row.images[0];
   const previousSrc = previousImage && src(previousImage.id, previousImage.revision);
   const nextSrc = nextImage && src(nextImage.id, nextImage.revision);
+  // Read ahead what the images either side have drawn, once this one shows.
+  const previousId = previousImage?.id,
+    nextId = nextImage?.id;
+  useEffect(() => {
+    const ahead = [nextId, previousId].filter((id): id is string => !!id);
+    if (!ahead.length) return;
+    const timer = window.setTimeout(() => {
+      const version = tagScopeVersion.current;
+      for (const id of ahead) {
+        if (!noteCache.current.has(id))
+          void window.imago
+            .call("annotationsList", { assetId: id })
+            .then((found) => remember(noteCache.current, id, found))
+            .catch(() => {});
+        if (!tagCache.current.has(id))
+          void window.imago
+            .call("visualTagsList", { assetId: id })
+            .then((found) => version === tagScopeVersion.current && remember(tagCache.current, id, found))
+            .catch(() => {});
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [previousId, nextId]);
   const warmPreviews = useRef(new Map<string, HTMLImageElement>());
   useEffect(() => {
     const urls = [previousSrc, imageSrc, nextSrc];
