@@ -7,6 +7,8 @@ import { isDatabaseIconValue } from "./databaseIcons";
 import { FILTER_LABELS } from "./viewCriteria";
 import { externalHttpsUrl } from "./externalLinks";
 import { LANGUAGES } from "./language";
+import { CHAT_EFFORTS } from "./chatReasoning";
+import { CHAT_PROMPT_NAME_LIMIT, CHAT_PROMPT_TEXT_LIMIT } from "./chat";
 import type { PropertyFilterGroup, PropertyFilterOp } from "./imago";
 const id = z.string().min(1).max(200);
 const authorityLink = z
@@ -56,17 +58,7 @@ const choice = z
   .object({ provider: z.enum(["local", ...providerSchema.options]), model: id })
   .strict();
 const chatMode = z.enum(["fast", "extended"]);
-/** One chat turn, checked in the main process before anything is sent. */
-export const chatTurnSchema = z
-  .object({
-    conversationId: id,
-    question: z.string().max(20000),
-    databaseIds: z.array(id).min(1).max(50),
-    model: choice,
-    mode: chatMode,
-    regenerate: z.boolean().optional(),
-  })
-  .strict();
+
 const filter = z
   .object({
     id: id.optional(),
@@ -119,6 +111,42 @@ const groups = z
       );
     return count(items) <= 150;
   }, "Demasiadas condiciones de filtro.");
+/** One chat turn, checked in the main process before anything is sent. */
+export const chatTurnSchema = z
+  .object({
+    conversationId: id,
+    question: z.string().max(20000),
+    databaseIds: z.array(id).min(1).max(50),
+    viewIds: z.array(id).max(200).optional(),
+    criteria: z
+      .object({
+        databaseId: id,
+        name: z.string().max(200),
+        filters: z.array(filter).max(100),
+        filterLogic: z.enum(["and", "or"]),
+        filterGroups: groups,
+      })
+      .strict()
+      .nullable()
+      .optional(),
+    model: choice,
+    mode: chatMode,
+    effort: z.enum(CHAT_EFFORTS).optional(),
+    systemPromptId: id.nullable().optional(),
+    concilium: z
+      .object({
+        chairman: z.number().int().min(0).max(4),
+        members: z
+          .array(z.object({ model: choice, effort: z.enum(CHAT_EFFORTS).optional() }).strict())
+          .min(2)
+          .max(5),
+      })
+      .strict()
+      .nullable()
+      .optional(),
+    regenerate: z.boolean().optional(),
+  })
+  .strict();
 export const searchSchema = z
   .object({
     databaseIds: ids.optional(),
@@ -1038,9 +1066,11 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .object({
       title: z.string().max(300).optional(),
       databaseIds: z.array(id).max(50),
+      viewIds: z.array(id).max(200).optional(),
       folderId: id.nullable().optional(),
       model: choice.nullable().optional(),
       mode: chatMode.optional(),
+      systemPromptId: id.nullable().optional(),
     })
     .strict(),
   chatUpdate: z
@@ -1051,11 +1081,23 @@ export const schemas: Record<string, z.ZodTypeAny> = {
       pinned: z.boolean().optional(),
       archived: z.boolean().optional(),
       databaseIds: z.array(id).max(50).optional(),
+      viewIds: z.array(id).max(200).optional(),
       model: choice.nullable().optional(),
       mode: chatMode.optional(),
+      systemPromptId: id.nullable().optional(),
     })
     .strict(),
   chatDelete: z.object({ ids: z.array(id).min(1).max(5000) }).strict(),
+  chatPrompts: z.object({}).strict(),
+  chatPromptSave: z
+    .object({
+      id: id.optional(),
+      name: z.string().trim().min(1).max(CHAT_PROMPT_NAME_LIMIT),
+      instructions: z.string().trim().min(1).max(CHAT_PROMPT_TEXT_LIMIT),
+    })
+    .strict(),
+  chatPromptDelete: z.object({ id }).strict(),
+  chatViews: z.object({ databaseIds: z.array(id).max(50) }).strict(),
   chatFolderSave: z
     .object({
       id: id.optional(),

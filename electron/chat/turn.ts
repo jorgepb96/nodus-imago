@@ -1,7 +1,10 @@
 // One turn of the database chat, run in the main process because it holds
-// the provider keys: it builds the context in the worker, streams the answer
-// to the window, runs each ```calc block in the isolated process and saves
-// the conversation, also when the user has moved to another chat.
+// the provider keys. The model works as an agent: it writes a ```plan, then
+// as many ```calc blocks as it needs, one at a time; each runs in the
+// isolated process and its result goes back to the model, until it writes
+// the answer. In Concilium mode every member does the same on its own and
+// the chairman weighs their answers into one. The conversation is saved also
+// when the user has moved to another chat.
 import { randomUUID as uuid } from "node:crypto";
 import type { ApiProviders } from "../ai/apiProviders";
 import {
@@ -12,18 +15,44 @@ import {
   calcResultBlock,
   chatSystem,
   chatTitle,
+  composeChatSystemPrompt,
+  conciliumBrief,
   extractCalc,
+  validateConcilium,
   type ChatConversation,
   type ChatDataPart,
   type ChatDelta,
   type ChatMessage,
+  type ChatMode,
+  type ChatSystemPrompt,
   type ChatTurnRequest,
   type ChatTurnResult,
+  type ConciliumResult,
 } from "../../shared/chat";
+import { chatOutputTokens, chatReasoningBody, type ChatEffort } from "../../shared/chatReasoning";
+import type { ModelChoice } from "../../shared/aiConfig";
 import { runCalc } from "./sandbox";
 import { asLanguage, type Language } from "../../shared/language";
 
 type Call = (command: string, input?: unknown) => Promise<any>;
+
+/** What one model needs to work through a question. */
+type AgentInput = {
+  choice: ModelChoice;
+  effort?: ChatEffort;
+  system: string;
+  user: string;
+  mode: ChatMode;
+  settings: any;
+  language: Language;
+  /** Every record as JSON, read once per turn and only when a calculation needs it. */
+  dataset: () => Promise<string>;
+  signal: AbortSignal;
+  /** The answer so far, each time it grows. */
+  onText: (text: string) => void;
+  /** The model's thinking so far, across every round. */
+  onReasoning: (text: string) => void;
+};
 
 export class ChatRunner {
   private running = new Map<string, AbortController>();
@@ -56,6 +85,74 @@ export class ChatRunner {
     }
   }
 
+  /**
+   * The plan-and-calculate loop of one model. Returns the whole answer: its
+   * plan, each calculation with its result, and the final text.
+   */
+  async agent(input: AgentInput): Promise<string> {
+    const { choice, effort, mode, signal } = input;
+    const api: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: input.user }];
+    const limit = CALC_ROUNDS[mode];
+    const maxTokens = chatOutputTokens(mode === "extended" ? 8192 : 4096, choice, effort);
+    const extra = chatReasoningBody(choice, effort, maxTokens);
+    let content = "",
+      reasoning = "",
+      calcs = 0;
+    for (;;) {
+      let live = "";
+      // Each round thinks again: its thinking follows the previous one's.
+      if (reasoning) reasoning += "\n\n";
+      const thoughtBefore = reasoning;
+      const text = await this.providers.chatStream(
+        {
+          choice,
+          profiles: input.settings.apiProfiles,
+          remoteEnabled: input.settings.remoteEnabled,
+          system: input.system,
+          messages: api,
+          maxTokens,
+          extra,
+        },
+        (piece) => {
+          live += piece;
+          input.onText(content + live);
+        },
+        signal,
+        (piece) => {
+          reasoning += piece;
+          input.onReasoning(reasoning.trim());
+        },
+      );
+      if (reasoning === thoughtBefore) reasoning = reasoning.trimEnd();
+      const calc = extractCalc(text);
+      if (!calc) {
+        content += text;
+        break;
+      }
+      // Past the limit the model was told to answer; a calculation it still
+      // asks for is not run, and what it wrote before it is the answer.
+      if (calcs >= limit) {
+        content += text.slice(0, text.lastIndexOf("```calc", calc.end)).trimEnd();
+        break;
+      }
+      const asked = text.slice(0, calc.end);
+      content += asked;
+      input.onText(content);
+      const outcome = await runCalc(this.sandbox, calc.code, await input.dataset(), signal, {
+        timeoutMs: mode === "extended" ? 15_000 : 8000,
+      });
+      if (signal.aborted) throw new Error("Solicitud cancelada.");
+      calcs++;
+      content += calcResultBlock(outcome);
+      input.onText(content);
+      api.push(
+        { role: "assistant", content: asked },
+        { role: "user", content: calcFeedback(outcome, input.language, calcs >= limit) },
+      );
+    }
+    return content.trim();
+  }
+
   private async turn(request: ChatTurnRequest, signal: AbortSignal): Promise<ChatTurnResult> {
     const settings = await this.call("_settings");
     const language: Language = asLanguage(settings.language);
@@ -72,23 +169,29 @@ export class ChatRunner {
     }
     const first = messages.filter((m) => m.role === "user").length === 1;
     const title = first && (conversation.title === "Chat" || !conversation.messageCount) ? chatTitle(question) : undefined;
+    const viewIds = request.viewIds ?? [];
     await this.call("chatUpdate", {
       ids: [conversation.id],
       databaseIds: request.databaseIds,
+      viewIds,
       model: request.model,
       mode: request.mode,
+      ...(request.systemPromptId !== undefined ? { systemPromptId: request.systemPromptId } : {}),
     });
     await this.call("_chatSaveMessages", { id: conversation.id, messages, title });
 
+    const council = request.concilium ? validateConcilium(request.concilium) : null;
+    const chair = council ? council.members[council.chairman] : null;
     const answer: ChatMessage = {
       id: uuid(),
       role: "assistant",
       content: "",
       createdAt: new Date().toISOString(),
-      model: `${request.model.provider}/${request.model.model}`,
+      model: `${(chair?.model ?? request.model).provider}/${(chair?.model ?? request.model).model}`,
     };
     let content = "",
-      live = "",
+      reasoning = "",
+      concilium: ConciliumResult | undefined,
       last = 0,
       pending: ReturnType<typeof setTimeout> | undefined;
     // At most about 20 repaints a second, and never drop the last one.
@@ -96,7 +199,13 @@ export class ChatRunner {
       const flush = () => {
         pending = undefined;
         last = Date.now();
-        this.send({ conversationId: conversation.id, messageId: answer.id, content: content + live });
+        this.send({
+          conversationId: conversation.id,
+          messageId: answer.id,
+          content,
+          ...(reasoning ? { reasoning } : {}),
+          ...(concilium ? { concilium: structuredClone(concilium) } : {}),
+        });
       };
       clearTimeout(pending);
       if (now || Date.now() - last > 50) flush();
@@ -105,65 +214,107 @@ export class ChatRunner {
     try {
       const parts: ChatDataPart[] = await this.call("_chatContext", {
         databaseIds: request.databaseIds,
+        viewIds,
+        criteria: request.criteria ?? null,
         mode: request.mode,
         language,
       });
-      const history = messages.slice(0, -1);
-      const api: { role: "user" | "assistant"; content: string }[] = [
-        {
-          role: "user",
-          content: buildChatUser(buildChatContext(parts, language), question, history, language),
-        },
-      ];
-      const limit = CALC_ROUNDS[request.mode];
-      let calcs = 0,
-        dataset: string | null = null;
+      // A prompt deleted meanwhile leaves Imago's own.
+      const custom: ChatSystemPrompt | null = request.systemPromptId
+        ? await this.call("_chatPrompt", { id: request.systemPromptId }).catch(() => null)
+        : null;
+      const system = composeChatSystemPrompt(chatSystem(language), custom);
+      const user = buildChatUser(buildChatContext(parts, language), question, messages.slice(0, -1), language);
+      let data: Promise<string> | null = null;
+      const dataset = () =>
+        (data ??= this.call("_chatDataset", { databaseIds: request.databaseIds, viewIds, criteria: request.criteria ?? null }).then((d) => JSON.stringify(d)));
+      const base = { system, mode: request.mode, settings, language, dataset, signal };
       emit(true);
-      for (;;) {
-        live = "";
-        const text = await this.providers.chatStream(
-          {
-            choice: request.model,
-            profiles: settings.apiProfiles,
-            remoteEnabled: settings.remoteEnabled,
-            system: chatSystem(language),
-            messages: api,
-            maxTokens: request.mode === "extended" ? 8192 : 4096,
-          },
-          (piece) => {
-            live += piece;
+      if (!council || !chair) {
+        content = await this.agent({
+          ...base,
+          choice: request.model,
+          effort: request.effort,
+          user,
+          onText: (text) => {
+            content = text;
             emit();
           },
-          signal,
-        );
-        live = "";
-        const calc = calcs < limit ? extractCalc(text) : null;
-        if (!calc) {
-          content += text;
-          break;
-        }
-        const asked = text.slice(0, calc.end);
-        content += asked;
-        emit(true);
-        dataset ??= JSON.stringify(await this.call("_chatDataset", { databaseIds: request.databaseIds }));
-        const outcome = await runCalc(this.sandbox, calc.code, dataset, signal, {
-          timeoutMs: request.mode === "extended" ? 15_000 : 8000,
+          onReasoning: (text) => {
+            reasoning = text;
+            emit();
+          },
         });
-        if (signal.aborted) throw new Error("Solicitud cancelada.");
-        calcs++;
-        content += calcResultBlock(outcome);
+      } else {
+        const result: ConciliumResult = {
+          chairman: council.chairman,
+          status: "deliberating",
+          members: council.members.map((member) => ({ model: member.model, status: "waiting", answer: "" })),
+        };
+        concilium = result;
         emit(true);
-        api.push(
-          { role: "assistant", content: asked },
-          { role: "user", content: calcFeedback(outcome, language, calcs >= limit) },
+        await Promise.all(
+          council.members.map(async (config, index) => {
+            const member = result.members[index];
+            member.status = "thinking";
+            emit();
+            try {
+              member.answer = await this.agent({
+                ...base,
+                choice: config.model,
+                effort: config.effort,
+                user,
+                onText: (text) => {
+                  member.answer = text;
+                  emit();
+                },
+                onReasoning: (text) => {
+                  member.reasoning = text;
+                  emit();
+                },
+              });
+              member.status = signal.aborted ? "cancelled" : member.answer ? "complete" : "error";
+              if (member.status === "error") member.error = "El modelo no ha devuelto texto.";
+            } catch (error) {
+              member.status = signal.aborted ? "cancelled" : "error";
+              if (!signal.aborted) member.error = error instanceof Error ? error.message : String(error);
+            }
+            emit(true);
+          }),
         );
+        if (signal.aborted) {
+          result.status = "cancelled";
+          throw new Error("Solicitud cancelada.");
+        }
+        if (!result.members.some((member) => member.status === "complete")) {
+          result.status = "error";
+          throw new Error("Ningún miembro del consejo ha podido responder.");
+        }
+        result.status = "synthesizing";
+        emit(true);
+        content = await this.agent({
+          ...base,
+          choice: chair.model,
+          effort: chair.effort,
+          user: `${user}\n\n${conciliumBrief(result, language)}`,
+          onText: (text) => {
+            content = text;
+            emit();
+          },
+          onReasoning: (text) => {
+            reasoning = text;
+            emit();
+          },
+        });
+        result.status = "complete";
       }
       answer.content = content.trim();
       if (!answer.content) throw new Error("El modelo no ha devuelto texto.");
     } catch (error) {
       clearTimeout(pending);
+      if (concilium && concilium.status !== "error") concilium.status = signal.aborted ? "cancelled" : "error";
       if (signal.aborted) {
-        answer.content = (content + live).trim();
+        answer.content = content.trim();
         answer.interrupted = true;
       } else {
         answer.content = error instanceof Error ? error.message : String(error);
@@ -171,6 +322,8 @@ export class ChatRunner {
       }
     }
     clearTimeout(pending);
+    if (concilium) answer.concilium = concilium;
+    if (reasoning.trim()) answer.reasoning = reasoning.trim();
     messages.push(answer);
     await this.call("_chatSaveMessages", { id: conversation.id, messages });
     return { message: answer, title: title ?? conversation.title };
