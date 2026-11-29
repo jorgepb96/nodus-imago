@@ -18,6 +18,8 @@ const entries = [
   "scripts/modals-e2e.mjs",
   "scripts/update-protocol-e2e.mjs",
   "scripts/chat-e2e.mjs",
+  "scripts/chat-agent-e2e.mjs",
+  "scripts/viewer-sync-e2e.mjs",
 ];
 for (const entry of entries) {
   const args =
