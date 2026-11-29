@@ -30,7 +30,8 @@ try {
   assert.match(await confirm.innerText(), /Antes se guarda un punto de restauración[\s\S]*Ajustes › Almacenamiento y copias/);
   await confirm.getByRole("button", { name: "Eliminar", exact: true }).click();
   await confirm.waitFor({ state: "detached" });
-  assert.equal(await page.locator(".sidebar-databases > button", { hasText: "Postales" }).count(), 0);
+  // The sidebar refreshes once the deletion returns; a slower machine shows it a moment later.
+  await page.locator(".sidebar-databases > button", { hasText: "Postales" }).waitFor({ state: "detached" });
 
   // The point is listed in Settings and returning to it brings the database back.
   await page.locator('[data-tour="nav-settings"]').click();
