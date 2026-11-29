@@ -317,7 +317,8 @@ test("the model plans, runs one calculation after another and answers with their
     assert.equal(asked[0].maxTokens, 4096 + 8192);
     // The question keeps the data it read; the window saw the answer grow, with its reasoning.
     assert.deepEqual(store.get(conversation.id).messages[0].scope, ["Fotos"]);
-    assert.ok(deltas.some((d) => d.reasoning === "Primero"));
+    // However the repaints were spaced, the last one carries the whole answer and reasoning.
+    assert.equal(deltas.at(-1)?.reasoning, "Primero\n\nLuego");
     assert.equal(deltas.at(-1)?.content.includes("calc-result"), true);
   } finally {
     repo.close();
@@ -395,7 +396,8 @@ test("in Concilium each member works apart, a failing one does not stop the coun
     assert.equal(chair.model, "b");
     assert.match(chair.user, /"answer":"a: hay 4\."/);
     assert.deepEqual(asked.find((x) => x.model === "a")!.extra, { thinking: { type: "disabled" } });
-    assert.deepEqual(new Set(deltas.map((d) => d.concilium?.status).filter(Boolean)), new Set(["deliberating", "synthesizing"]));
+    assert.deepEqual(new Set(deltas.map((d) => d.concilium?.status).filter(Boolean)), new Set(["deliberating", "synthesizing", "complete"]));
+    assert.equal(deltas.at(-1)?.concilium?.status, "complete", "the window sees the council finish");
   } finally {
     repo.close();
     await fs.rm(root, { recursive: true, force: true });
