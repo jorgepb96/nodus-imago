@@ -1088,6 +1088,9 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     })
     .strict(),
   chatDelete: z.object({ ids: z.array(id).min(1).max(5000) }).strict(),
+  restorePointsList: z.undefined(),
+  restorePointRestore: z.object({ id: z.string().regex(/^[\w-]{8,120}$/) }).strict(),
+  restorePointDelete: z.object({ id: z.string().regex(/^[\w-]{8,120}$/) }).strict(),
   chatPrompts: z.object({}).strict(),
   chatPromptSave: z
     .object({

@@ -940,6 +940,14 @@ export type Commands = {
   };
   chatDelete: { input: { ids: string[] }; result: void };
   chatPrompts: { input: Record<string, never>; result: import("./chat").ChatSystemPrompt[] };
+  /** Copies of the database taken before operations the history cannot undo, newest first. */
+  restorePointsList: { input: undefined; result: import("./restorePoints").RestorePoint[] };
+  /** Returns the collection to a point; the state left is saved as a point first. */
+  restorePointRestore: {
+    input: { id: string };
+    result: { point: import("./restorePoints").RestorePoint; safety: import("./restorePoints").RestorePoint };
+  };
+  restorePointDelete: { input: { id: string }; result: void };
   chatPromptSave: {
     input: { id?: string; name: string; instructions: string };
     result: import("./chat").ChatSystemPrompt;

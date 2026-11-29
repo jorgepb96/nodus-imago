@@ -12,6 +12,7 @@ import type { BackupStatus, BackupPreferences } from "../../shared/backups";
 import type { Perform } from "./Properties";
 import { Button, Modal } from "./ui";
 import { useT } from "../i18n";
+import { RestorePointsSection } from "./RestorePoints";
 export function BackupSettings({
   perform,
   onChanged,
@@ -568,6 +569,7 @@ export function BackupSettings({
           </div>
         </Modal>
       )}
+      <RestorePointsSection perform={perform} busy={busy} />
     </section>
   );
 }

@@ -34,6 +34,8 @@ import { assetView, viewKey } from "../shared/imageRotation";
 import { AutoIndexer } from "./autoIndex";
 import { Statistics } from "./db/statistics";
 import { SavedViews } from "./db/savedViews";
+import { RestorePoints } from "./db/restorePoints";
+import type { RestorePoint } from "../shared/restorePoints";
 import { ChatStore } from "./chat/store";
 import { Annotations } from "./db/annotations";
 import { CompareBoards } from "./db/compare";
@@ -78,7 +80,7 @@ function singleDatabase(search: SearchInput): string {
 
 /** Commands that change what records say or which images they hold. */
 const CONTENT_WRITES = new Set([
-  "createRow", "createRows", "setCell", "deleteRows", "csvImport", "importImages",
+  "createRow", "createRows", "setCell", "deleteRows", "csvImport", "importImages", "restorePointRestore",
   "notionImport", "nodusImport", "restore", "_restoreBackup", "reviewProposals",
   "undo", "redo", "addColumn", "updateColumn", "deleteColumn", "saveOptions", "deleteImage",
   "convertColumn", "duplicateColumn", "reorderColumns",
@@ -116,6 +118,7 @@ export class Service {
   repo: Repository;
   statistics: Statistics;
   savedViews: SavedViews;
+  restorePoints: RestorePoints;
   chats: ChatStore;
   annotations: Annotations;
   boards: CompareBoards;
@@ -176,6 +179,7 @@ export class Service {
     this.repo = new Repository(root);
     this.statistics = new Statistics(this.repo);
     this.savedViews = new SavedViews(this.repo);
+    this.restorePoints = new RestorePoints(this.repo);
     this.chats = new ChatStore(this.repo.db);
     this.annotations = new Annotations(this.repo);
     this.boards = new CompareBoards(this.repo);
@@ -314,6 +318,79 @@ export class Service {
       .jobs()
       .some((job) => ["queued", "running", "paused"].includes(job.state));
   }
+  /**
+   * A restore point right before an operation the history cannot undo; if it
+   * cannot be taken (no room on disk), the operation does not run.
+   */
+  private async pointBefore(command: string, input: any) {
+    const point = this.pointFor(command, input);
+    if (!point) return;
+    try {
+      await this.restorePoints.create(point);
+    } catch (error) {
+      throw new Error(
+        `No se ha podido guardar un punto de restauración antes de esta operación, así que no se ha hecho: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  /** What a risky command is about, or null for one the history covers. */
+  private pointFor(command: string, input: any): Pick<RestorePoint, "action"> & Partial<RestorePoint> | null {
+    const databaseOf = (id: string | undefined) => {
+      try {
+        return id ? this.repo.detail(id).database.name : null;
+      } catch {
+        return null;
+      }
+    };
+    const columnOf = (id: string) => {
+      try {
+        const column = this.repo.column(id);
+        return { column, subject: column.name, database: databaseOf(column.databaseId) };
+      } catch {
+        return null;
+      }
+    };
+    const rowDatabase = (id: string | undefined) =>
+      id ? (this.repo.db.prepare("SELECT database_id FROM db_rows WHERE id=?").pluck().get(id) as string | undefined) : undefined;
+    switch (command) {
+      case "deleteDatabase":
+        return databaseOf(input?.id) ? { action: "deleteDatabase", subject: databaseOf(input.id) } : null;
+      case "deleteColumn": {
+        const found = columnOf(input?.id);
+        return found ? { action: "deleteColumn", subject: found.subject, database: found.database } : null;
+      }
+      case "convertColumn": {
+        const found = input?.apply ? columnOf(input.id) : null;
+        return found && found.column.type !== input.type ? { action: "convertColumn", subject: found.subject, database: found.database } : null;
+      }
+      case "deleteRows":
+        return input?.ids?.length ? { action: "deleteRows", count: input.ids.length, database: databaseOf(rowDatabase(input.ids[0])) } : null;
+      case "deleteImage":
+      case "deleteImages":
+        return { action: "deleteImages", count: command === "deleteImage" ? 1 : (input?.ids?.length ?? 0) };
+      case "reassignImage":
+      case "reassignImages":
+        return { action: "reassignImages", count: command === "reassignImage" ? 1 : (input?.ids?.length ?? 0) };
+      case "saveOptions": {
+        const found = columnOf(input?.columnId);
+        if (!found) return null;
+        // Only when an option goes: its values leave the records.
+        const kept = new Set((input.options ?? []).map((o: { id?: string }) => o.id).filter(Boolean));
+        return found.column.options.some((o) => !kept.has(o.id))
+          ? { action: "saveOptions", subject: found.subject, database: found.database }
+          : null;
+      }
+      case "valueMerge": {
+        const found = columnOf(input?.columnId);
+        return found ? { action: "valueMerge", subject: found.subject, database: found.database } : null;
+      }
+      case "importImages": {
+        const plan = this.images.plans.get(input?.token);
+        return plan ? { action: "importImages", count: input.assignments?.length ?? 0, database: databaseOf(plan.databaseId) } : null;
+      }
+    }
+    return null;
+  }
   async run(command: string, input: any = undefined): Promise<any> {
     if (this.closing && !["_close", "_cancelBackup"].includes(command))
       throw Error("Imago se está cerrando.");
@@ -339,7 +416,19 @@ export class Service {
       throw Error(
         "Espera a que termine la restauración; no se han modificado los datos.",
       );
+    await this.pointBefore(command, input);
     switch (command) {
+      case "restorePointsList":
+        return this.restorePoints.list();
+      case "restorePointRestore": {
+        if (this.unfinishedJobs())
+          throw new Error("Termina o pausa las tareas en curso antes de volver a un punto de restauración.");
+        const result = await this.restorePoints.restore(input.id);
+        this.changed();
+        return result;
+      }
+      case "restorePointDelete":
+        return this.restorePoints.delete(input.id);
       case "automationList":
         return this.automations.list(input.databaseId);
       case "automationHistory":

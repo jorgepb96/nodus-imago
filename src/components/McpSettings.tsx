@@ -267,7 +267,7 @@ export function McpSettings({ perform }: { perform: Perform }) {
               <li>{t("importar imágenes de este ordenador, anotarlas y lanzar los análisis de IA configurados (pueden usar una API de pago).")}</li>
             </ul>
             <p className="hint">
-              {t("Los cambios de valores quedan en el historial y se pueden deshacer. Eliminar registros, propiedades o bases de datos no se puede deshacer: haz una copia de seguridad antes. Puedes volver a solo lectura en cualquier momento.")}
+              {t("Los cambios de valores quedan en el historial y se pueden deshacer. Antes de eliminar registros, propiedades o bases de datos se guarda un punto de restauración, al que puedes volver en Ajustes › Copias de seguridad. Puedes volver a solo lectura en cualquier momento.")}
             </p>
             <label className="check-label">
               <input type="checkbox" data-testid="mcp-write-understood" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
