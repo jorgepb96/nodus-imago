@@ -1857,6 +1857,7 @@ export const fr: Record<string, string> = {
   "Pregunta sobre tus bases de datos…": "Posez une question sur vos bases de données…",
   "Detener generación": "Arrêter la génération",
   // The chat's agent, Concilium, system prompts, thinking and queue.
+  "Datos cambiados: ahora se lee {now}": "Données changées : on lit maintenant {now}",
   "1 filtro": "1 filtre",
   "Activar": "Activer",
   "Activar Concilium": "Activer Concilium",

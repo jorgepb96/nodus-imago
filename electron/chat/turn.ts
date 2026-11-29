@@ -159,17 +159,27 @@ export class ChatRunner {
     const conversation: ChatConversation = await this.call("chatGet", { id: request.conversationId });
     const messages = [...conversation.messages];
     let question = request.question.trim();
+    const viewIds = request.viewIds ?? [];
+    // What this question reads, kept with it so a later change is noticed.
+    const parts: ChatDataPart[] = await this.call("_chatContext", {
+      databaseIds: request.databaseIds,
+      viewIds,
+      criteria: request.criteria ?? null,
+      mode: request.mode,
+      language,
+    });
+    const scope = parts.map((part) => part.name);
     if (request.regenerate) {
       while (messages.length && messages[messages.length - 1].role === "assistant") messages.pop();
       question = messages[messages.length - 1]?.content ?? "";
       if (!question) throw new Error("No hay ninguna pregunta que repetir.");
+      messages[messages.length - 1] = { ...messages[messages.length - 1], scope };
     } else {
       if (!question) throw new Error("Escribe una pregunta.");
-      messages.push({ id: uuid(), role: "user", content: question, createdAt: new Date().toISOString() });
+      messages.push({ id: uuid(), role: "user", content: question, createdAt: new Date().toISOString(), scope });
     }
     const first = messages.filter((m) => m.role === "user").length === 1;
     const title = first && (conversation.title === "Chat" || !conversation.messageCount) ? chatTitle(question) : undefined;
-    const viewIds = request.viewIds ?? [];
     await this.call("chatUpdate", {
       ids: [conversation.id],
       databaseIds: request.databaseIds,
@@ -212,19 +222,12 @@ export class ChatRunner {
       else pending = setTimeout(flush, 50 - (Date.now() - last));
     };
     try {
-      const parts: ChatDataPart[] = await this.call("_chatContext", {
-        databaseIds: request.databaseIds,
-        viewIds,
-        criteria: request.criteria ?? null,
-        mode: request.mode,
-        language,
-      });
       // A prompt deleted meanwhile leaves Imago's own.
       const custom: ChatSystemPrompt | null = request.systemPromptId
         ? await this.call("_chatPrompt", { id: request.systemPromptId }).catch(() => null)
         : null;
       const system = composeChatSystemPrompt(chatSystem(language), custom);
-      const user = buildChatUser(buildChatContext(parts, language), question, messages.slice(0, -1), language);
+      const user = buildChatUser(buildChatContext(parts, language), question, messages.slice(0, -1), language, scope);
       let data: Promise<string> | null = null;
       const dataset = () =>
         (data ??= this.call("_chatDataset", { databaseIds: request.databaseIds, viewIds, criteria: request.criteria ?? null }).then((d) => JSON.stringify(d)));
