@@ -406,6 +406,9 @@ function ZoomStage({ view, onView, children }: { view: View; onView: (next: (v: 
   );
 }
 
+/** Records read per batch in the image picker. */
+const PAGE = 60;
+
 /** Find records in any database and choose their images. */
 export function ImagePicker({
   databases,
@@ -473,28 +476,74 @@ export function ImagePicker({
     // scopeDetails follows scope and details.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, details, detailsReady]);
+  // Records come in batches of PAGE; reaching the end of the grid asks for the next one.
+  const [more, setMore] = useState<{ offset: number; total: number }>({ offset: 0, total: 0 });
+  const search = useRef(0);
+  const grid = useRef<HTMLDivElement>(null);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const fetchPage = useCallback(
+    (offset: number) =>
+      window.imago.call("search", {
+        query,
+        databaseIds: scope.length === databases.length ? undefined : scope,
+        filters: criteria.filters,
+        filterGroups: criteria.groups,
+        filterLogic: criteria.logic,
+        limit: PAGE,
+        offset,
+      }),
+    [query, scope, databases.length, criteria],
+  );
   useEffect(() => {
-    let cancelled = false;
+    const id = ++search.current;
     const timer = setTimeout(() => {
       setLoading(true);
-      void window.imago
-        .call("search", {
-          query,
-          databaseIds: scope.length === databases.length ? undefined : scope,
-          filters: criteria.filters,
-          filterGroups: criteria.groups,
-          filterLogic: criteria.logic,
-          limit: 60,
+      void fetchPage(0)
+        .then((page) => {
+          if (id !== search.current) return;
+          setRows(page.rows.filter((r) => r.images.length));
+          setMore({ offset: page.rows.length, total: page.total });
         })
-        .then((page) => !cancelled && setRows(page.rows.filter((r) => r.images.length)))
-        .catch(() => !cancelled && setRows([]))
-        .finally(() => !cancelled && setLoading(false));
+        .catch(() => {
+          if (id !== search.current) return;
+          setRows([]);
+          setMore({ offset: 0, total: 0 });
+        })
+        .finally(() => id === search.current && setLoading(false));
     }, 250);
     return () => {
-      cancelled = true;
+      search.current++;
       clearTimeout(timer);
     };
-  }, [query, scope, databases.length, criteria]);
+  }, [fetchPage]);
+  const hasMore = more.offset < more.total;
+  const loadMore = useCallback(() => {
+    if (loading || !hasMore) return;
+    const id = search.current;
+    setLoading(true);
+    void fetchPage(more.offset)
+      .then((page) => {
+        if (id !== search.current) return;
+        setRows((current) => {
+          const seen = new Set(current.map((r) => r.id));
+          return [...current, ...page.rows.filter((r) => r.images.length && !seen.has(r.id))];
+        });
+        // An empty page ends the list even if the total said otherwise.
+        setMore({ offset: page.rows.length ? more.offset + page.rows.length : more.total, total: page.total });
+      })
+      .catch(() => id === search.current && setMore((m) => ({ ...m, total: m.offset })))
+      .finally(() => id === search.current && setLoading(false));
+  }, [loading, hasMore, fetchPage, more]);
+  useEffect(() => {
+    const target = sentinel.current;
+    if (!target || !hasMore) return;
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadMore(), {
+      root: grid.current,
+      rootMargin: "0px 0px 400px 0px",
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loadMore]);
   const images = rows.flatMap((row) => row.images.filter((i) => i.width > 0).map((image) => ({ row, image })));
   return (
     <Modal icon={ImagePlus} title={title ?? t("Añadir imágenes a la mesa")} onClose={onClose} wide>
@@ -527,7 +576,7 @@ export function ImagePicker({
             {t("Pulsa las imágenes que quieras añadir. Caben {n} más.").replace("{n}", String(room))}
           </p>
         )}
-        <div className="compare-picker-grid" aria-busy={loading}>
+        <div ref={grid} className="compare-picker-grid" aria-busy={loading}>
           {images.map(({ row, image }) => {
             const used = taken.includes(image.id),
               selected = chosen.includes(image.id);
@@ -551,6 +600,7 @@ export function ImagePicker({
             );
           })}
           {!images.length && !loading && <p className="muted">{t("Sin resultados")}</p>}
+          {hasMore && <div ref={sentinel} className="compare-picker-more" aria-hidden="true" />}
         </div>
       </div>
       <footer>
