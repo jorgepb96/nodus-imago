@@ -382,6 +382,7 @@ export const backendEn: Record<string, string> = {
 
 /** Messages with variable parts: "{n}" matches any text and is carried over. */
 export const backendPatterns: [string, string][] = [
+  ["No se ha podido guardar un punto de restauración antes de esta operación, así que no se ha hecho: {0}", "A restore point could not be saved before this operation, so it was not done: {0}"],
   [
     "EmbeddingGemma: entrada {0} supera el límite de 8192 tokens (incluidos prefijos y tokens especiales).",
     "EmbeddingGemma: input {0} exceeds the 8,192-token limit (including prefixes and special tokens)."

@@ -4320,6 +4320,9 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                 : detail?.database.name}
             </h3>
             <p>{t("Esta operación elimina sus datos y asociaciones.")}</p>
+            <p className="hint">
+              {t("Antes se guarda un punto de restauración: si te equivocas, puedes volver a este estado en Ajustes › Copias de seguridad.")}
+            </p>
           </div>
           <footer>
             <Button onClick={() => setModal(null)}>{t("Cancelar")}</Button>

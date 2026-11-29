@@ -1328,7 +1328,7 @@ export function Properties({
             <h3>{confirmDelete.name}</h3>
             <p>
               {t(
-                "¿Eliminar esta propiedad y todos sus valores? Esta operación no se puede deshacer.",
+                "¿Eliminar esta propiedad y todos sus valores? Antes se guarda un punto de restauración: si te equivocas, puedes volver a este estado en Ajustes › Copias de seguridad.",
               )}
             </p>
           </div>

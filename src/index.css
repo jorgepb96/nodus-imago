@@ -12581,3 +12581,10 @@ tr:hover .ai-cell-button,
 .viewer-tag-unplaced .chip { cursor: pointer; font-size: 11px; gap: 4px; }
 .viewer-tag-unplaced .chip:hover:not(:disabled), .viewer-tag-unplaced .chip.is-on { border-color: var(--chip); box-shadow: 0 0 0 1px var(--chip); }
 .viewer-tag-unplaced .chip:disabled { opacity: .5; cursor: default; }
+
+/* Settings › Backups: restore points. */
+.restore-point { display: flex; align-items: center; gap: 12px; }
+.restore-point > svg { flex-shrink: 0; color: var(--accent); }
+.restore-point > .stack { flex: 1; min-width: 0; gap: 2px; }
+.restore-point strong { overflow-wrap: anywhere; }
+.restore-point small { color: var(--muted); }

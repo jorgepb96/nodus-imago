@@ -928,7 +928,7 @@ export function OptionPicker({
         <div className="modal-body">
           <h3>{deleting.label}</h3>
           <p>
-            {t("¿Eliminar esta opción? Se quitará de todos los registros que la tienen. Esta operación no se puede deshacer.")}
+            {t("¿Eliminar esta opción? Se quitará de todos los registros que la tienen. Antes se guarda un punto de restauración en Ajustes › Copias de seguridad.")}
           </p>
           {editError && <p className="annotation-error" role="alert">{t(editError)}</p>}
         </div>
