@@ -12,10 +12,18 @@ const CALC = `const db = databases[0];
 const counts = countBy(db.rows, r => { const y = yearOf(r["Año"]); return y == null ? null : Math.floor(y / 10) * 10; });
 return { total: db.rows.length, decades: Object.entries(counts).map(([d, n]) => [Number(d), n]).sort((a, b) => a[0] - b[0]) };`;
 const requests = [];
+const catalogueReads = [];
 const server = http.createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => (body += chunk));
   req.on("end", async () => {
+    // The chat also reads the server's catalogue (for the model's thinking levels).
+    if (req.method === "GET") {
+      catalogueReads.push(req.url);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [{ id: "analista" }] }));
+      return;
+    }
     const json = JSON.parse(body || "{}");
     requests.push(json);
     const last = json.messages?.at(-1)?.content ?? "";

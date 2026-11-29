@@ -38,7 +38,7 @@ export function VisualTagsCell({
         return (
           <span key={id} className="chip" style={{ "--chip": option.color ?? DEFAULT_OPTION_COLOR } as React.CSSProperties}>
             <OptionIcon value={optionIconValue(column.config, id)} size={11} />
-            {option.label}
+            <span className="chip-label">{option.label}</span>
             {n > 1 && <b className="visual-tags-count">×{n}</b>}
           </span>
         );

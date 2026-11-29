@@ -12,7 +12,8 @@ import { Images } from "../electron/import/images";
 import { Heritage } from "../electron/db/heritage";
 import { SavedViews } from "../electron/db/savedViews";
 import { Statistics } from "../electron/db/statistics";
-import { writeBackup, restoreBackup } from "../electron/export/backup";
+import { writeBackup, restoreBackup, BACKUP_TABLES, RESTORE_EXTRA_TABLES } from "../electron/export/backup";
+import { ChatStore } from "../electron/chat/store";
 import { emptyElement } from "../shared/heritage";
 
 const TABLES = [
@@ -120,6 +121,57 @@ test("restoring a backup brings back heritage, links, marks, saved statistics an
     // No stray copy left in the originals folder.
     const originals = await fs.readdir(path.join(target.root, "originals"));
     assert.equal(originals.length, 1);
+  } finally {
+    source.close();
+    target.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("every table of a collection is in the backup, or rebuilt from it", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "imago-backup-tables-")),
+    repo = new Repository(root);
+  try {
+    const listed = new Set<string>([...BACKUP_TABLES, ...RESTORE_EXTRA_TABLES]);
+    // The schema version and the search index are made again on restore.
+    const derived = (table: string) => ["imago_schema", "search_documents", "records_fts"].includes(table) || table.startsWith("records_fts_") || table.startsWith("sqlite_");
+    const tables = repo.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all() as string[];
+    assert.deepEqual(tables.filter((t) => !listed.has(t) && !derived(t)), [], "a new table must be added to the backup lists");
+  } finally {
+    repo.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a chat's system prompt, views, council, reasoning and data survive a backup", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "imago-backup-chat-")),
+    source = new Repository(path.join(root, "source")),
+    target = new Repository(path.join(root, "target"));
+  try {
+    const db = source.create("Fotos").database.id;
+    const chats = new ChatStore(source.db);
+    const prompt = chats.savePrompt({ name: "Crítico", instructions: "Señala las dudas." });
+    const chat = chats.create({ databaseIds: [db], viewIds: ["v1"], systemPromptId: prompt.id });
+    const messages = [
+      { id: "u1", role: "user" as const, content: "¿Cuántos?", createdAt: "2026-01-01", scope: ["Fotos › Solo Sevilla"] },
+      {
+        id: "a1",
+        role: "assistant" as const,
+        content: "```plan\nContar\n```\nHay 2.",
+        createdAt: "2026-01-01",
+        reasoning: "Cuento las filas.",
+        concilium: { chairman: 0, status: "complete" as const, members: [{ model: { provider: "deepseek" as const, model: "a" }, status: "complete" as const, answer: "2" }] },
+      },
+    ];
+    chats.saveMessages(chat.id, messages, "Recuento");
+    const backup = path.join(root, "copia.imago");
+    await writeBackup(source, backup);
+    await restoreBackup(target, backup);
+    const restored = new ChatStore(target.db);
+    assert.deepEqual(restored.prompts().map((p) => [p.id, p.name, p.instructions]), [[prompt.id, "Crítico", "Señala las dudas."]]);
+    const back = restored.get(chat.id);
+    assert.deepEqual([back.title, back.viewIds, back.systemPromptId], ["Recuento", ["v1"], prompt.id]);
+    assert.deepEqual(back.messages, messages);
   } finally {
     source.close();
     target.close();

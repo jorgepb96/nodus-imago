@@ -922,7 +922,7 @@ export function Properties({
                                       className="chip"
                                       style={{ "--chip": o.color ?? "#6366f1" } as React.CSSProperties}
                                     >
-                                      {o.label}
+                                      <span className="chip-label">{o.label}</span>
                                     </span>
                                     <textarea
                                       rows={2}
@@ -1328,7 +1328,7 @@ export function Properties({
             <h3>{confirmDelete.name}</h3>
             <p>
               {t(
-                "¿Eliminar esta propiedad y todos sus valores? Esta operación no se puede deshacer.",
+                "¿Eliminar esta propiedad y todos sus valores? Antes se guarda un punto de restauración: si te equivocas, puedes volver a este estado en Ajustes › Almacenamiento y copias.",
               )}
             </p>
           </div>

@@ -38,6 +38,10 @@ export type ProviderModel = {
   maxOutputTokens?: number;
   structuredOutput?: "schema" | "json";
   mediumReasoning?: boolean;
+  /** Thinking levels the catalogue publishes for the model, lowest first (as Nodus reads them). */
+  reasoningLevels?: string[];
+  /** The model always thinks: it has no off stop. */
+  reasoningMandatory?: boolean;
 };
 /** An image model of a provider with a saved key, for AI restoration. */
 export type ImageCatalogModel = { provider: ApiProvider; model: string; name?: string };

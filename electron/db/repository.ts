@@ -187,6 +187,12 @@ export class Repository {
       for (const column of ["operations_json", "sha256", "source_sha256"])
         if (!columns.has(column)) this.db.exec(`ALTER TABLE restorations ADD COLUMN ${column} TEXT`);
     }
+    // The chat reads filtered views and keeps a system prompt per conversation.
+    {
+      const columns = new Set((this.db.prepare("PRAGMA table_info(chat_conversations)").all() as { name: string }[]).map((c) => c.name));
+      if (!columns.has("view_ids_json")) this.db.exec("ALTER TABLE chat_conversations ADD COLUMN view_ids_json TEXT NOT NULL DEFAULT '[]'");
+      if (!columns.has("system_prompt_id")) this.db.exec("ALTER TABLE chat_conversations ADD COLUMN system_prompt_id TEXT");
+    }
     // Heritage elements placed from OpenStreetMap keep the object they come from.
     if (!(this.db.prepare("PRAGMA table_info(heritage_elements)").all() as { name: string }[]).some((c) => c.name === "osm_ref"))
       this.db.exec("ALTER TABLE heritage_elements ADD COLUMN osm_ref TEXT");
@@ -1753,7 +1759,10 @@ export class Repository {
       params.push(JSON.stringify(candidates));
     }
     const query = input.query?.trim();
-    let order = "r.position,r.id",
+    // With nothing to rank by, the records of each database stay together, in
+    // the order of the sidebar and then their own: positions only make sense
+    // within a database, and sorting by them alone interleaved the databases.
+    let order = "(SELECT d.position FROM db_databases d WHERE d.id=r.database_id),r.database_id,r.position,r.id",
       join = "";
     if (query) {
       if (input.match === "partial") {
