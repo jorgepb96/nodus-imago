@@ -5,7 +5,7 @@
 // (or filtered views) chosen for the conversation; the model plans its work
 // and runs as many calculations as it needs in an isolated process. Used as a
 // section of its own and as a panel beside a database.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -14,6 +14,7 @@ import {
   ChevronDown,
   Clock,
   Copy,
+  Layers,
   List,
   ListChecks,
   Maximize2,
@@ -31,6 +32,7 @@ import { PROVIDERS, type ModelChoice } from "../../../shared/aiConfig";
 import {
   parseChatSegments,
   readableAnswer,
+  scopeText,
   type ChartSpec,
   type ChatConversationSummary,
   type ChatFolder,
@@ -640,8 +642,15 @@ export function ChatView({
                   )}
                 </div>
               )}
-              {shown.map((message) => (
-                <div key={message.id} className={`msg-in chat-message-row ${message.role === "user" ? "is-user" : ""}`}>
+              {shown.map((message, index) => (
+                <Fragment key={message.id}>
+                {scopeChanged(shown, index) && (
+                  <div className="chat-scope-change" role="note" data-testid="chat-scope-change">
+                    <Layers size={13} />
+                    <span>{t("Datos cambiados: ahora se lee {now}").replace("{now}", scopeText(message.scope!))}</span>
+                  </div>
+                )}
+                <div className={`msg-in chat-message-row ${message.role === "user" ? "is-user" : ""}`}>
                   <div
                     className={`research-message chat-message ${message.role === "user" ? "research-accent-solid" : message.error ? "is-error" : "is-assistant"}`}
                     data-testid={message.role === "user" ? "chat-user-message" : "chat-assistant-message"}
@@ -689,6 +698,7 @@ export function ChatView({
                     {message.model && !compact && <p className="chat-message-meta">{message.model}</p>}
                   </div>
                 </div>
+                </Fragment>
               ))}
             </div>
             {!atBottom && shown.length > 0 && (
@@ -886,6 +896,17 @@ export function ChatView({
       )}
     </div>
   );
+}
+
+/** Whether the user changed the data the conversation reads before this question. */
+function scopeChanged(messages: ChatMessage[], index: number) {
+  const scope = messages[index].role === "user" ? messages[index].scope : undefined;
+  if (!scope?.length) return false;
+  for (let i = index - 1; i >= 0; i--) {
+    const before = messages[i].role === "user" ? messages[i].scope : undefined;
+    if (before?.length) return before.join("\u0000") !== scope.join("\u0000");
+  }
+  return false;
 }
 
 /** What a thinking model reasoned: closed by default, as in Nodus. */

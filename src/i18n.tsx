@@ -2016,6 +2016,7 @@ const en: Record<string, string> = {
   "Pregunta sobre tus bases de datos…": "Ask about your databases…",
   "Detener generación": "Stop writing",
   // The chat's agent, Concilium, system prompts, thinking and queue.
+  "Datos cambiados: ahora se lee {now}": "Data changed: now reading {now}",
   "1 filtro": "1 filter",
   "Activar": "Activate",
   "Activar Concilium": "Turn on Concilium",

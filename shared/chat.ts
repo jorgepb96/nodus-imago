@@ -34,6 +34,8 @@ export type ChatMessage = {
   concilium?: ConciliumResult;
   /** What a thinking model reasoned before answering, shown closed. */
   reasoning?: string;
+  /** A question: the data it was asked about («database», «database › view»…). */
+  scope?: string[];
 };
 export type ChatFolder = {
   id: string;
@@ -311,6 +313,10 @@ const COPY = {
     data: "DATOS",
     previous: "CONVERSACIÓN PREVIA",
     question: "PREGUNTA",
+    scope: (now: string, before: string) =>
+      `[El usuario cambió los datos de la conversación: desde aquí se lee ${now}; antes se leía ${before}. Las cifras anteriores se refieren a los datos de antes.]`,
+    scopeNow: (now: string, before: string) =>
+      `AVISO: el usuario ha cambiado los datos desde su mensaje anterior. Ahora se lee ${now}; antes se leía ${before}. Los DATOS de arriba son los nuevos: no mezcles cifras de respuestas anteriores con ellos sin decirlo.`,
     user: "Usuario",
     assistant: "Asistente",
     result: "Resultado del cálculo",
@@ -326,6 +332,10 @@ const COPY = {
     data: "DATA",
     previous: "PREVIOUS CONVERSATION",
     question: "QUESTION",
+    scope: (now: string, before: string) =>
+      `[The user changed the conversation's data: from here on it reads ${now}; before it read ${before}. Earlier figures refer to the earlier data.]`,
+    scopeNow: (now: string, before: string) =>
+      `NOTE: the user changed the data since their previous message. It now reads ${now}; before it read ${before}. The DATA above is the new one: do not mix figures from earlier answers with it without saying so.`,
     user: "User",
     assistant: "Assistant",
     result: "Calculation result",
@@ -341,6 +351,10 @@ const COPY = {
     data: "DONNÉES",
     previous: "CONVERSATION PRÉCÉDENTE",
     question: "QUESTION",
+    scope: (now: string, before: string) =>
+      `[L'utilisateur a changé les données de la conversation : désormais on lit ${now} ; avant on lisait ${before}. Les chiffres précédents portent sur les données d'avant.]`,
+    scopeNow: (now: string, before: string) =>
+      `ATTENTION : l'utilisateur a changé les données depuis son message précédent. On lit maintenant ${now} ; avant on lisait ${before}. Les DONNÉES ci-dessus sont les nouvelles : ne mélangez pas sans le dire les chiffres des réponses précédentes avec elles.`,
     user: "Utilisateur",
     assistant: "Assistant",
     result: "Résultat du calcul",
@@ -370,22 +384,39 @@ export function buildChatContext(parts: ChatDataPart[], language: Language): str
     .join("\n\n");
 }
 
-/** Earlier turns, without the calculation code, so the model keeps the thread. */
+/** The data a question read, as the model and the reader see it. */
+export const scopeText = (scope: string[]) => scope.map((name) => `«${name}»`).join(", ");
+const sameScope = (a?: string[], b?: string[]) => !!a && !!b && a.join("\u0000") === b.join("\u0000");
+
+/**
+ * Earlier turns, without the calculation code, so the model keeps the thread.
+ * When the user changed the databases, views or filters between questions,
+ * a note says so where it happened, and before the question when it changed
+ * just now: the same words may otherwise get different figures unexplained.
+ */
 export function buildChatUser(
   context: string,
   question: string,
-  history: Pick<ChatMessage, "role" | "content" | "error">[],
+  history: Pick<ChatMessage, "role" | "content" | "error" | "scope">[],
   language: Language,
+  scope?: string[],
 ): string {
   const copy = COPY[language] ?? COPY.es;
-  const convo = history
-    .filter((m) => !m.error && m.content.trim())
-    .slice(-8)
-    .map((m) => `${m.role === "user" ? copy.user : copy.assistant}: ${readableAnswer(m.content).slice(0, 4000)}`)
-    .join("\n");
+  const kept = history.filter((m) => !m.error && m.content.trim());
+  let before: string[] | undefined;
+  const lines: string[] = [];
+  kept.forEach((m, index) => {
+    if (m.role === "user" && m.scope?.length) {
+      if (before && !sameScope(before, m.scope) && index >= kept.length - 8) lines.push(copy.scope(scopeText(m.scope), scopeText(before)));
+      before = m.scope;
+    }
+    if (index >= kept.length - 8)
+      lines.push(`${m.role === "user" ? copy.user : copy.assistant}: ${readableAnswer(m.content).slice(0, 4000)}`);
+  });
   const parts = [`=== ${copy.data} ===`, context, ""];
-  if (convo.trim()) parts.push(`=== ${copy.previous} ===`, convo, "");
-  parts.push(`=== ${copy.question} ===\n${question}`);
+  if (lines.length) parts.push(`=== ${copy.previous} ===`, lines.join("\n"), "");
+  const changed = scope?.length && before && !sameScope(before, scope) ? `${copy.scopeNow(scopeText(scope), scopeText(before))}\n\n` : "";
+  parts.push(`=== ${copy.question} ===\n${changed}${question}`);
   return parts.join("\n");
 }
 

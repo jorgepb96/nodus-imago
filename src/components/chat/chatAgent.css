@@ -141,3 +141,8 @@
 .chat-prompt-field input, .chat-prompt-field textarea { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: 13px; font-weight: 400; background: var(--panel); color: var(--text); }
 .chat-prompt-field textarea { min-height: 220px; resize: vertical; line-height: 1.55; }
 .chat-prompt-field small { align-self: flex-end; font-size: 11px; font-weight: 400; color: var(--muted); }
+
+/* Where the user changed the data a conversation reads. */
+.chat-scope-change { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 4px auto 10px; padding: 3px 10px; max-width: 90%; border-radius: 999px; font-size: 11px; color: var(--chat-muted); background: color-mix(in srgb, var(--chat-ink) 4%, transparent); }
+.chat-scope-change > svg { flex-shrink: 0; color: var(--research-accent-ink); }
+.chat-scope-change > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
