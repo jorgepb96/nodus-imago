@@ -343,6 +343,23 @@ export function ImageViewer({
   };
   const appliedTags = new Map(tagColumn?.options.map((o) => [o.id, o]));
   const dictionaryTerms = new Map(tagDictionary?.options.map((o) => [o.id, o]));
+  /** A term chosen to be drawn: the next region drawn starts with it. */
+  const [presetTerm, setPresetTerm] = useState<string | null>(null);
+  // Terms of the dictionary marked in the record's property that no region of
+  // this image names yet: they show in the panel, ready to be drawn.
+  const unplacedTerms = (() => {
+    if (!tagDictionary || !tagsReady) return [];
+    const raw = row.cells[tagDictionary.id] ?? null;
+    const inRecord = tagDictionary.type === "multi_select" ? decodeMultiSelect(raw) : raw ? [raw] : [];
+    const fold = (label: string) => label.normalize("NFKC").trim().toLowerCase();
+    const drawn = new Set(
+      tagRegions.flatMap((r) => r.optionIds.map((id) => fold(tagColumn?.options.find((o) => o.id === id)?.label ?? ""))),
+    );
+    return inRecord.flatMap((id) => {
+      const term = dictionaryTerms.get(id);
+      return term && !drawn.has(fold(term.label)) ? [term] : [];
+    });
+  })();
   const describeTags = (choices: VisualTagChoice[]) => {
     let nextColor = tagColumn?.options.length ?? 0;
     return choices.flatMap((choice): TagAppearance[] => {
@@ -589,6 +606,7 @@ export function ImageViewer({
     setSelected(null);
     setTagDraft(null);
     setTagSelected(null);
+    setPresetTerm(null);
     setSuggestionsUndo(0);
     setCropping(null);
     setLoadFailed(false);
@@ -895,7 +913,10 @@ export function ImageViewer({
       h = Math.abs(end.y - drawing.y0);
     setDrawing(null);
     if (w < 0.01 || h < 0.01) return;
-    if (tagging) setTagDraft({ x, y, w, h, choices: [] });
+    if (tagging) {
+      setTagDraft({ x, y, w, h, choices: presetTerm ? [{ optionId: presetTerm }] : [] });
+      setPresetTerm(null);
+    }
     else if (searchMode) {
       if (image) setSearching({ assetId: image.id, x, y, w, h, drawn: true });
     } else if (drawingZone) setAiZones((all) => [...all, { x, y, w, h }].slice(0, 6));
@@ -2096,6 +2117,33 @@ export function ImageViewer({
                         );
                       })}
                     </ul>
+                  )}
+                  {unplacedTerms.length > 0 && (
+                    <div className="viewer-tag-unplaced" data-testid="viewer-tag-unplaced">
+                      <p>{t("En la ficha, sin dibujar en esta imagen")}</p>
+                      <div className="chips">
+                        {unplacedTerms.map((term) => (
+                          <button
+                            key={term.id}
+                            type="button"
+                            className={`chip ${presetTerm === term.id ? "is-on" : ""}`}
+                            style={{ "--chip": term.color ?? DEFAULT_OPTION_COLOR } as React.CSSProperties}
+                            aria-pressed={presetTerm === term.id}
+                            data-tooltip={t("Dibujar «{tag}» en la imagen").replace("{tag}", term.label)}
+                            disabled={!!tagDraft || !!tagPreview}
+                            onClick={() => {
+                              const next = presetTerm === term.id ? null : term.id;
+                              setPresetTerm(next);
+                              if (next && !tagging) toggleViewerTool("tags");
+                            }}
+                          >
+                            <OptionIcon value={optionIconValue(tagDictionary!.config, term.id)} size={11} />
+                            <span className="chip-label">{term.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {presetTerm && <small>{t("Arrastra sobre la imagen para dibujarla.")}</small>}
+                    </div>
                   )}
                   {tagViewImage && !tagRegions.length && (
                     <>

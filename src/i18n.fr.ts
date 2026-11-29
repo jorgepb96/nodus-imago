@@ -1856,6 +1856,9 @@ export const fr: Record<string, string> = {
   "Bajar al final": "Aller en bas",
   "Pregunta sobre tus bases de datos…": "Posez une question sur vos bases de données…",
   "Detener generación": "Arrêter la génération",
+  "En la ficha, sin dibujar en esta imagen": "Dans la fiche, non dessinées sur cette image",
+  "Dibujar «{tag}» en la imagen": "Dessiner « {tag} » sur l'image",
+  "Arrastra sobre la imagen para dibujarla.": "Faites glisser sur l'image pour la dessiner.",
   // The chat's agent, Concilium, system prompts, thinking and queue.
   "Datos cambiados: ahora se lee {now}": "Données changées : on lit maintenant {now}",
   "1 filtro": "1 filtre",
