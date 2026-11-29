@@ -1,11 +1,12 @@
 // The chat's thinking level, adapted from Nodus Research's research effort
-// (shared/researchReasoning.ts): which levels each model family publishes,
-// which one a model starts on and how a level is asked of each provider.
-// Only documented families have a ladder; any other model shows no control
-// and is asked nothing, so it answers as it always did.
-import type { ModelChoice } from "./aiConfig";
+// (shared/researchReasoning.ts), the same system: the levels offered are the
+// ones the provider's live catalogue publishes for the model (never inferred
+// from its name); the model's family says how a level is sent, and stands in
+// for the catalogue only when it cannot be read at answer time. A model whose
+// catalogue publishes no levels shows no control and is asked nothing.
+import type { ModelChoice, ProviderModel } from "./aiConfig";
 
-export const CHAT_EFFORTS = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "on"] as const;
+export const CHAT_EFFORTS = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "on"] as const;
 export type ChatEffort = (typeof CHAT_EFFORTS)[number];
 export const isChatEffort = (value: unknown): value is ChatEffort =>
   typeof value === "string" && (CHAT_EFFORTS as readonly string[]).includes(value);
@@ -14,6 +15,7 @@ export const isChatEffort = (value: unknown): value is ChatEffort =>
 type Mode =
   | "none"
   | "effort"
+  | "anthropic-effort"
   | "gemini-budget"
   | "gemini-level"
   | "anthropic-adaptive"
@@ -34,16 +36,45 @@ export const EFFORT_LABELS: Record<ChatEffort, string> = {
   high: "Alto",
   xhigh: "Muy alto",
   max: "Máximo",
+  ultra: "Ultra",
   on: "Thinking activado",
 };
+
+/** What a catalogue entry says about thinking. */
+export type ReasoningInfo = Pick<ProviderModel, "reasoningLevels" | "reasoningMandatory">;
+
+/** The levels a catalogue publishes, in its order, without the off stops of a mandatory model. */
+export function advertisedEfforts(levels: unknown, mandatory?: boolean): ChatEffort[] {
+  if (!Array.isArray(levels)) return [];
+  return [...new Set(levels.filter((level): level is ChatEffort => isChatEffort(level) && !(mandatory && (level === "none" || level === "off"))))];
+}
+
+/** The levels the picker offers: exactly the published ones. */
+export function chatEffortChoices(info?: ReasoningInfo): ChatEffort[] {
+  return advertisedEfforts(info?.reasoningLevels, info?.reasoningMandatory);
+}
 
 /** Lowest legal thinking mode for the Claude families that cannot switch it off. */
 function anthropicOffType(model: string): "disabled" | "adaptive" {
   return /^claude-opus-5[.-]5(?:[.-]|$)|^claude-(?:mythos|fable)(?:[.-]|$)/i.test(model) ? "adaptive" : "disabled";
 }
 
-/** The levels a model publishes, from its provider and id. */
-export function chatReasoningProfile(choice: ModelChoice | null | undefined): ChatReasoningProfile {
+/**
+ * How a model's thinking is sent, and its levels: the catalogue's when it
+ * publishes them, else those documented for its family.
+ */
+export function chatReasoningProfile(choice: ModelChoice | null | undefined, info?: ReasoningInfo): ChatReasoningProfile {
+  const legacy = familyProfile(choice);
+  const levels = chatEffortChoices(info);
+  if (!levels.length)
+    return info?.reasoningMandatory ? { ...legacy, levels: legacy.levels.filter((l) => l !== "none" && l !== "off") } : legacy;
+  const mode: Mode =
+    legacy.mode !== "none" ? legacy.mode : choice?.provider === "deepseek" ? "toggle" : choice?.provider === "anthropic" ? "anthropic-effort" : "effort";
+  return { mode, levels };
+}
+
+/** The levels documented for a model's family, from its provider and id. */
+function familyProfile(choice: ModelChoice | null | undefined): ChatReasoningProfile {
   if (!choice || choice.provider === "local") return unknown();
   const id = choice.model.toLowerCase();
   switch (choice.provider) {
@@ -98,7 +129,7 @@ export function chatReasoningProfile(choice: ModelChoice | null | undefined): Ch
       const [vendor, ...rest] = id.split("/");
       const native = ({ google: "gemini" } as Record<string, string>)[vendor] ?? vendor;
       if (["openai", "anthropic", "gemini", "deepseek", "xiaomi"].includes(native)) {
-        const inner = chatReasoningProfile({ provider: native as ModelChoice["provider"], model: rest.join("/") });
+        const inner = familyProfile({ provider: native as ModelChoice["provider"], model: rest.join("/") });
         // OpenRouter takes one effort field for every vendor.
         if (inner.levels.length) return { mode: "effort", levels: inner.levels };
       }
@@ -109,7 +140,7 @@ export function chatReasoningProfile(choice: ModelChoice | null | undefined): Ch
 }
 
 /** How deep each level reasons, to find the one nearest the middle. */
-const depth: Partial<Record<ChatEffort, number>> = { none: 0, off: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 };
+const depth: Partial<Record<ChatEffort, number>> = { none: 0, off: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6, ultra: 7 };
 
 /** Medium when the model has it; otherwise the nearest level, the lighter on a tie. */
 export function defaultChatEffort(levels: readonly ChatEffort[]): ChatEffort | undefined {
@@ -128,9 +159,9 @@ export function defaultChatEffort(levels: readonly ChatEffort[]): ChatEffort | u
   return best ?? levels[0];
 }
 
-/** The level to use for a model: the one remembered for it if it still has it, or its default. */
-export function chatEffortFor(remembered: Record<string, unknown> | undefined, choice: ModelChoice | null | undefined) {
-  const levels = chatReasoningProfile(choice).levels;
+/** The level to use for a model: the one remembered for it if it still offers it, or its default. */
+export function chatEffortFor(remembered: Record<string, unknown> | undefined, choice: ModelChoice | null | undefined, info?: ReasoningInfo) {
+  const levels = chatEffortChoices(info);
   if (!choice || !levels.length) return undefined;
   const stored = remembered?.[effortKey(choice)];
   return isChatEffort(stored) && levels.includes(stored) ? stored : defaultChatEffort(levels);
@@ -139,14 +170,14 @@ export const effortKey = (choice: ModelChoice) => `${choice.provider}|${choice.m
 
 /** Room for the thinking on top of the visible answer. */
 export function thinkingAllowance(effort: ChatEffort | undefined): number {
-  return ({ minimal: 512, low: 1024, medium: 4096, high: 8192, xhigh: 16384, max: 32768, on: 8192 } as Partial<Record<ChatEffort, number>>)[
+  return ({ minimal: 512, low: 1024, medium: 4096, high: 8192, xhigh: 16384, max: 32768, ultra: 32768, on: 8192 } as Partial<Record<ChatEffort, number>>)[
     effort ?? "none"
   ] ?? 0;
 }
 
 /** The output budget of one call: the answer plus its thinking, within what most models accept. */
-export function chatOutputTokens(visible: number, choice: ModelChoice, effort: ChatEffort | undefined) {
-  const native = resolveEffort(chatReasoningProfile(choice), effort);
+export function chatOutputTokens(visible: number, choice: ModelChoice, effort: ChatEffort | undefined, info?: ReasoningInfo) {
+  const native = resolveEffort(chatReasoningProfile(choice, info), effort);
   if (!native || native === "none" || native === "off") return visible;
   return Math.min(visible + thinkingAllowance(native), 48_000);
 }
@@ -160,8 +191,13 @@ function resolveEffort(p: ChatReasoningProfile, requested: ChatEffort | undefine
  * The fields that ask a provider for a thinking level, merged into the
  * request body. Nothing for a model without a published ladder.
  */
-export function chatReasoningBody(choice: ModelChoice, requested: ChatEffort | undefined, maxTokens: number): Record<string, unknown> {
-  const p = chatReasoningProfile(choice);
+export function chatReasoningBody(
+  choice: ModelChoice,
+  requested: ChatEffort | undefined,
+  maxTokens: number,
+  info?: ReasoningInfo,
+): Record<string, unknown> {
+  const p = chatReasoningProfile(choice, info);
   const effort = resolveEffort(p, requested);
   if (!effort) return {};
   const off = effort === "none" || effort === "off";
@@ -178,6 +214,7 @@ export function chatReasoningBody(choice: ModelChoice, requested: ChatEffort | u
         },
       },
     };
+  if (p.mode === "anthropic-effort") return { output_config: { effort } };
   if (p.mode === "anthropic-adaptive")
     return { thinking: { type: off ? anthropicOffType(choice.model) : "adaptive" }, output_config: { effort: off ? "low" : effort } };
   if (p.mode === "anthropic-budget")
@@ -185,6 +222,7 @@ export function chatReasoningBody(choice: ModelChoice, requested: ChatEffort | u
       thinking: off
         ? { type: "disabled" }
         : { type: "enabled", budget_tokens: Math.min(thinkingAllowance(effort), Math.max(1024, maxTokens - 1024)) },
+      ...(chatEffortChoices(info).includes(effort) ? { output_config: { effort } } : {}),
     };
   if (p.mode === "toggle") {
     if (choice.provider === "groq") return { reasoning_effort: off ? "none" : "default" };

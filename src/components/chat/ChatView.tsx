@@ -55,6 +55,7 @@ import { SystemPromptControl } from "./ChatSystemPrompt";
 import { ConciliumControl, ConciliumResponses } from "./ChatConcilium";
 import { EffortControl } from "./ChatEffort";
 import { ChatQueue } from "./ChatQueue";
+import { useModelInfo } from "./useModelInfo";
 import { chatQueue, type ChatTurnSettings, type QueuedTurn } from "./chatQueueStore";
 import "./chat.css";
 import "./chatAgent.css";
@@ -183,7 +184,8 @@ export function ChatView({
     lockedIds && useCurrent && current?.criteria && currentFilters
       ? { databaseId: lockedIds[0], name: t("Filtros actuales"), ...current.criteria }
       : null;
-  const effort = chatEffortFor(effortMemory, chosenModel);
+  const infoOf = useModelInfo([chosenModel, ...(council?.models ?? [])]);
+  const effort = chatEffortFor(effortMemory, chosenModel, infoOf(chosenModel));
   const selectedPrompt = prompts.find((p) => p.id === promptId) ?? null;
 
   const queueKey = activeId;
@@ -281,8 +283,8 @@ export function ChatView({
     return structuredClone({
       model: chairman,
       mode,
-      effort: chatEffortFor(effortMemory, chairman),
-      efforts: council ? Object.fromEntries(council.models.map((m) => [effortKey(m), chatEffortFor(effortMemory, m)])) : undefined,
+      effort: chatEffortFor(effortMemory, chairman, infoOf(chairman)),
+      efforts: council ? Object.fromEntries(council.models.map((m) => [effortKey(m), chatEffortFor(effortMemory, m, infoOf(m))])) : undefined,
       systemPromptId: selectedPrompt?.id ?? null,
       systemPromptName: selectedPrompt?.name ?? null,
       concilium: council,
@@ -760,7 +762,7 @@ export function ChatView({
                     }
                   }}
                 />
-                <EffortControl model={chosenModel} value={effort} onChange={chooseEffort} disabled={false} />
+                <EffortControl model={chosenModel} info={infoOf(chosenModel)} value={effort} onChange={chooseEffort} disabled={false} />
                 {!compact && (!editingQueued || sending) && (
                   <button
                     type="button"
