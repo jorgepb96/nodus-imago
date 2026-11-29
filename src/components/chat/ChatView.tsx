@@ -1,9 +1,11 @@
 // The database chat, adapted from Nodus Research's Research chat: the same
-// header (history, model, Fast/Extended, context), history with folders,
-// message cards and composer. It reads only the databases chosen for the
-// conversation; exact figures come from calculations run in an isolated
-// process. Used as a section of its own and as a panel beside a database.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// header (history, model, Fast/Extended, the databases and views it reads,
+// system prompt and Concilium), history with folders, message cards and a
+// composer with the thinking level and a queue. It reads only the databases
+// (or filtered views) chosen for the conversation; the model plans its work
+// and runs as many calculations as it needs in an isolated process. Used as a
+// section of its own and as a panel beside a database.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -12,19 +14,19 @@ import {
   ChevronDown,
   Clock,
   Copy,
-  Database,
-  Layers,
+  List,
+  ListChecks,
   Maximize2,
   MessageSquare,
   RefreshCw,
   Settings as SettingsIcon,
-  ShieldCheck,
   Square,
   X,
   Trash2,
 } from "lucide-react";
 import type { Settings } from "../../../shared/imago";
 import type { DatabaseSummary } from "../../../shared/databases";
+import type { SavedView } from "../../../shared/savedViews";
 import { PROVIDERS, type ModelChoice } from "../../../shared/aiConfig";
 import {
   parseChatSegments,
@@ -34,15 +36,26 @@ import {
   type ChatFolder,
   type ChatMessage,
   type ChatMode,
+  type ChatCriteria,
+  type ChatSystemPrompt,
+  type ConciliumConfig,
 } from "../../../shared/chat";
+import { chatEffortFor, effortKey, type ChatEffort } from "../../../shared/chatReasoning";
 import { useT, formatNumber } from "../../i18n";
 import { Modal, Button } from "../ui";
-import { CriteriaPopover, CriteriaSelect } from "../CriteriaSelect";
+import { CriteriaSelect } from "../CriteriaSelect";
 import { BarList, ColumnChart, LineChart } from "../charts";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatSidebar } from "./ChatSidebar";
 import { endRun, startRun, useChatRuns } from "./chatRuns";
+import { DatabasesBalloon, ViewsBalloon } from "./ChatScope";
+import { SystemPromptControl } from "./ChatSystemPrompt";
+import { ConciliumControl, ConciliumResponses } from "./ChatConcilium";
+import { EffortControl } from "./ChatEffort";
+import { ChatQueue } from "./ChatQueue";
+import { chatQueue, type ChatTurnSettings, type QueuedTurn } from "./chatQueueStore";
 import "./chat.css";
+import "./chatAgent.css";
 import { SectionSideResize, useSectionSideWidth } from "../SectionSide";
 
 const STARTERS = [
@@ -71,6 +84,7 @@ const store = (key: string, value: unknown) => {
     /* Preferences are a convenience. */
   }
 };
+type Outcome = "completed" | "cancelled" | "failed";
 
 /** The chat models: those listed in each provider's settings. */
 export function chatModelChoices(settings: Settings): ModelChoice[] {
@@ -87,10 +101,16 @@ export function ChatView({
   onClose,
   onExpand,
   onOpenSettings,
+  current,
 }: {
   settings: Settings;
   databases: DatabaseSummary[];
   initialDatabaseIds?: string[];
+  /**
+   * Beside a database: the saved view open in it (unchanged) and the filters
+   * on screen otherwise. The panel reads them by default.
+   */
+  current?: { savedViewId: string | null; criteria: Omit<ChatCriteria, "databaseId" | "name"> | null };
   /** The panel beside a database: narrower, history closed by default. */
   compact?: boolean;
   onClose?: () => void;
@@ -108,7 +128,6 @@ export function ChatView({
   const [historyOpen, setHistoryOpen] = useState(() => stored(prefix + "history", !compact));
   // The Chat section's history shares its width with the other sections' side panels.
   const [sideWidth, resizeSide] = useSectionSideWidth();
-  const [contextOpen, setContextOpen] = useState(() => stored(prefix + "context", false));
   const [activeId, setActiveId] = useState<string | null>(null);
   const [newFolderId, setNewFolderId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -116,9 +135,17 @@ export function ChatView({
   const [selection, setSelection] = useState<string[]>(() =>
     initialDatabaseIds?.length ? initialDatabaseIds : databases[0] ? [databases[0].id] : [],
   );
+  const [viewSelection, setViewSelection] = useState<string[]>(() => (current?.savedViewId ? [current.savedViewId] : []));
+  const [useCurrent, setUseCurrent] = useState(() => !!current?.criteria);
+  const [views, setViews] = useState<Record<string, SavedView[]>>({});
   const choices = useMemo(() => chatModelChoices(settings), [settings]);
   const [model, setModel] = useState<ModelChoice | null>(() => stored<ModelChoice | null>("imago.chat.model", null));
   const [mode, setMode] = useState<ChatMode>(() => stored<ChatMode>("imago.chat.mode", "fast"));
+  // The thinking level is remembered per model, as in Nodus.
+  const [effortMemory, setEffortMemory] = useState<Record<string, ChatEffort>>(() => stored("imago.chat.effort", {}));
+  const [prompts, setPrompts] = useState<ChatSystemPrompt[]>([]);
+  const [promptId, setPromptId] = useState<string | null>(null);
+  const [concilium, setConcilium] = useState<ConciliumConfig | null>(null);
   const [input, setInput] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ChatConversationSummary[] | null>(null);
@@ -127,8 +154,9 @@ export function ChatView({
   const [atBottom, setAtBottom] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const contextTrigger = useRef<HTMLButtonElement>(null);
   const activeRef = useRef<string | null>(null);
+  const creating = useRef(false);
+  const beforeEdit = useRef<string | null>(null);
   useEffect(() => {
     activeRef.current = activeId;
   }, [activeId]);
@@ -139,9 +167,27 @@ export function ChatView({
   // history answer about it too).
   const lockedIds = compact && initialDatabaseIds?.length ? initialDatabaseIds : null;
   const databaseIds = valid(lockedIds ?? selection);
+  // Only views of the databases read count; the others wait in case their database returns.
+  const viewIds = viewSelection.filter((id) => databaseIds.some((db) => views[db]?.some((v) => v.id === id)));
   const run = activeId ? runs.get(activeId) : undefined;
   const sending = !!run;
   const runningIds = useMemo(() => new Set(runs.keys()), [runs]);
+  // A council member whose model left Settings ends the council.
+  // The panel beside a database keeps to the essentials: no council there.
+  const council =
+    !compact && concilium && concilium.models.every((m) => choices.some((c) => encode(c) === encode(m))) ? concilium : null;
+  const currentFilters = current?.criteria ? current.criteria.filters.length + current.criteria.filterGroups.length : 0;
+  const criteria: ChatCriteria | null =
+    lockedIds && useCurrent && current?.criteria && currentFilters
+      ? { databaseId: lockedIds[0], name: t("Filtros actuales"), ...current.criteria }
+      : null;
+  const effort = chatEffortFor(effortMemory, chosenModel);
+  const selectedPrompt = prompts.find((p) => p.id === promptId) ?? null;
+
+  const queueKey = activeId;
+  const queue = useSyncExternalStore(chatQueue.subscribe, () => chatQueue.get(queueKey));
+  const editingQueued = queue.items.find((item) => item.id === queue.editingId);
+  const deletingQueued = queue.items.find((item) => item.id === queue.deletingId);
 
   const refreshList = useCallback(async () => {
     const list = await api.call("chatList", { includeArchived: showArchived });
@@ -152,6 +198,18 @@ export function ChatView({
   useEffect(() => {
     void refreshList().catch(() => {});
   }, [refreshList]);
+  const refreshPrompts = useCallback(async () => setPrompts(await api.call("chatPrompts", {})), [api]);
+  useEffect(() => {
+    void refreshPrompts().catch(() => {});
+  }, [refreshPrompts]);
+  const databaseKey = databaseIds.join(",");
+  const loadViews = useCallback(
+    async (key: string) => setViews(key ? await api.call("chatViews", { databaseIds: key.split(",") }) : {}),
+    [api],
+  );
+  useEffect(() => {
+    void loadViews(databaseKey).catch(() => {});
+  }, [loadViews, databaseKey]);
   // A panel beside a database follows that database while no chat is open.
   const initialKey = (initialDatabaseIds ?? []).join(",");
   const [followed, setFollowed] = useState(initialKey);
@@ -159,25 +217,52 @@ export function ChatView({
     setFollowed(initialKey);
     if (!activeId && initialDatabaseIds?.length) setSelection(initialDatabaseIds);
   }
+  // It also follows the view and filters open in the database, as they change.
+  const currentKey = JSON.stringify(current ?? null);
+  const [followedView, setFollowedView] = useState(currentKey);
+  if (currentKey !== followedView) {
+    setFollowedView(currentKey);
+    if (current) {
+      setViewSelection(current.savedViewId ? [current.savedViewId] : []);
+      setUseCurrent(!!current.criteria);
+    }
+  }
 
+  const leaveQueueEdit = () => {
+    if (queueKey) chatQueue.change(queueKey, { editingId: null, deletingId: null });
+    if (beforeEdit.current != null) setInput(beforeEdit.current);
+    beforeEdit.current = null;
+  };
   const open = useCallback(
     async (id: string) => {
       setError(null);
       const chat = await api.call("chatGet", { id });
+      if (activeRef.current) chatQueue.change(activeRef.current, { editingId: null, deletingId: null });
       setActiveId(chat.id);
       setMessages(chat.messages);
       if (chat.databaseIds.length) setSelection(chat.databaseIds);
+      if (!current) setViewSelection(chat.viewIds ?? []);
       if (chat.model) setModel(chat.model);
       setMode(chat.mode);
+      setPromptId(chat.systemPromptId ?? null);
+      // The council of the last answer is the council of the conversation.
+      const last = chat.messages.filter((m) => m.role === "assistant").at(-1)?.concilium;
+      setConcilium(last ? { chairman: last.chairman, models: last.members.map((member) => member.model) } : null);
       requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }));
     },
-    [api],
+    [api, current],
   );
   const startNew = (folderId: string | null = null) => {
+    if (activeId) chatQueue.change(activeId, { editingId: null, deletingId: null });
+    beforeEdit.current = null;
     setActiveId(null);
     setMessages([]);
     setNewFolderId(folderId);
     setError(null);
+    setPromptId(null);
+    setConcilium(null);
+    setViewSelection(current?.savedViewId ? [current.savedViewId] : []);
+    setUseCurrent(!!current?.criteria);
     if (compact && initialDatabaseIds?.length) setSelection(initialDatabaseIds);
     inputRef.current?.focus();
   };
@@ -185,60 +270,166 @@ export function ChatView({
   // Keep the newest text in view while it streams, unless the reader scrolled up.
   useEffect(() => {
     if (atBottom) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages, run?.content, atBottom]);
+  }, [messages, run?.content, run?.concilium, atBottom]);
 
-  const send = async (text?: string, regenerate = false) => {
-    const question = (text ?? input).trim();
-    if (!chosenModel || !databaseIds.length || sending) return;
-    if (!regenerate && !question) return;
-    setError(null);
-    let id = activeId;
+  /** A copy of the composer's choices, independent of later changes. */
+  const snapshot = (): ChatTurnSettings | null => {
+    if (!chosenModel || !databaseIds.length) return null;
+    const chairman = council ? council.models[council.chairman] : chosenModel;
+    return structuredClone({
+      model: chairman,
+      mode,
+      effort: chatEffortFor(effortMemory, chairman),
+      efforts: council ? Object.fromEntries(council.models.map((m) => [effortKey(m), chatEffortFor(effortMemory, m)])) : undefined,
+      systemPromptId: selectedPrompt?.id ?? null,
+      systemPromptName: selectedPrompt?.name ?? null,
+      concilium: council,
+      databaseIds,
+      viewIds,
+      criteria,
+    });
+  };
+  const conversationFor = async (turn: ChatTurnSettings) => {
+    if (activeRef.current) return activeRef.current;
+    if (creating.current) return null;
+    creating.current = true;
     try {
-      if (!id) {
-        const created = await api.call("chatCreate", {
-          databaseIds,
-          folderId: newFolderId,
-          model: chosenModel,
-          mode,
-        });
-        id = created.id;
-        setActiveId(id);
-        setNewFolderId(null);
-      }
-      const now = new Date().toISOString();
+      const created = await api.call("chatCreate", {
+        databaseIds: turn.databaseIds,
+        viewIds: turn.viewIds,
+        folderId: newFolderId,
+        model: turn.model,
+        mode: turn.mode,
+        systemPromptId: turn.systemPromptId,
+      });
+      activeRef.current = created.id;
+      setActiveId(created.id);
+      setNewFolderId(null);
+      return created.id as string;
+    } finally {
+      creating.current = false;
+    }
+  };
+
+  /** One turn, with the choices it was asked with; the chat may be closed meanwhile. */
+  const runTurn = async (id: string, question: string, turn: ChatTurnSettings, regenerate: boolean): Promise<Outcome> => {
+    const now = new Date().toISOString();
+    if (activeRef.current === id) {
       if (regenerate)
         setMessages((current) => {
           const next = [...current];
           while (next.length && next[next.length - 1].role === "assistant") next.pop();
           return next;
         });
-      else {
-        setMessages((current) => [...current, { id: `local-${now}`, role: "user", content: question, createdAt: now }]);
-        setInput("");
-      }
+      else setMessages((current) => [...current, { id: `local-${now}`, role: "user", content: question, createdAt: now }]);
       setAtBottom(true);
-      startRun(id, question, regenerate);
-      void refreshList();
-      try {
-        await api.chatSend({
-          conversationId: id,
-          question: regenerate ? "" : question,
-          databaseIds,
-          model: chosenModel,
-          mode,
-          regenerate,
-        });
-      } finally {
-        endRun(id);
-      }
-      if (activeRef.current === id) {
-        const chat = await api.call("chatGet", { id });
-        if (activeRef.current === id) setMessages(chat.messages);
-      }
-      await refreshList();
+    }
+    startRun(id, question, regenerate);
+    void refreshList();
+    let outcome: Outcome = "failed";
+    try {
+      const result = await api.chatSend({
+        conversationId: id,
+        question: regenerate ? "" : question,
+        databaseIds: turn.databaseIds,
+        viewIds: turn.viewIds,
+        criteria: turn.criteria ?? null,
+        model: turn.model,
+        mode: turn.mode,
+        effort: turn.effort,
+        systemPromptId: turn.systemPromptId,
+        concilium: turn.concilium
+          ? {
+              chairman: turn.concilium.chairman,
+              members: turn.concilium.models.map((m) => ({ model: m, effort: turn.efforts?.[effortKey(m)] })),
+            }
+          : null,
+        regenerate,
+      });
+      outcome = result.message.error ? "failed" : result.message.interrupted ? "cancelled" : "completed";
+    } finally {
+      endRun(id);
+    }
+    if (activeRef.current === id) {
+      const chat = await api.call("chatGet", { id });
+      if (activeRef.current === id) setMessages(chat.messages);
+    }
+    await refreshList();
+    return outcome;
+  };
+
+  const drain = useCallback(
+    (id: string) =>
+      void chatQueue.run(id, (item) => runTurn(id, item.content, item.settings, false)),
+    // runTurn reads refs and stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  useEffect(() => {
+    if (activeId && !sending && queue.items.length && !queue.paused) drain(activeId);
+  }, [activeId, sending, queue, drain]);
+
+  const enqueue = async () => {
+    const content = input.trim();
+    if (editingQueued && queueKey) {
+      if (!content) return;
+      chatQueue.save(queueKey, editingQueued.id, content);
+      setInput(beforeEdit.current ?? "");
+      beforeEdit.current = null;
+      return;
+    }
+    const turn = snapshot();
+    if (!content || !turn) return;
+    setError(null);
+    try {
+      const id = await conversationFor(turn);
+      if (!id) return;
+      const item: QueuedTurn = { id: crypto.randomUUID(), content, settings: turn };
+      chatQueue.add(id, item);
+      setInput("");
+      if (!runs.has(id)) drain(id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
+  };
+
+  const send = async (text?: string, regenerate = false) => {
+    const question = (text ?? input).trim();
+    if (!regenerate && (editingQueued || sending || queue.items.length || chatQueue.isRunning(queueKey))) {
+      if (text === undefined) await enqueue();
+      return;
+    }
+    const turn = snapshot();
+    if (!turn || sending) return;
+    if (!regenerate && !question) return;
+    setError(null);
+    try {
+      const id = await conversationFor(turn);
+      if (!id) return;
+      if (!regenerate && text === undefined) setInput("");
+      await runTurn(id, question, turn, regenerate);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
+  const editQueued = (item: QueuedTurn) => {
+    if (!queueKey) return;
+    if (beforeEdit.current == null) beforeEdit.current = input;
+    chatQueue.change(queueKey, { editingId: item.id });
+    setInput(item.content);
+    inputRef.current?.focus();
+  };
+
+  const chooseEffort = (next: ChatEffort) => {
+    if (!chosenModel) return;
+    const memory = { ...effortMemory, [effortKey(chosenModel)]: next };
+    setEffortMemory(memory);
+    store("imago.chat.effort", memory);
+  };
+  const choosePrompt = (id: string | null) => {
+    setPromptId(id);
+    if (activeId) void api.call("chatUpdate", { ids: [activeId], systemPromptId: id }).catch(() => {});
   };
 
   const copy = async (message: ChatMessage) => {
@@ -248,47 +439,13 @@ export function ChatView({
   };
 
   const shown: ChatMessage[] = run
-    ? [...messages, { id: "streaming", role: "assistant", content: run.content, createdAt: "" }]
+    ? [
+        ...messages,
+        { id: "streaming", role: "assistant", content: run.content, reasoning: run.reasoning, concilium: run.concilium, createdAt: "" },
+      ]
     : messages;
   const lastId = shown[shown.length - 1]?.id;
-  const contextLabel = databaseIds.length === 1 ? databases.find((d) => d.id === databaseIds[0])?.name ?? "" : t("{n} bases de datos").replace("{n}", String(databaseIds.length));
-
-  const picker = (
-    <div className="chat-context-picker">
-      <p className="chat-context-intro">{t("El chat solo lee las bases de datos que marques aquí.")}</p>
-      <div className="chat-context-list" role="group" aria-label={t("Bases de datos del chat")}>
-        {databases.map((database) => {
-          const checked = selection.includes(database.id);
-          return (
-            <label key={database.id} className={`chat-context-option ${checked ? "is-on" : ""}`}>
-              <input
-                type="checkbox"
-                checked={checked}
-                disabled={sending}
-                onChange={(event) =>
-                  setSelection((current) =>
-                    event.target.checked ? [...current, database.id] : current.filter((id) => id !== database.id),
-                  )
-                }
-              />
-              <Database size={14} />
-              <span>
-                <strong>{database.name}</strong>
-                <small>
-                  {formatNumber(database.rowCount, 0)} {t("registros")}
-                </small>
-              </span>
-            </label>
-          );
-        })}
-      </div>
-      {!databaseIds.length && <p className="chat-context-empty">{t("Elige al menos una base de datos.")}</p>}
-      <p className="chat-context-note">
-        <ShieldCheck size={14} />
-        {t("Las cifras exactas se calculan con código que se ejecuta en un entorno aislado de este ordenador, sin acceso a tus archivos ni a internet. Al modelo solo se le envían el resumen de las bases de datos, algunos registros de ejemplo y los resultados de los cálculos.")}
-      </p>
-    </div>
-  );
+  const ready = !!chosenModel && databaseIds.length > 0;
 
   return (
     <div className={`research-chat-surface chat-view ${compact ? "is-compact" : ""}`} data-testid={compact ? "chat-panel" : "chat-view"}>
@@ -313,7 +470,7 @@ export function ChatView({
         </div>
         <div className="chat-model" data-testid="chat-model">
           <CriteriaSelect
-            label={t("Modelo del chat")}
+            label={council ? t("Chairman") : t("Modelo del chat")}
             options={choices.map((choice) => ({
               value: encode(choice),
               label: choice.model,
@@ -321,7 +478,7 @@ export function ChatView({
             }))}
             values={chosenModel ? [encode(chosenModel)] : []}
             placeholder={t("Sin modelo seleccionado")}
-            disabled={sending || !choices.length}
+            disabled={!choices.length || !!council}
             onChange={(values) => {
               if (!values[0]) return;
               const next = decode(values[0]);
@@ -335,13 +492,12 @@ export function ChatView({
             <button
               key={value}
               type="button"
-              disabled={sending}
               className={mode === value ? "active" : ""}
               aria-pressed={mode === value}
               data-tooltip={t(
                 value === "fast"
-                  ? "Menos registros de ejemplo y hasta 2 cálculos por respuesta."
-                  : "Más registros de ejemplo, más valores por propiedad y hasta 4 cálculos por respuesta.",
+                  ? "Menos registros de ejemplo y hasta 12 cálculos por respuesta."
+                  : "Más registros de ejemplo, más valores por propiedad y hasta 24 cálculos por respuesta.",
               )}
               onClick={() => {
                 setMode(value);
@@ -352,23 +508,40 @@ export function ChatView({
             </button>
           ))}
         </div>
-        {!lockedIds && (
-        <button
-          ref={contextTrigger}
-          type="button"
-          className={`chat-context-trigger ${contextOpen ? "is-open" : ""}`}
-          data-testid="chat-context-toggle"
-          aria-expanded={contextOpen}
-          data-tooltip={t("Bases de datos que lee el chat")}
-          onClick={() => {
-            setContextOpen(!contextOpen);
-            if (!compact) store(prefix + "context", !contextOpen);
-          }}
-        >
-          <Layers size={15} />
-          <span className="chat-context-label">{databaseIds.length ? contextLabel : t("Contexto")}</span>
-          <span className="chat-context-count">{databaseIds.length}</span>
-        </button>
+        {!lockedIds && <DatabasesBalloon databases={databases} selection={selection} onChange={setSelection} disabled={false} />}
+        <ViewsBalloon
+          databases={databases}
+          databaseIds={databaseIds}
+          views={views}
+          selection={viewIds}
+          onChange={setViewSelection}
+          onOpen={() => void loadViews(databaseKey).catch(() => {})}
+          disabled={false}
+          current={lockedIds && current ? { filters: currentFilters, on: useCurrent, onChange: setUseCurrent } : null}
+        />
+        {/* Beside a database only the essentials show; the Chat section has everything. */}
+        {!compact && (
+          <SystemPromptControl
+            prompts={prompts}
+            selectedId={selectedPrompt?.id ?? null}
+            disabled={false}
+            compact={compact}
+            onSelect={choosePrompt}
+            refresh={refreshPrompts}
+          />
+        )}
+        {!compact && (
+          <ConciliumControl
+            value={council}
+            models={choices}
+            selectedModel={chosenModel}
+            disabled={false}
+            compact={compact}
+            onChange={(next) => {
+              setConcilium(next);
+              if (next) setModel(next.models[next.chairman]);
+            }}
+          />
         )}
         <span className="chat-header-spacer" />
         {compact && <span className="chat-header-break" aria-hidden="true" />}
@@ -383,11 +556,6 @@ export function ChatView({
           </button>
         )}
       </header>
-      {compact && !lockedIds && contextOpen && (
-        <CriteriaPopover anchor={contextTrigger} onClose={() => setContextOpen(false)} width={340} label={t("Bases de datos del chat")} className="chat-context-popover">
-          {picker}
-        </CriteriaPopover>
-      )}
       <div className="chat-body">
         <aside hidden={!historyOpen} className="research-chat-history" data-testid="chat-history" style={compact ? undefined : { width: sideWidth }}>
           <ChatSidebar
@@ -449,7 +617,7 @@ export function ChatView({
                     <MessageSquare size={22} />
                   </span>
                   <p>
-                    {t("Pregunta a tus bases de datos de imágenes. El chat responde con cifras, tablas y gráficos calculados sobre tus registros.")}
+                    {t("Pregunta a tus bases de datos de imágenes. El chat planifica la respuesta y la calcula sobre tus registros, con cifras, tablas y gráficos.")}
                   </p>
                   {!choices.length ? (
                     <div className="chat-setup">
@@ -464,13 +632,7 @@ export function ChatView({
                   ) : (
                     <div className="chat-suggestions">
                       {STARTERS.map((starter) => (
-                        <button
-                          key={starter}
-                          type="button"
-                          className="suggestion-chip"
-                          disabled={sending || !chosenModel || !databaseIds.length}
-                          onClick={() => void send(t(starter))}
-                        >
+                        <button key={starter} type="button" className="suggestion-chip" disabled={sending || !ready} onClick={() => void send(t(starter))}>
                           {t(starter)}
                         </button>
                       ))}
@@ -496,6 +658,10 @@ export function ChatView({
                         </button>
                       )}
                     </div>
+                    {message.role === "assistant" && message.concilium && (
+                      <ConciliumResponses result={message.concilium} renderAnswer={(text) => <AnswerBody text={text} />} />
+                    )}
+                    {message.role === "assistant" && <Reasoning text={message.reasoning} />}
                     {message.role === "user" ? (
                       message.content
                     ) : message.error ? (
@@ -541,12 +707,23 @@ export function ChatView({
             )}
           </div>
           <footer className="research-composer-footer">
+            {queueKey && (
+              <ChatQueue queueKey={queueKey} items={queue.items} paused={queue.paused} editingId={queue.editingId} error={queue.error} onEdit={editQueued} />
+            )}
             {error && (
               <p className="chat-error" role="alert">
                 {t(error)}
               </p>
             )}
             <div className="research-composer-shell">
+              {editingQueued && (
+                <div className="chat-queue-editing" role="status">
+                  <span>{t("Editando petición · conserva su posición y configuración")}</span>
+                  <button type="button" onClick={leaveQueueEdit}>
+                    {t("Cancelar")}
+                  </button>
+                </div>
+              )}
               <div className="research-composer">
                 <textarea
                   ref={inputRef}
@@ -562,12 +739,31 @@ export function ChatView({
                     el.style.height = `${Math.min(224, el.scrollHeight)}px`;
                   }}
                   onKeyDown={(event) => {
+                    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      void enqueue();
+                      return;
+                    }
                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault();
                       void send();
                     }
                   }}
                 />
+                <EffortControl model={chosenModel} value={effort} onChange={chooseEffort} disabled={false} />
+                {!compact && (!editingQueued || sending) && (
+                  <button
+                    type="button"
+                    className="chat-composer-queue"
+                    data-testid="chat-enqueue"
+                    aria-label={t(editingQueued ? "Guardar en cola" : "Añadir a la cola")}
+                    data-tooltip={`${t(editingQueued ? "Guardar en cola" : "Añadir a la cola")} (⌘/Ctrl + Enter)`}
+                    disabled={!input.trim() || !ready}
+                    onClick={() => void enqueue()}
+                  >
+                    {editingQueued ? <Check size={19} /> : <List size={19} />}
+                  </button>
+                )}
                 {sending ? (
                   <button
                     type="button"
@@ -583,9 +779,9 @@ export function ChatView({
                     type="button"
                     className="research-composer-send"
                     data-testid="chat-send"
-                    aria-label={t("Enviar")}
-                    data-tooltip={!chosenModel ? t("Elige un modelo") : !databaseIds.length ? t("Elige al menos una base de datos.") : t("Enviar")}
-                    disabled={!input.trim() || !chosenModel || !databaseIds.length}
+                    aria-label={t(editingQueued ? "Guardar en cola" : "Enviar")}
+                    data-tooltip={!chosenModel ? t("Elige un modelo") : !databaseIds.length ? t("Elige al menos una base de datos.") : t(editingQueued ? "Guardar en cola" : "Enviar")}
+                    disabled={!input.trim() || !ready}
                     onClick={() => void send()}
                   >
                     <ArrowUp size={23} />
@@ -601,30 +797,39 @@ export function ChatView({
               <span>+</span>
               <kbd className="composer-kbd">Enter</kbd>
               <span>{t("salto de línea")}</span>
+              {!compact && (
+                <>
+                  <span className="composer-dot">·</span>
+                  <kbd className="composer-kbd">⌘/Ctrl</kbd>
+                  <span>+</span>
+                  <kbd className="composer-kbd">Enter</kbd>
+                  <span>{t("para añadir a la cola")}</span>
+                </>
+              )}
             </div>
           </footer>
         </section>
-        {!compact && contextOpen && (
-          <aside className="research-chat-context" data-testid="chat-context">
-            <div className="chat-context-head">
-              <h2>{t("Ámbito")}</h2>
-              <button
-                type="button"
-                className="chat-header-icon"
-                aria-label={t("Ocultar el ámbito")}
-                data-tooltip={t("Ocultar el ámbito")}
-                onClick={() => {
-                  setContextOpen(false);
-                  store(prefix + "context", false);
-                }}
-              >
-                <X size={14} />
-              </button>
-            </div>
-            {picker}
-          </aside>
-        )}
       </div>
+      {queueKey && deletingQueued && (
+        <Modal icon={Trash2} title={t("Borrar petición de la cola")} onClose={() => chatQueue.change(queueKey, { deletingId: null })}>
+          <div className="modal-body">
+            <p>{t("Se eliminará esta petición de la cola.")}</p>
+            <p className="chat-queue-quote">«{deletingQueued.content}»</p>
+          </div>
+          <footer>
+            <Button onClick={() => chatQueue.change(queueKey, { deletingId: null })}>{t("Cancelar")}</Button>
+            <Button
+              className="danger"
+              onClick={() => {
+                if (editingQueued?.id === deletingQueued.id) setInput(beforeEdit.current ?? "");
+                chatQueue.remove(queueKey, deletingQueued.id);
+              }}
+            >
+              {t("Borrar")}
+            </Button>
+          </footer>
+        </Modal>
+      )}
       {deleting && (
         <Modal icon={Trash2} title={t("Eliminar chats")} onClose={() => setDeleting(null)}>
           <div className="modal-body">
@@ -643,6 +848,7 @@ export function ChatView({
                   const ids = deleting.map((c) => c.id);
                   setDeleting(null);
                   await api.call("chatDelete", { ids });
+                  for (const id of ids) chatQueue.clear(id);
                   if (activeId && ids.includes(activeId)) startNew();
                   await refreshList();
                 })().catch((e) => setError(String(e?.message ?? e)))
@@ -682,6 +888,36 @@ export function ChatView({
   );
 }
 
+/** What a thinking model reasoned: closed by default, as in Nodus. */
+function Reasoning({ text }: { text?: string }) {
+  const t = useT();
+  if (!text?.trim()) return null;
+  return (
+    <details className="chat-reasoning" data-testid="chat-reasoning">
+      <summary>{t("Razonamiento")}</summary>
+      <div className="chat-reasoning-body">{text}</div>
+    </details>
+  );
+}
+
+/** The model's plan for the answer: the steps it set out to take. */
+function PlanCard({ steps, revision }: { steps: string[]; revision: boolean }) {
+  const t = useT();
+  return (
+    <div className="chat-plan" data-testid="chat-plan">
+      <div className="chat-plan-head">
+        <ListChecks size={14} />
+        <span>{t(revision ? "Plan revisado" : "Plan")}</span>
+        <small>{steps.length === 1 ? t("1 paso") : t("{n} pasos").replace("{n}", String(steps.length))}</small>
+      </div>
+      <ol>
+        {steps.map((step, i) => (
+          <li key={i}>{step}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 /** Indented JSON that keeps short lists and pairs on one line. */
 function compactJson(value: unknown, indent = ""): string {
   const flat = JSON.stringify(value);
@@ -694,7 +930,7 @@ function compactJson(value: unknown, indent = ""): string {
     .join(",\n")}\n${indent}}`;
 }
 
-/** An answer: Markdown, charts and the calculations it ran. */
+/** An answer: its plan, Markdown, charts and the calculations it ran. */
 function AnswerBody({ text }: { text: string }) {
   const segments = parseChatSegments(text);
   return (
@@ -704,6 +940,8 @@ function AnswerBody({ text }: { text: string }) {
           <ChatChart key={i} spec={segment.spec} />
         ) : segment.kind === "calc" ? (
           <CalcCard key={i} code={segment.code} result={segment.result} />
+        ) : segment.kind === "plan" ? (
+          <PlanCard key={i} steps={segment.steps} revision={segment.revision} />
         ) : (
           <ChatMarkdown key={i} text={segment.text} />
         ),

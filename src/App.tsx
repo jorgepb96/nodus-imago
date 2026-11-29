@@ -1411,6 +1411,18 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const activeSavedView = savedViews.find((v) => v.id === activeSaved) ?? null;
   const savedChanged =
     !!activeSavedView && JSON.stringify(activeSavedView.criteria) !== JSON.stringify(currentCriteria());
+  // What the chat beside the database reads by default: the saved view open,
+  // as saved, or else the filters on screen.
+  const chatScope = useMemo(
+    () => ({
+      savedViewId: activeSavedView && !savedChanged ? activeSavedView.id : null,
+      criteria:
+        (!activeSavedView || savedChanged) && filters.length + filterGroups.length
+          ? { filters, filterLogic: logic, filterGroups }
+          : null,
+    }),
+    [activeSavedView, savedChanged, filters, filterGroups, logic],
+  );
   const applyCriteria = (c: { filters: PropertyFilter[]; groups: PropertyFilterGroup[]; logic: "and" | "or"; sorts: ViewSort[] }) => {
     const pruned = pruneViewCriteria(c, new Set(columnSignature.split("|")));
     setFilters(pruned.filters);
@@ -3998,6 +4010,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
               settings={status.settings}
               databases={databases}
               initialDatabaseIds={[detail.database.id]}
+              current={chatScope}
               onClose={() => toggleChatPanel(false)}
               onExpand={() => setArea("chat")}
               onOpenSettings={openApiSettings}

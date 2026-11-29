@@ -495,24 +495,26 @@ export function ImagePicker({
     [query, scope, databases.length, criteria],
   );
   useEffect(() => {
+    // A new search makes the batches of the previous one stale.
     const id = ++search.current;
+    let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
       void fetchPage(0)
         .then((page) => {
-          if (id !== search.current) return;
+          if (cancelled) return;
           setRows(page.rows.filter((r) => r.images.length));
           setMore({ offset: page.rows.length, total: page.total });
         })
         .catch(() => {
-          if (id !== search.current) return;
+          if (cancelled) return;
           setRows([]);
           setMore({ offset: 0, total: 0 });
         })
-        .finally(() => id === search.current && setLoading(false));
+        .finally(() => !cancelled && id === search.current && setLoading(false));
     }, 250);
     return () => {
-      search.current++;
+      cancelled = true;
       clearTimeout(timer);
     };
   }, [fetchPage]);
