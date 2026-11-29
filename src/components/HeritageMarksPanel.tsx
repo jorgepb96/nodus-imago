@@ -120,7 +120,7 @@ export function HeritageMarksPanel({
           const option = column.options.find((entry) => entry.id === id);
           const count = marks.filter((m) => m.optionId === id).length;
           return <span key={id} className="chip" style={{ "--chip": option?.color } as CSSProperties}>
-            <HeritageIcon name={iconOf(id)} size={11} /> {option?.label ?? id}
+            <HeritageIcon name={iconOf(id)} size={11} /> <span className="chip-label">{option?.label ?? id}</span>
             {count > 1 && <b className="visual-tags-count">×{count}</b>}
           </span>;
         })}

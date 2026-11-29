@@ -922,7 +922,7 @@ export function Properties({
                                       className="chip"
                                       style={{ "--chip": o.color ?? "#6366f1" } as React.CSSProperties}
                                     >
-                                      {o.label}
+                                      <span className="chip-label">{o.label}</span>
                                     </span>
                                     <textarea
                                       rows={2}
