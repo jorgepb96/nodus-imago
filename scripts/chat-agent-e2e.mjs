@@ -181,6 +181,8 @@ try {
   await input.press("Enter");
   const responses = view.locator('[data-testid="concilium-responses"]').last();
   await waitFor(async () => /Consenso del chairman/.test((await responses.innerText().catch(() => "")) ?? ""), "the council's consensus");
+  // The turn is over once Send is back; the saved answer keeps the council.
+  await view.locator('[data-testid="chat-send"]').waitFor();
   assert.equal(await responses.locator(".concilium-member").count(), 2);
   assert.match(await view.locator('[data-testid="chat-assistant-message"]').last().innerText(), /Consenso del consejo/);
   assert.ok(completions.some((c) => c.messages.at(-1).content.includes("RESPUESTAS INDEPENDIENTES")));
