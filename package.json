@@ -51,7 +51,9 @@
     "test:mcp:e2e": "node scripts/mcp-e2e.mjs",
     "test:methodology:e2e": "node scripts/methodology-e2e.mjs",
     "test:visual-tags:e2e": "node scripts/visual-tags-e2e.mjs",
-    "test:viewer-strip:e2e": "node scripts/viewer-strip-e2e.mjs"
+    "test:viewer-strip:e2e": "node scripts/viewer-strip-e2e.mjs",
+    "test:chat-agent:e2e": "node scripts/chat-agent-e2e.mjs",
+    "test:viewer-sync:e2e": "node scripts/viewer-sync-e2e.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",

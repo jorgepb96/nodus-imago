@@ -21,6 +21,7 @@ import { exportCellText, exportCellValue } from "../shared/databaseExport";
 import { mergeVisualTagReview, parseVisualTagSuggestions, VISUAL_TAGS_NAME } from "../shared/visualTags";
 import { filterOperators } from "../shared/viewCriteria";
 import { emptyElement, resolvedPosition } from "../shared/heritage";
+import { decodeMultiSelect } from "../shared/databases";
 
 /** Three photographs, each with one image file. */
 async function withPhotos(run: (ctx: { repo: Repository; tags: VisualTags; db: string; rows: string[]; assets: string[]; root: string }) => Promise<void> | void) {
@@ -556,4 +557,40 @@ test("verification and restore reject a backup whose visual regions have lost th
     } finally {
       restored.close();
     }
+  }));
+
+test("a region drawn with a dictionary marks its terms in the record's property, once, and never removes them", () =>
+  withPhotos(({ repo, tags, db, rows, assets }) => {
+    const theme = repo.detail(db).columns.find((c) => c.name === "Tema")!;
+    const term = (label: string) => theme.options.find((o) => o.label === label)!.id;
+    const themeOf = (row: string) => decodeMultiSelect(repo.getRow(row).cells[theme.id] ?? null);
+    tags.setDictionary(db, theme.id);
+    assert.deepEqual(themeOf(rows[0]), [term("Fiesta")]);
+    const campo = tags.save({ assetId: assets[0], ...box, optionId: term("Campo") });
+    assert.deepEqual(themeOf(rows[0]), [term("Fiesta"), term("Campo")]);
+    // Drawn again, or with a term the record already has, the property does not change.
+    tags.save({ assetId: assets[0], x: 0.5, y: 0.5, w: 0.2, h: 0.2, tags: [{ optionId: term("Campo") }, { optionId: term("Fiesta") }] });
+    assert.deepEqual(themeOf(rows[0]), [term("Fiesta"), term("Campo")]);
+    // A tag written by hand that is not a term of the dictionary marks nothing.
+    tags.save({ assetId: assets[1], ...box, label: "Molino" });
+    assert.deepEqual(themeOf(rows[1]), [term("Campo")]);
+    // Deleting the region keeps the term: the user may have chosen it in the table.
+    tags.delete(campo.id);
+    assert.deepEqual(themeOf(rows[0]), [term("Fiesta"), term("Campo")]);
+    // Without a dictionary, tags mark only «Etiquetas visuales».
+    tags.setDictionary(db, null);
+    tags.save({ assetId: assets[2], ...box, label: "Fiesta" });
+    assert.deepEqual(themeOf(rows[2]), [term("Mar")]);
+  }));
+
+test("a single-choice dictionary is filled by a drawn term only while it is empty", () =>
+  withPhotos(({ repo, tags, db, rows, assets }) => {
+    const kind = repo.addColumn(db, "Tipo", "select");
+    repo.saveOptions(kind.id, [{ label: "Foto", color: null }, { label: "Mapa", color: null }]);
+    const [foto, mapa] = repo.column(kind.id).options;
+    tags.setDictionary(db, kind.id);
+    tags.save({ assetId: assets[0], ...box, optionId: foto.id });
+    assert.equal(repo.getRow(rows[0]).cells[kind.id], foto.id);
+    tags.save({ assetId: assets[0], x: 0.5, y: 0.5, w: 0.2, h: 0.2, optionId: mapa.id });
+    assert.equal(repo.getRow(rows[0]).cells[kind.id], foto.id, "a choice already made is kept");
   }));
