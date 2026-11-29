@@ -4321,7 +4321,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
             </h3>
             <p>{t("Esta operación elimina sus datos y asociaciones.")}</p>
             <p className="hint">
-              {t("Antes se guarda un punto de restauración: si te equivocas, puedes volver a este estado en Ajustes › Copias de seguridad.")}
+              {t("Antes se guarda un punto de restauración: si te equivocas, puedes volver a este estado en Ajustes › Almacenamiento y copias.")}
             </p>
           </div>
           <footer>

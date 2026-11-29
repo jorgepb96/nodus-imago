@@ -20,6 +20,7 @@ const entries = [
   "scripts/chat-e2e.mjs",
   "scripts/chat-agent-e2e.mjs",
   "scripts/viewer-sync-e2e.mjs",
+  "scripts/restore-points-e2e.mjs",
 ];
 for (const entry of entries) {
   const args =
