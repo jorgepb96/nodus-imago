@@ -2015,6 +2015,9 @@ const en: Record<string, string> = {
   "Bajar al final": "Go to the end",
   "Pregunta sobre tus bases de datos…": "Ask about your databases…",
   "Detener generación": "Stop writing",
+  "En la ficha, sin dibujar en esta imagen": "In the record, not drawn on this image",
+  "Dibujar «{tag}» en la imagen": "Draw «{tag}» on the image",
+  "Arrastra sobre la imagen para dibujarla.": "Drag over the image to draw it.",
   // The chat's agent, Concilium, system prompts, thinking and queue.
   "Datos cambiados: ahora se lee {now}": "Data changed: now reading {now}",
   "1 filtro": "1 filter",
