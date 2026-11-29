@@ -34,6 +34,61 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.12.0",
+    date: "2026-11-29",
+    highlights: [
+      {
+        scope: "general",
+        category: "new",
+        es: "Puntos de restauración: antes de eliminar una base de datos, una propiedad, registros o imágenes, cambiar el tipo de una propiedad, quitar opciones o importar imágenes, Imago guarda la base de datos tal como estaba. Si te equivocas (por ejemplo, importas en la base equivocada), vuelves a ese punto desde Ajustes › Almacenamiento y copias.",
+        en: "Restore points: before deleting a database, a property, records or images, changing a property's type, removing options or importing images, Imago saves the database as it was. If something goes wrong (say, an import into the wrong database), return to that point from Settings › Storage and backups.",
+        fr: "Points de restauration : avant de supprimer une base, une propriété, des fiches ou des images, de changer le type d'une propriété, de retirer des options ou d'importer des images, Imago enregistre la base telle qu'elle était. En cas d'erreur (une importation dans la mauvaise base, par exemple), revenez à ce point depuis Réglages › Stockage et sauvegardes.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "El chat trabaja como un agente: primero escribe un plan y después hace tantas consultas y cálculos como necesite sobre tus registros, uno tras otro, hasta tener todas las cifras.",
+        en: "The chat works as an agent: it first writes a plan, then runs as many queries and calculations over your records as it needs, one after another, until it has every figure.",
+        fr: "Le chat travaille comme un agent : il écrit d'abord un plan, puis fait autant de requêtes et de calculs sur vos fiches que nécessaire, l'un après l'autre, jusqu'à avoir tous les chiffres.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Como en Nodus Research, el chat suma el nivel de thinking de cada modelo (con su razonamiento plegado), system prompts propios, el modo Concilium (varios modelos responden y un chairman da el consenso) y una cola de preguntas.",
+        en: "As in Nodus Research, the chat adds each model's thinking level (with its reasoning folded away), your own system prompts, Concilium mode (several models answer and a chairman gives the consensus) and a queue of questions.",
+        fr: "Comme dans Nodus Research, le chat ajoute le niveau de réflexion de chaque modèle (avec son raisonnement replié), vos propres prompts système, le mode Concilium (plusieurs modèles répondent et un président donne le consensus) et une file de questions.",
+      },
+      {
+        scope: "ai",
+        category: "enhancement",
+        es: "El chat puede leer vistas filtradas en lugar de toda la base, elegidas con un buscador; al abrirlo junto a una base lee la vista y los filtros que tienes delante, y avisa al modelo cuando cambias los datos a mitad de conversación.",
+        en: "The chat can read filtered views instead of the whole database, chosen with a search box; opened beside a database it reads the view and filters in front of you, and tells the model when you change the data mid-conversation.",
+        fr: "Le chat peut lire des vues filtrées au lieu de toute la base, choisies avec une recherche ; ouvert à côté d'une base, il lit la vue et les filtres affichés, et prévient le modèle quand vous changez les données en cours de conversation.",
+      },
+      {
+        scope: "visual",
+        category: "enhancement",
+        es: "Las etiquetas dibujadas con un diccionario se marcan en su propiedad del registro, y los términos marcados en la tabla aparecen en el visor listos para dibujarlos. Etiquetas y anotaciones aparecen al instante al pasar de una imagen a otra.",
+        en: "Tags drawn with a dictionary are marked in the record's property, and terms marked in the table appear in the viewer ready to be drawn. Tags and annotations show at once when moving from one image to the next.",
+        fr: "Les étiquettes dessinées avec un dictionnaire sont cochées dans la propriété de la fiche, et les termes cochés dans le tableau apparaissent dans la visionneuse, prêts à être dessinés. Étiquettes et annotations s'affichent aussitôt d'une image à l'autre.",
+      },
+      {
+        scope: "search",
+        category: "fix",
+        es: "Búsqueda muestra los registros de cada base de datos juntos al entrar, en lugar de mezclados; con una consulta siguen ordenados por relevancia.",
+        en: "Search shows each database's records together when you open it, instead of mixed; with a query they are still ordered by relevance.",
+        fr: "La recherche affiche ensemble les fiches de chaque base à l'ouverture, au lieu de les mélanger ; avec une requête, elles restent classées par pertinence.",
+      },
+      {
+        scope: "general",
+        category: "fix",
+        es: "El selector de imágenes de las herramientas carga más imágenes al llegar al final, y las opciones con nombres largos ya no se salen de su columna.",
+        en: "The tools' image picker loads more images when you reach its end, and options with long names no longer spill out of their column.",
+        fr: "Le sélecteur d'images des outils charge plus d'images en arrivant en bas, et les options aux noms longs ne débordent plus de leur colonne.",
+      },
+    ],
+  },
+  {
     version: "0.11.0",
     date: "2026-11-29",
     highlights: [

@@ -752,12 +752,13 @@ export function OptionPicker({
                 <span
                   className="chip"
                   key={o.id}
+                  data-tooltip={o.label}
                   style={
                     { "--chip": o.color ?? DEFAULT_OPTION_COLOR } as React.CSSProperties
                   }
                 >
                   {iconOf(o.id)}
-                  {o.label}
+                  <span className="chip-label">{o.label}</span>
                 </span>
               ))
           ) : (
@@ -927,7 +928,7 @@ export function OptionPicker({
         <div className="modal-body">
           <h3>{deleting.label}</h3>
           <p>
-            {t("¿Eliminar esta opción? Se quitará de todos los registros que la tienen. Esta operación no se puede deshacer.")}
+            {t("¿Eliminar esta opción? Se quitará de todos los registros que la tienen. Antes se guarda un punto de restauración en Ajustes › Almacenamiento y copias.")}
           </p>
           {editError && <p className="annotation-error" role="alert">{t(editError)}</p>}
         </div>

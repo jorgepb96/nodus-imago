@@ -915,9 +915,11 @@ export type Commands = {
     input: {
       title?: string;
       databaseIds: string[];
+      viewIds?: string[];
       folderId?: string | null;
       model?: import("./aiConfig").ModelChoice | null;
       mode?: import("./chat").ChatMode;
+      systemPromptId?: string | null;
     };
     result: import("./chat").ChatConversation;
   };
@@ -929,12 +931,30 @@ export type Commands = {
       pinned?: boolean;
       archived?: boolean;
       databaseIds?: string[];
+      viewIds?: string[];
       model?: import("./aiConfig").ModelChoice | null;
       mode?: import("./chat").ChatMode;
+      systemPromptId?: string | null;
     };
     result: void;
   };
   chatDelete: { input: { ids: string[] }; result: void };
+  chatPrompts: { input: Record<string, never>; result: import("./chat").ChatSystemPrompt[] };
+  /** Copies of the database taken before operations the history cannot undo, newest first. */
+  restorePointsList: { input: undefined; result: import("./restorePoints").RestorePoint[] };
+  /** Returns the collection to a point; the state left is saved as a point first. */
+  restorePointRestore: {
+    input: { id: string };
+    result: { point: import("./restorePoints").RestorePoint; safety: import("./restorePoints").RestorePoint };
+  };
+  restorePointDelete: { input: { id: string }; result: void };
+  chatPromptSave: {
+    input: { id?: string; name: string; instructions: string };
+    result: import("./chat").ChatSystemPrompt;
+  };
+  chatPromptDelete: { input: { id: string }; result: void };
+  /** The saved views of each database, for the chat's views balloon. */
+  chatViews: { input: { databaseIds: string[] }; result: Record<string, import("./savedViews").SavedView[]> };
   chatFolderSave: {
     input: { id?: string; parentId?: string | null; name?: string; color?: string | null; icon?: string | null };
     result: import("./chat").ChatFolder;

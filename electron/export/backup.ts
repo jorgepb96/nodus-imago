@@ -58,6 +58,7 @@ export const RESTORE_EXTRA_TABLES = [
   "then_now_files",
   "then_now_compositions",
   "chat_folders",
+  "chat_system_prompts",
   "chat_conversations",
   "restorations",
   "tile_embeddings",

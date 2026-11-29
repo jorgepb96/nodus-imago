@@ -1,8 +1,16 @@
 // Answers being written, shared by every chat view (the Chat section and the
 // panel beside a database) and kept while the user moves around the app.
 import { useSyncExternalStore } from "react";
+import type { ConciliumResult } from "../../../shared/chat";
 
-export type Run = { messageId: string | null; content: string; question: string; regenerate: boolean };
+export type Run = {
+  messageId: string | null;
+  content: string;
+  reasoning?: string;
+  concilium?: ConciliumResult;
+  question: string;
+  regenerate: boolean;
+};
 let runs = new Map<string, Run>();
 const listeners = new Set<() => void>();
 let subscribed = false;
@@ -17,7 +25,15 @@ function listen() {
   window.imago.onChatDelta((delta) => {
     const run = runs.get(delta.conversationId);
     if (!run) return;
-    publish(new Map(runs).set(delta.conversationId, { ...run, messageId: delta.messageId, content: delta.content }));
+    publish(
+      new Map(runs).set(delta.conversationId, {
+        ...run,
+        messageId: delta.messageId,
+        content: delta.content,
+        reasoning: delta.reasoning,
+        concilium: delta.concilium,
+      }),
+    );
   });
 }
 

@@ -590,3 +590,29 @@ test("deleting a column removes stale field-equivalence groups", () => {
     f.close();
   }
 });
+
+test("an unranked search keeps each database's records together, in the sidebar's order", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "imago-order-")),
+    repo = new Repository(root);
+  try {
+    const a = repo.importCsv("Fotos", ["ID"], ["title"], [["F1"], ["F2"], ["F3"]]).database.id;
+    const b = repo.importCsv("Libros", ["ID"], ["title"], [["L1"], ["L2"]]).database.id;
+    const titles = () => repo.literal({ databaseIds: [a, b], limit: 10 }).rows.map((r) => r.title);
+    assert.deepEqual(titles(), ["F1", "F2", "F3", "L1", "L2"]);
+    // Positions count within each database: interleaved positions do not mix them.
+    assert.deepEqual(
+      (repo.db.prepare("SELECT position FROM db_rows WHERE database_id=? ORDER BY position").pluck().all(b) as number[]).slice(0, 2),
+      (repo.db.prepare("SELECT position FROM db_rows WHERE database_id=? ORDER BY position").pluck().all(a) as number[]).slice(0, 2),
+    );
+    repo.db.prepare("UPDATE db_databases SET position=CASE id WHEN ? THEN 0 ELSE 1 END").run(b);
+    assert.deepEqual(titles(), ["L1", "L2", "F1", "F2", "F3"]);
+    // The same order pages and counts ids.
+    assert.deepEqual(repo.literal({ databaseIds: [a, b], limit: 2, offset: 2 }).rows.map((r) => r.title), ["F1", "F2"]);
+    assert.equal(repo.literalIds({ databaseIds: [a, b] }).length, 5);
+    // A query still ranks by relevance.
+    assert.deepEqual(repo.literal({ databaseIds: [a, b], query: "L2" }).rows.map((r) => r.title), ["L2"]);
+  } finally {
+    repo.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

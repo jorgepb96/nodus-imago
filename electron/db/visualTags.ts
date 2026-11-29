@@ -8,7 +8,7 @@ import { createHash, randomUUID as uuid } from "node:crypto";
 import type { Repository } from "./repository";
 import { assetRevision, assetView, fromShown, toShown, type Region } from "../../shared/imageRotation";
 import { importedOptionColor } from "../../shared/databaseCsv";
-import type { DatabaseColumn } from "../../shared/databases";
+import { decodeMultiSelect, encodeMultiSelect, type DatabaseColumn } from "../../shared/databases";
 import { isHeritageColumn } from "../../shared/heritage";
 import { modelChoiceLabel, type ModelChoice } from "../../shared/aiConfig";
 import { VISUAL_TAGS_NAME, type VisualTagChoice, type VisualTagRegion, type VisualTagSuggestion, type VisualTagsSummary } from "../../shared/visualTags";
@@ -363,12 +363,36 @@ export class VisualTags {
       if (!suggestedBy) {
         this.markReviewed(input.assetId, dictionaryId, true);
         this.repo.syncVisualTags(asset.row_id);
+        if (dictionary) this.markInDictionary(asset.row_id, dictionary, optionIds);
       }
       const saved = this.repo.db.prepare("SELECT * FROM image_tags WHERE id=?").get(id) as Row;
       const shown = saved.state !== "rejected" ? toShown(saved, view) : null;
       return decode(shown ? { ...saved, ...shown } : saved, optionIds);
     });
     return suggestedBy ? write() : this.remember(input.assetId, dictionaryId, "region", write);
+  }
+
+  /**
+   * The dictionary's terms a region drawn by hand names, marked in the record's
+   * dictionary property too, once (as a heritage mark adds its element to the
+   * record). A single-choice property is filled only while empty; nothing is
+   * ever removed, since the user may have chosen the term in the table.
+   */
+  private markInDictionary(rowId: string, dictionary: DatabaseColumn, tagOptionIds: string[]) {
+    const tags = this.column(dictionary.databaseId);
+    if (!tags) return;
+    const terms = tagOptionIds.flatMap((id) => {
+      const label = tags.options.find((o) => o.id === id)?.label;
+      const term = label ? dictionary.options.find((o) => optionName(o.label) === optionName(label)) : undefined;
+      return term ? [term.id] : [];
+    });
+    if (!terms.length) return;
+    const cell = (this.repo.db.prepare("SELECT value_text FROM db_cells WHERE row_id=? AND column_id=?").pluck().get(rowId, dictionary.id) ?? null) as string | null;
+    if (dictionary.type === "multi_select") {
+      const current = decodeMultiSelect(cell);
+      const added = terms.filter((id) => !current.includes(id));
+      if (added.length) this.repo.setCell(rowId, dictionary.id, encodeMultiSelect([...current, ...new Set(added)]));
+    } else if (!cell) this.repo.setCell(rowId, dictionary.id, terms[0]);
   }
 
   /** The eligible dictionary for this scope, defaulting to the active one. */

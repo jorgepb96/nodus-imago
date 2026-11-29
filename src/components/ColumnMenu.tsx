@@ -245,7 +245,7 @@ export function ColumnMenu({
           {confirm.kind === "delete" ? (
             <p>
               {t(
-                "¿Eliminar esta propiedad y todos sus valores? Esta operación no se puede deshacer.",
+                "¿Eliminar esta propiedad y todos sus valores? Antes se guarda un punto de restauración: si te equivocas, puedes volver a este estado en Ajustes › Almacenamiento y copias.",
               )}
             </p>
           ) : (
@@ -253,7 +253,7 @@ export function ColumnMenu({
               {`${confirm.lost.toLocaleString()} ${t("de")} ${confirm.total.toLocaleString()} ${t(
                 "valores no encajan en el tipo",
               )} «${t(columnTypeDef(confirm.type).label)}» ${t(
-                "y se vaciarán. Esta operación no se puede deshacer.",
+                "y se vaciarán. Antes se guarda un punto de restauración en Ajustes › Almacenamiento y copias.",
               )}`}
               {confirm.heritage && (confirm.heritage.elements > 0 || confirm.heritage.marks > 0) && (
                 <>
