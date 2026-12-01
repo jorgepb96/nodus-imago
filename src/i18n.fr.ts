@@ -3165,6 +3165,8 @@ export const fr: Record<string, string> = {
   "Analizando imagen…": "Analyse de l'image…",
   "Sugerir etiquetas": "Suggérer des étiquettes",
   "Volver a sugerir": "Suggérer à nouveau",
+  "Ya guardada en la imagen": "Déjà enregistrée sur l’image",
+  "Nueva en el último análisis": "Nouvelle dans la dernière analyse",
   "Nueva": "Nouvelle",
   "Arrastra el recuadro sugerido o sus bordes para ajustarlo.": "Faites glisser le cadre suggéré ou ses bords pour l'ajuster.",
   "Deshacer el último cambio de etiquetado (⌘Z / Ctrl+Z)": "Annuler la dernière modification d'étiquetage (⌘Z / Ctrl+Z)",
