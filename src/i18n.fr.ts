@@ -3178,6 +3178,7 @@ export const fr: Record<string, string> = {
   "El modelo no identificó etiquetas del diccionario en esta imagen.": "Le modèle n'a identifié aucune étiquette du dictionnaire dans cette image.",
   "Ver región sugerida {n}": "Voir la région suggérée {n}",
   "Añadir selección": "Ajouter la sélection",
+  "Arrastra para cambiar el orden; la primera pestaña se abre al entrar en el visor de esta base de datos": "Faites glisser pour changer l'ordre ; le premier onglet s'ouvre à l'entrée dans la visionneuse de cette base de données",
   "Dibujar": "Dessiner",
   "Seleccionar": "Sélectionner",
   "Automático: arrastra para dibujar, también sobre otras etiquetas; haz clic en una para seleccionarla y después moverla o cambiar su tamaño. {alt} + arrastrar siempre dibuja": "Automatique : faites glisser pour dessiner, y compris sur d'autres étiquettes ; cliquez sur une étiquette pour la sélectionner, puis la déplacer ou la redimensionner. {alt} + glisser dessine toujours",

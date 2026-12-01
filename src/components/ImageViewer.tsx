@@ -77,6 +77,21 @@ const VIEWER_SIDE_TABS = [
   { id: "heritage", label: "Patrimonio", icon: Landmark },
 ] as const;
 type ViewerSideTab = (typeof VIEWER_SIDE_TABS)[number]["id"];
+/**
+ * The order of the side tabs in a database, as the researcher dragged them;
+ * the first one opens with the viewer. Tabs not saved yet go at the end.
+ */
+const sideTabOrderKey = (databaseId: string) => `imago.viewerSideTabs.${databaseId}`;
+const readSideTabOrder = (databaseId: string): ViewerSideTab[] => {
+  const all = VIEWER_SIDE_TABS.map(({ id }) => id);
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(sideTabOrderKey(databaseId)) ?? "null");
+    if (Array.isArray(saved)) return [...new Set([...saved.filter((id): id is ViewerSideTab => all.includes(id)), ...all])];
+  } catch {
+    // An unreadable order is the default one.
+  }
+  return all;
+};
 const VIEWER_TOOL_KEYS = {
   annotations: "A",
   search: "B",
@@ -263,7 +278,20 @@ export function ImageViewer({
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const [annotating, setAnnotating] = useState(false);
-  const [sideTab, setSideTab] = useState<ViewerSideTab>("annotations");
+  const [sideTabOrder, setSideTabOrder] = useState(() => ({ databaseId: row.databaseId, order: readSideTabOrder(row.databaseId) }));
+  if (sideTabOrder.databaseId !== row.databaseId) setSideTabOrder({ databaseId: row.databaseId, order: readSideTabOrder(row.databaseId) });
+  const sideTabs = sideTabOrder.order.map((id) => VIEWER_SIDE_TABS.find((tab) => tab.id === id)!);
+  const [sideTab, setSideTab] = useState<ViewerSideTab>(() => sideTabOrder.order[0]);
+  /** A side tab being dragged to another place, and where it would land. */
+  const [draggedTab, setDraggedTab] = useState<ViewerSideTab | null>(null);
+  const [tabDrop, setTabDrop] = useState<{ id: ViewerSideTab; after: boolean } | null>(null);
+  const moveSideTab = (moved: ViewerSideTab, target: ViewerSideTab, after: boolean) => {
+    if (moved === target) return;
+    const order = sideTabOrder.order.filter((id) => id !== moved);
+    order.splice(order.indexOf(target) + (after ? 1 : 0), 0, moved);
+    setSideTabOrder({ databaseId: row.databaseId, order });
+    localStorage.setItem(sideTabOrderKey(row.databaseId), JSON.stringify(order));
+  };
   const sideId = useId();
   const [annotations, setAnnotations] = useState<ImageAnnotation[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -2092,9 +2120,20 @@ export function ImageViewer({
               className="viewer-side-tabs"
               role="tablist"
               aria-label={t("Secciones del visor")}
+              // Dropped on a tab or between them: where the bar showed.
+              onDragOver={(event) => {
+                if (draggedTab) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (!draggedTab) return;
+                event.preventDefault();
+                if (tabDrop) moveSideTab(draggedTab, tabDrop.id, tabDrop.after);
+                setDraggedTab(null);
+                setTabDrop(null);
+              }}
               onKeyDown={(event) => {
-                const index = VIEWER_SIDE_TABS.findIndex(({ id }) => id === sideTab);
-                const last = VIEWER_SIDE_TABS.length - 1;
+                const index = sideTabs.findIndex(({ id }) => id === sideTab);
+                const last = sideTabs.length - 1;
                 let next: number;
                 switch (event.key) {
                   case "ArrowLeft": next = index === 0 ? last : index - 1; break;
@@ -2105,23 +2144,44 @@ export function ImageViewer({
                 }
                 event.preventDefault();
                 event.stopPropagation();
-                activateSideTab(VIEWER_SIDE_TABS[next].id);
+                activateSideTab(sideTabs[next].id);
                 event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
               }}
             >
-              {VIEWER_SIDE_TABS.map(({ id, label, icon: Icon }) => {
+              {sideTabs.map(({ id, label, icon: Icon }) => {
                 const active = sideTab === id;
+                const drop = draggedTab && draggedTab !== id && tabDrop?.id === id ? (tabDrop.after ? " is-drop-after" : " is-drop-before") : "";
                 return (
                   <button
                     key={id}
                     type="button"
                     id={`${sideId}-tab-${id}`}
                     role="tab"
+                    className={(draggedTab === id ? "is-dragged" : "") + drop}
                     aria-label={t(label)}
                     aria-selected={active}
                     aria-controls={`${sideId}-panel-${id}`}
-                    data-tooltip={t(label)}
+                    data-tooltip={`${t(label)} · ${t("Arrastra para cambiar el orden; la primera pestaña se abre al entrar en el visor de esta base de datos")}`}
+                    data-testid={`viewer-side-tab-${id}`}
                     tabIndex={active ? 0 : -1}
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", id);
+                      setDraggedTab(id);
+                    }}
+                    onDragOver={(event) => {
+                      if (!draggedTab) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      const box = event.currentTarget.getBoundingClientRect();
+                      const after = event.clientX > box.left + box.width / 2;
+                      if (tabDrop?.id !== id || tabDrop.after !== after) setTabDrop({ id, after });
+                    }}
+                    onDragEnd={() => {
+                      setDraggedTab(null);
+                      setTabDrop(null);
+                    }}
                     onClick={() => activateSideTab(id)}
                   >
                     <Icon size={16} aria-hidden="true" />

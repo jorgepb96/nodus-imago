@@ -3339,6 +3339,7 @@ const en: Record<string, string> = {
   "El modelo no identificó etiquetas del diccionario en esta imagen.": "The model found no dictionary tags in this image.",
   "Ver región sugerida {n}": "View suggested region {n}",
   "Añadir selección": "Add selection",
+  "Arrastra para cambiar el orden; la primera pestaña se abre al entrar en el visor de esta base de datos": "Drag to change the order; the first tab opens when you enter the viewer in this database",
   "Dibujar": "Draw",
   "Seleccionar": "Select",
   "Automático: arrastra para dibujar, también sobre otras etiquetas; haz clic en una para seleccionarla y después moverla o cambiar su tamaño. {alt} + arrastrar siempre dibuja": "Automatic: drag to draw, also over other tags; click one to select it, then move or resize it. {alt} + drag always draws",
