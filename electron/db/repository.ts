@@ -71,12 +71,15 @@ import { recomputeRollups, validateRollup } from "./rollups";
 import {
   assetRevision,
   assetView,
+  flipView,
+  mirrorRegion,
   shownSize,
   toShown,
-  turn,
-  turnRegion,
+  turnView,
   validCrop,
   viewKey,
+  type FlipAxis,
+  type ImageView,
   type Region,
   type RotationDirection,
 } from "../../shared/imageRotation";
@@ -2456,9 +2459,7 @@ export class Repository {
   rotateImage(id: string, direction: RotationDirection) {
     return this.db.transaction(() => {
       const asset = this.asset(id),
-        view = assetView(asset.metadata_json),
-        rotation = turn(view.rotation, direction),
-        crop = view.crop ? turnRegion(view.crop, direction) : null;
+        { rotation, crop } = turnView(assetView(asset.metadata_json), direction);
       this.db
         .prepare(
           "UPDATE image_assets SET width=height,height=width,metadata_json=json_set(metadata_json,'$.imagoRotation',?,'$.imagoCrop',json(?)) WHERE id=?",
@@ -2469,6 +2470,24 @@ export class Repository {
     })();
   }
   /**
+   * Reflects an image as it is shown, left to right (horizontal) or top to
+   * bottom (vertical). Like a turn, it is kept in the asset's metadata, the
+   * original stays untouched and annotations are translated when listed.
+   */
+  flipImage(id: string, axis: FlipAxis) {
+    return this.db.transaction(() => {
+      const asset = this.asset(id),
+        { rotation, crop, mirror } = flipView(assetView(asset.metadata_json), axis);
+      this.db
+        .prepare(
+          "UPDATE image_assets SET metadata_json=json_set(metadata_json,'$.imagoRotation',?,'$.imagoCrop',json(?),'$.imagoMirror',json(?)) WHERE id=?",
+        )
+        .run(rotation, JSON.stringify(crop), JSON.stringify(!!mirror), id);
+      this.forgetVectors(asset);
+      return { mirror: !!mirror };
+    })();
+  }
+  /**
    * Crops an image as it is shown (fractions of the turned image), or shows
    * it whole again with `null`. The original file is never changed.
    * `oriented` is the original's size after its EXIF orientation.
@@ -2476,9 +2495,11 @@ export class Repository {
   cropImage(id: string, crop: Region | null, oriented: [number, number]) {
     return this.db.transaction(() => {
       const asset = this.asset(id),
-        next = crop ? validCrop(crop) : null;
+        framed = assetView(asset.metadata_json),
+        // Drawn over the image as shown; kept in the frame before the mirror.
+        next = crop ? validCrop(framed.mirror ? mirrorRegion(crop) : crop) : null;
       if (crop && !next) throw new Error("El recorte no es válido: elige una zona dentro de la imagen.");
-      const view = { rotation: assetView(asset.metadata_json).rotation, crop: next },
+      const view: ImageView = { ...framed, crop: next },
         [width, height] = shownSize(oriented[0], oriented[1], view);
       this.db
         .prepare(

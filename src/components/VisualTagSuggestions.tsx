@@ -17,7 +17,7 @@ type Review = {
 };
 export function VisualTagSuggestions({
   assetId, dictionary, catalogue, onModelChange, onApplied, onPreview, thumbnail, describe,
-  active, stage, showBoxes, position, point, reshape, undoVersion, queueNext,
+  active, stage, showBoxes, position, point, reshape, undoVersion, queueNext, inQueue = false,
 }: {
   assetId: string;
   dictionary: DatabaseColumn | null;
@@ -33,9 +33,11 @@ export function VisualTagSuggestions({
   undoVersion: number;
   /** Queues the analysis of the next images not yet reviewed; how many were queued. */
   queueNext?: (count: number, choice: ModelChoice) => Promise<number>;
+  /** This image is waiting in an AI tag queue or being analysed. */
+  inQueue?: boolean;
 } & ProposalGeometry) {
   const t = useT();
-  const [busy, setBusy] = useState<"suggest" | "apply" | "queue" | null>(null);
+  const [busy, setBusy] = useState<"suggest" | "apply" | "queue" | "discard" | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [activeRegion, setActiveRegion] = useState<number | null>(null);
   const approvalBatches = useRef<Map<number, string[]>[]>([]);
@@ -61,12 +63,14 @@ export function VisualTagSuggestions({
       setActiveRegion((id) => id ?? regions.find((item) => item.applied.length < item.region.optionIds.length)?.id ?? null);
     }, () => {});
     load();
-    const unsubscribe = window.imago.onChange((scope) => { if (scope === "jobs") load(); });
+    // Notifications that arrive together keep the widest scope, so a queued
+    // analysis finishing beside an edit comes as «data».
+    const unsubscribe = window.imago.onChange((scope) => { if (!scope || scope === "jobs" || scope === "data") load(); });
     return () => {
       current = false;
       unsubscribe();
     };
-  }, [active, assetId, dictionaryId, showReview]);
+  }, [active, assetId, dictionaryId, showReview, inQueue]);
   const { selected } = catalogue;
   const feedback = error ?? catalogue.error;
   const look = (id: string) => describe([id])[0];
@@ -140,6 +144,24 @@ export function VisualTagSuggestions({
     }
   };
 
+  /** Forgets this image's suggestions; the tags already added stay. */
+  const discard = async () => {
+    if (!dictionary || !review || busy) return;
+    setBusy("discard");
+    setError(null);
+    try {
+      await window.imago.call("visualTagDiscardSuggestions", { assetId, dictionaryId: dictionary.id });
+      approvalBatches.current = [];
+      setActiveRegion(null);
+      setAdded(null);
+      setReview(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div className="viewer-tag-suggestions" data-testid="viewer-tag-suggestions">
       <VisionModelPicker catalogue={catalogue} onChange={onModelChange} disabled={!!busy} />
@@ -184,6 +206,12 @@ export function VisualTagSuggestions({
           {queued
             ? t("Se analizarán {n} imágenes en segundo plano. Sigue la tarea en la cola de IA.").replace("{n}", String(queued))
             : t("No quedan imágenes sin revisar después de esta.")}
+        </p>
+      )}
+      {inQueue && !review && busy !== "suggest" && (
+        <p className="viewer-empty viewer-tag-queued" role="status" data-testid="viewer-tag-queued">
+          <Loader2 size={13} className="spin" aria-hidden="true" />
+          {t("En la cola de IA: las sugerencias aparecerán aquí en cuanto se analice esta imagen.")}
         </p>
       )}
       {feedback && <p className="annotation-error" role="alert">{t(feedback)}</p>}
@@ -246,10 +274,22 @@ export function VisualTagSuggestions({
           {showBoxes && review.regions.some((item) => item.id === activeRegion && item.applied.length < item.region.optionIds.length) && (
             <small className="muted">{t("Arrastra el recuadro sugerido o sus bordes para ajustarlo.")}</small>
           )}
-          <Button type="button" primary disabled={!checkedCount || !!busy} onClick={() => void apply()} data-testid="viewer-tag-suggest-apply">
-            {busy === "apply" && <Loader2 size={14} className="spin" />}
-            {t("Añadir etiquetas seleccionadas")} ({checkedCount})
-          </Button>
+          <div className="viewer-tag-suggest-actions">
+            <Button type="button" primary disabled={!checkedCount || !!busy} onClick={() => void apply()} data-testid="viewer-tag-suggest-apply">
+              {busy === "apply" && <Loader2 size={14} className="spin" />}
+              {t("Añadir selección")} ({checkedCount})
+            </Button>
+            <Button
+              type="button"
+              disabled={!pendingCount || !!busy}
+              data-tooltip={t("Descarta las sugerencias de la IA para esta imagen. Las etiquetas ya añadidas se mantienen.")}
+              onClick={() => void discard()}
+              data-testid="viewer-tag-suggest-discard"
+            >
+              {busy === "discard" && <Loader2 size={14} className="spin" />}
+              {t("Descartar")}
+            </Button>
+          </div>
         </>
       )}
       {active && review && (

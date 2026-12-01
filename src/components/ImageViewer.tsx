@@ -2,7 +2,7 @@
 // dragging over the image marks a region; each region keeps a note and tags,
 // is listed beside the image with its crop, and is part of the record's text,
 // so the literal and semantic searches find it.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Check,
   ChevronDown,
@@ -20,16 +20,22 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  FlipHorizontal2,
+  FlipVertical2,
   ScanSearch,
   StickyNote,
   Square,
   SquareDashedMousePointer,
+  SquareMousePointer,
+  SquarePlus,
+  MousePointer2,
   Tag,
   Tags,
   Undo2,
   Redo2,
   SlidersHorizontal,
   Microscope,
+  Circle,
   Eye,
   EyeOff,
   CheckCheck,
@@ -46,11 +52,11 @@ import { importedOptionColor } from "../../shared/databaseCsv";
 import type { VisualTagChoice, VisualTagRegion } from "../../shared/visualTags";
 import { useBrowse, ViewerStrip, type BrowseItem, type BrowseList } from "./ViewerStrip";
 import type { Commands, ImageAnnotation, ImageAsset, RecordRow } from "../../shared/imago";
-import type { WorkshopOp } from "../../shared/workshop";
+import { recipeOps, type RecipeId, type WorkshopOp } from "../../shared/workshop";
 import { useT } from "../i18n";
 import { DetailSearchPanel, type DetailQuery } from "./DetailSearchPanel";
 import { Button, Spinner } from "./ui";
-import { MIN_CROP, validCrop, type Region } from "../../shared/imageRotation";
+import { MIN_CROP, assetView, shownCrop, validCrop, type FlipAxis, type Region } from "../../shared/imageRotation";
 import { decodeMultiSelect, type DatabaseColumn } from "../../shared/databases";
 import { heritageDictionaryOptions, heritageScheme, isHeritageColumn, isHeritageDictionarySource, typology } from "../../shared/heritage";
 import { useHeritage } from "../heritageStore";
@@ -74,6 +80,21 @@ const VIEWER_SIDE_TABS = [
   { id: "heritage", label: "Patrimonio", icon: Landmark },
 ] as const;
 type ViewerSideTab = (typeof VIEWER_SIDE_TABS)[number]["id"];
+/**
+ * The order of the side tabs in a database, as the researcher dragged them;
+ * the first one opens with the viewer. Tabs not saved yet go at the end.
+ */
+const sideTabOrderKey = (databaseId: string) => `imago.viewerSideTabs.${databaseId}`;
+const readSideTabOrder = (databaseId: string): ViewerSideTab[] => {
+  const all = VIEWER_SIDE_TABS.map(({ id }) => id);
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(sideTabOrderKey(databaseId)) ?? "null");
+    if (Array.isArray(saved)) return [...new Set([...saved.filter((id): id is ViewerSideTab => all.includes(id)), ...all])];
+  } catch {
+    // An unreadable order is the default one.
+  }
+  return all;
+};
 const VIEWER_TOOL_KEYS = {
   annotations: "A",
   search: "B",
@@ -82,6 +103,27 @@ const VIEWER_TOOL_KEYS = {
 } as const;
 type ViewerTool = keyof typeof VIEWER_TOOL_KEYS;
 const VIEWER_SHORTCUTS = Object.keys(VIEWER_TOOL_KEYS) as ViewerTool[];
+/**
+ * How «Etiquetado» treats the pointer. Automatic (on opening the tool): a
+ * drag draws, also over other regions; a click selects a region, and the
+ * selected one moves or resizes. Draw: a drag always draws. Select: regions
+ * only select, move and resize; elsewhere the image pans.
+ */
+const TAG_MODES = [
+  {
+    id: "auto", key: "A", icon: SquareMousePointer, label: "Automático",
+    tooltip: "Automático: arrastra para dibujar, también sobre otras etiquetas; haz clic en una para seleccionarla y después moverla o cambiar su tamaño. {alt} + arrastrar siempre dibuja",
+  },
+  {
+    id: "draw", key: "D", icon: SquarePlus, label: "Dibujar",
+    tooltip: "Dibujar: arrastra en cualquier parte, también sobre otras etiquetas, para marcar una región nueva",
+  },
+  {
+    id: "select", key: "S", icon: MousePointer2, label: "Seleccionar",
+    tooltip: "Seleccionar: haz clic en una etiqueta para seleccionarla, moverla o cambiar su tamaño; arrastra fuera de ellas para desplazar la imagen",
+  },
+] as const;
+type TagMode = (typeof TAG_MODES)[number]["id"];
 
 const tagChoiceKey = (choice: VisualTagChoice) => "optionId" in choice
   ? `option:${choice.optionId}`
@@ -108,6 +150,11 @@ function TagLabels({ tags }: { tags: TagAppearance[] }) {
     </span>
   );
 }
+/** How long an image stays before what it had last time is read again. */
+const SETTLE_MS = 250;
+/** Images whose tags are read ahead, after and before the one on screen. */
+const TAGS_AHEAD = 10,
+  TAGS_BEHIND = 4;
 const COLORS = ["#f59e0b", "#22c55e", "#3b82f6", "#ec4899", "#8b5cf6", "#ef4444"];
 const src = (id: string, revision?: string, variant: "thumb" | "preview" | "full" = "preview") =>
   `imago://asset/${id}/${variant}${revision ? "?v=" + encodeURIComponent(revision) : ""}`;
@@ -144,12 +191,13 @@ function dragCrop(start: Region, grip: Grip, dx: number, dy: number, origin: { x
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-type InspectMode = "none" | "contrast" | "clahe" | "invert" | "gray" | "edges" | "falsecolor";
+type InspectMode = "none" | "contrast" | "clahe" | "invert" | "positive" | "gray" | "edges" | "falsecolor";
 const INSPECT_MODES: [InspectMode, string, string][] = [
   ["none", "Imagen normal", "La imagen tal como es."],
   ["contrast", "Más contraste", "Separa más los claros de los oscuros."],
   ["clahe", "Contraste local", "Realza el detalle en sombras y luces a la vez: ayuda a leer inscripciones y rótulos."],
   ["invert", "Negativo", "Invierte los tonos: positiva un negativo escaneado o deja ver lo que se pierde en las sombras."],
+  ["positive", "Positivado", "Convierte un negativo escaneado en positivo: invierte los tonos y ajusta los niveles para recuperar negros y blancos."],
   ["gray", "Blanco y negro", "Quita el color o el tono sepia."],
   ["edges", "Bordes", "Dibuja los contornos: deja ver retoques, letras borradas o perfiles."],
   ["falsecolor", "Falso color", "Pinta cada nivel de gris de un color: distingue tonos casi iguales."],
@@ -160,6 +208,19 @@ const INSPECT_OPS: Partial<Record<InspectMode, WorkshopOp[]>> = {
   edges: [{ tool: "edges", strength: 60 }],
   falsecolor: [{ tool: "falsecolor", palette: "thermal" }],
 };
+/** Modes whose operations depend on the image (its tones): a recipe of the Editor, as it would apply it. */
+const INSPECT_RECIPES: Partial<Record<InspectMode, RecipeId>> = { positive: "negative" };
+/**
+ * Where an inspection mode shows: over the whole image, or inside a round or
+ * square lens that follows the pointer, of a width set with a slider.
+ */
+type InspectArea = "full" | "circle" | "square";
+const INSPECT_AREAS: [InspectArea, string, string][] = [
+  ["full", "Imagen completa", "El modo se aplica a toda la imagen."],
+  ["circle", "Lupa circular", "El modo se ve dentro de un círculo que sigue al puntero; el resto de la imagen queda como es."],
+  ["square", "Lupa cuadrada", "El modo se ve dentro de un cuadrado que sigue al puntero; el resto de la imagen queda como es."],
+];
+const LENS_SIZE = { min: 80, max: 640, step: 10, initial: 260 };
 
 export function ImageViewer({
   row,
@@ -234,7 +295,20 @@ export function ImageViewer({
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const [annotating, setAnnotating] = useState(false);
-  const [sideTab, setSideTab] = useState<ViewerSideTab>("annotations");
+  const [sideTabOrder, setSideTabOrder] = useState(() => ({ databaseId: row.databaseId, order: readSideTabOrder(row.databaseId) }));
+  if (sideTabOrder.databaseId !== row.databaseId) setSideTabOrder({ databaseId: row.databaseId, order: readSideTabOrder(row.databaseId) });
+  const sideTabs = sideTabOrder.order.map((id) => VIEWER_SIDE_TABS.find((tab) => tab.id === id)!);
+  const [sideTab, setSideTab] = useState<ViewerSideTab>(() => sideTabOrder.order[0]);
+  /** A side tab being dragged to another place, and where it would land. */
+  const [draggedTab, setDraggedTab] = useState<ViewerSideTab | null>(null);
+  const [tabDrop, setTabDrop] = useState<{ id: ViewerSideTab; after: boolean } | null>(null);
+  const moveSideTab = (moved: ViewerSideTab, target: ViewerSideTab, after: boolean) => {
+    if (moved === target) return;
+    const order = sideTabOrder.order.filter((id) => id !== moved);
+    order.splice(order.indexOf(target) + (after ? 1 : 0), 0, moved);
+    setSideTabOrder({ databaseId: row.databaseId, order });
+    localStorage.setItem(sideTabOrderKey(row.databaseId), JSON.stringify(order));
+  };
   const sideId = useId();
   const [annotations, setAnnotations] = useState<ImageAnnotation[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -316,6 +390,26 @@ export function ImageViewer({
     return true;
   };
   const [tagViewImage, setTagViewImage] = useState<ImageAsset>();
+  /** Images waiting in an AI tag queue or being analysed, shown with a spinner. */
+  const [queuedTags, setQueuedTags] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let live = true,
+      request = 0;
+    const read = () => {
+      const current = ++request;
+      void window.imago.call("visualTagQueued").then((ids) => {
+        if (!live || current !== request) return;
+        setQueuedTags((now) => now.size === ids.length && ids.every((id) => now.has(id)) ? now : new Set(ids));
+      }, () => {});
+    };
+    read();
+    // Each image analysed is announced as it is stored, not when the queue ends.
+    const unsubscribe = window.imago.onChange((scope) => { if (!scope || scope === "jobs" || scope === "data") read(); });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, []);
   const [nextDictionaryId, setNextDictionaryId] = useState<string | null>();
   const switchingDictionary = nextDictionaryId !== undefined;
   const tagScopeVersion = useRef(0);
@@ -335,6 +429,9 @@ export function ImageViewer({
   const pendingTag = image && tagPreviews[image.id];
   const tagPreview = tagsReady && pendingTag?.dictionaryId === dictionaryId ? pendingTag : null;
   const [tagSelected, setTagSelected] = useState<string | null>(null);
+  const [tagMode, setTagMode] = useState<TagMode>("auto");
+  /** Automatic mode: the region pressed, selected if the pointer is let go without drawing. */
+  const tagPress = useRef<string | null>(null);
   const tagDrag = useRef<{ id: string; grip: Grip; start: Region; from: { x: number; y: number }; moved: boolean } | null>(null);
   const cancelTagDrag = () => {
     const drag = tagDrag.current;
@@ -389,6 +486,11 @@ export function ImageViewer({
   const [inspectOpen, setInspectOpen] = useState(false);
   const [inspectView, setInspectView] = useState<{ key: string; url: string } | null>(null);
   const [inspectBusy, setInspectBusy] = useState(false);
+  const [inspectArea, setInspectArea] = useState<InspectArea>("full");
+  const [lensSize, setLensSize] = useState(() => {
+    const saved = Number(localStorage.getItem("imago.viewerLensSize"));
+    return Number.isFinite(saved) && saved >= LENS_SIZE.min && saved <= LENS_SIZE.max ? saved : LENS_SIZE.initial;
+  });
   const inspectTrigger = useRef<HTMLButtonElement>(null);
   const layerTrigger = useRef<HTMLButtonElement>(null);
   const firstLayer = useRef<HTMLButtonElement>(null);
@@ -398,7 +500,8 @@ export function ImageViewer({
   /** The crop being edited, as fractions of the whole turned image. */
   const [cropping, setCropping] = useState<Region | null>(null);
   const cropDrag = useRef<{ grip: Grip; start: Region; from: { x: number; y: number } } | null>(null);
-  const savedCrop = image ? validCrop(image.metadata?.imagoCrop) : null;
+  // Drawn over the whole image as shown, mirrored like it.
+  const savedCrop = image ? shownCrop(assetView(image.metadata)) : null;
   /** The shown image could not be loaded (its original moved, say). */
   const [loadFailed, setLoadFailed] = useState(false);
   /** A crop being saved: the bar waits instead of taking more clicks. */
@@ -567,9 +670,16 @@ export function ImageViewer({
     const tags = tagCache.current.get(imageId);
     if (tags) applyTags(tags, activeImageAsset.current);
   }, [imageId, applyTags]);
+  // Known tags are already on screen: they are refreshed once the image
+  // stays, so passing quickly does not queue a read for every image passed.
   useEffect(() => {
-    void loadTags().catch(() => {});
-  }, [loadTags]);
+    if (!imageId || !tagCache.current.has(imageId)) {
+      void loadTags().catch(() => {});
+      return;
+    }
+    const timer = window.setTimeout(() => void loadTags().catch(() => {}), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [imageId, loadTags]);
   const changeDictionary = async (columnId: string | null) => {
     setNextDictionaryId(columnId);
     ++tagScopeVersion.current;
@@ -613,21 +723,31 @@ export function ImageViewer({
     if (searching?.drawn) setSearching(null);
   }
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!imageId || !noteCache.current.has(imageId)) {
+      void load();
+      return;
+    }
+    const timer = window.setTimeout(() => void load(), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [imageId, load]);
   // The crop editor shows the whole image, a file of its own prepared on
   // demand: ask for it in the background so «Recortar» opens at once
   // instead of waiting behind imports or indexing.
   const imageRevision = image?.revision;
   const imageSrc = imageId ? src(imageId, imageRevision, cropping ? "full" : "preview") : undefined;
   // The modes that need the workshop's engine are drawn over the image, the same size.
-  const inspectKey = imageId && INSPECT_OPS[inspect] ? `${imageId}|${imageRevision}|${inspect}` : null;
+  const inspectKey = imageId && (INSPECT_OPS[inspect] || INSPECT_RECIPES[inspect]) ? `${imageId}|${imageRevision}|${inspect}` : null;
   useEffect(() => {
     if (!inspectKey || !imageId) return;
     let live = true;
     setInspectBusy(true);
-    void window.imago
-      .call("workshopPreview", { session: "inspect", assetId: imageId, versionId: null, ops: INSPECT_OPS[inspect]!, maxSide: 2400 })
+    const recipe = INSPECT_RECIPES[inspect];
+    void (async () => {
+      const ops = recipe
+        ? recipeOps(recipe, await window.imago.call("workshopAnalyze", { assetId: imageId, versionId: null }))
+        : INSPECT_OPS[inspect]!;
+      return window.imago.call("workshopPreview", { session: "inspect", assetId: imageId, versionId: null, ops, maxSide: 2400 });
+    })()
       .then((r) => live && setInspectView({ key: inspectKey, url: `imago://workshop/${r.name}` }))
       .catch(() => live && setInspect("none"))
       .finally(() => live && setInspectBusy(false));
@@ -635,7 +755,68 @@ export function ImageViewer({
       live = false;
     };
   }, [inspectKey, imageId, inspect]);
-  const inspectFilter = cropping ? undefined : INSPECT_FILTERS[inspect];
+  // A lens shows the mode only around the pointer, over the image as it is.
+  const lens = inspect !== "none" && inspectArea !== "full" && !cropping;
+  const inspectFilter = cropping || lens ? undefined : INSPECT_FILTERS[inspect];
+  const inspectLayerSrc = cropping || inspect === "none" ? undefined
+    : inspectView && inspectView.key === inspectKey ? inspectView.url
+      : lens && INSPECT_FILTERS[inspect] ? imageSrc : undefined;
+  const inspectLayer = useRef<HTMLImageElement>(null);
+  const lensRing = useRef<HTMLDivElement>(null);
+  const lensPoint = useRef<{ x: number; y: number } | null>(null);
+  const viewNow = useRef(view);
+  useLayoutEffect(() => {
+    viewNow.current = view;
+  }, [view]);
+  /** Moves the lens to the pointer (or hides it when the pointer is away), without rendering the viewer. */
+  const placeLens = useCallback(() => {
+    const layer = inspectLayer.current,
+      ring = lensRing.current,
+      at = lensPoint.current,
+      stageBox = stage.current?.getBoundingClientRect();
+    if (!lens) {
+      if (layer) layer.style.clipPath = "";
+      return;
+    }
+    if (!at || !stageBox) {
+      if (layer) layer.style.clipPath = "inset(100%)";
+      if (ring) ring.hidden = true;
+      return;
+    }
+    const sx = at.x - stageBox.left,
+      sy = at.y - stageBox.top,
+      x = sx - viewNow.current.x,
+      y = sy - viewNow.current.y,
+      r = lensSize / 2;
+    if (layer)
+      layer.style.clipPath = inspectArea === "circle"
+        ? `circle(${r}px at ${x}px ${y}px)`
+        : `polygon(${x - r}px ${y - r}px, ${x + r}px ${y - r}px, ${x + r}px ${y + r}px, ${x - r}px ${y + r}px)`;
+    if (ring) {
+      ring.hidden = false;
+      ring.style.transform = `translate(${sx - r}px, ${sy - r}px)`;
+    }
+  }, [lens, lensSize, inspectArea]);
+  useLayoutEffect(placeLens, [placeLens, view, inspectLayerSrc, natural]);
+  useEffect(() => {
+    if (!lens || !stageElement) return;
+    const move = (event: PointerEvent) => {
+      lensPoint.current = { x: event.clientX, y: event.clientY };
+      placeLens();
+    };
+    const leave = () => {
+      lensPoint.current = null;
+      placeLens();
+    };
+    stageElement.addEventListener("pointermove", move);
+    stageElement.addEventListener("pointerdown", move);
+    stageElement.addEventListener("pointerleave", leave);
+    return () => {
+      stageElement.removeEventListener("pointermove", move);
+      stageElement.removeEventListener("pointerdown", move);
+      stageElement.removeEventListener("pointerleave", leave);
+    };
+  }, [lens, stageElement, placeLens]);
   const thumbSrc = imageId && !cropping ? src(imageId, imageRevision, "thumb") : undefined;
   const [loadedThumb, setLoadedThumb] = useState<string>();
   const imageElement = useRef<HTMLImageElement>(null);
@@ -666,15 +847,40 @@ export function ImageViewer({
             .call("annotationsList", { assetId: id })
             .then((found) => remember(noteCache.current, id, found))
             .catch(() => {});
-        if (!tagCache.current.has(id))
-          void window.imago
-            .call("visualTagsList", { assetId: id })
-            .then((found) => version === tagScopeVersion.current && remember(tagCache.current, id, found))
-            .catch(() => {});
       }
     }, 120);
     return () => window.clearTimeout(timer);
   }, [previousId, nextId]);
+  // The tags of the images ahead (and a few behind) are read in one call,
+  // without waiting for the researcher to stop, so passing quickly finds
+  // them already known.
+  const tagsAhead = useMemo(() => {
+    const ahead = row.images.slice(index + 1).map((i) => i.id);
+    const behind = row.images.slice(0, index).map((i) => i.id).reverse();
+    const ids = (item: BrowseItem) => item.imageIndex !== undefined
+      ? item.row.images[item.imageIndex] ? [item.row.images[item.imageIndex].id] : []
+      : item.row.images.map((i) => i.id);
+    for (const item of stripItems) if (item.index > stripIndex && ahead.length < TAGS_AHEAD) ahead.push(...ids(item));
+    for (let i = stripItems.length - 1; i >= 0 && behind.length < TAGS_BEHIND; i--)
+      if (stripItems[i].index < stripIndex) behind.push(...ids(stripItems[i]).reverse());
+    return [...ahead.slice(0, TAGS_AHEAD), ...behind.slice(0, TAGS_BEHIND)].join(" ");
+  }, [row.images, index, stripItems, stripIndex]);
+  const tagsReading = useRef(new Set<string>());
+  useEffect(() => {
+    const reading = tagsReading.current;
+    const missing = tagsAhead.split(" ").filter((id) => id && id !== imageId && !tagCache.current.has(id) && !reading.has(id));
+    if (!missing.length) return;
+    const version = tagScopeVersion.current;
+    for (const id of missing) reading.add(id);
+    void window.imago
+      .call("visualTagsListMany", { assetIds: missing })
+      .then((found) => {
+        if (version !== tagScopeVersion.current) return;
+        for (const id of missing) if (found[id] && !tagCache.current.has(id)) remember(tagCache.current, id, found[id]);
+      })
+      .catch(() => {})
+      .finally(() => { for (const id of missing) reading.delete(id); });
+  }, [tagsAhead, imageId]);
   const warmPreviews = useRef(new Map<string, HTMLImageElement>());
   useEffect(() => {
     const urls = [previousSrc, imageSrc, nextSrc];
@@ -831,25 +1037,34 @@ export function ImageViewer({
       setDrawing({ x0: p.x, y0: p.y, x: p.x, y: p.y });
       return;
     }
-    // Tagging: a selected region moves or resizes by its body or grips; elsewhere a new one is drawn.
+    // Tagging, by mode (TAG_MODES): a region moves or resizes by its body or
+    // grips once selected (in «Seleccionar», at once); a drag elsewhere, or
+    // over another region in «Automático», draws a new one.
     if (tagging) {
+      tagPress.current = null;
       if (!tagsReady || tagDraft) return;
       const target = event.target as HTMLElement;
-      const regionEl = target.closest("[data-tag-region]") as HTMLElement | null;
       if (target.closest(".viewer-tag-tools, .tag-picker") || (image && savingTags.current.has(image.id))) return;
-      if (regionEl) {
-        const id = regionEl.dataset.tagRegion!;
-        const region = tagRegions.find((r) => r.id === id);
-        if (!region) return;
-        setTagSelected(id);
+      const drawsOver = tagMode === "draw" || (tagMode === "auto" && event.altKey);
+      const regionEl = drawsOver ? null : target.closest("[data-tag-region]") as HTMLElement | null;
+      const region = regionEl ? tagRegions.find((r) => r.id === regionEl.dataset.tagRegion) : undefined;
+      if (regionEl && !region) return;
+      if (region && (tagMode === "select" || region.id === tagSelected)) {
+        setTagSelected(region.id);
         const grip = ((target.closest("[data-grip]") as HTMLElement | null)?.dataset.grip as Grip | undefined) ?? "move";
         event.currentTarget.setPointerCapture(event.pointerId);
-        tagDrag.current = { id, grip, start: { x: region.x, y: region.y, w: region.w, h: region.h }, from: point(event), moved: false };
+        tagDrag.current = { id: region.id, grip, start: { x: region.x, y: region.y, w: region.w, h: region.h }, from: point(event), moved: false };
+        return;
+      }
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (tagMode === "select") {
+        setTagSelected(null);
+        drag.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y };
         return;
       }
       const p = point(event);
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setTagSelected(null);
+      tagPress.current = region?.id ?? null;
+      if (!region) setTagSelected(null);
       setError(null);
       setDrawing({ x0: p.x, y0: p.y, x: p.x, y: p.y });
       return;
@@ -912,8 +1127,15 @@ export function ImageViewer({
       w = Math.abs(end.x - drawing.x0),
       h = Math.abs(end.y - drawing.y0);
     setDrawing(null);
-    if (w < 0.01 || h < 0.01) return;
+    const pressed = tagPress.current;
+    tagPress.current = null;
+    if (w < 0.01 || h < 0.01) {
+      // «Automático»: a press on a region without drawing selects it.
+      if (tagging && pressed) setTagSelected(pressed);
+      return;
+    }
     if (tagging) {
+      setTagSelected(null);
       setTagDraft({ x, y, w, h, choices: presetTerm ? [{ optionId: presetTerm }] : [] });
       setPresetTerm(null);
     }
@@ -1149,6 +1371,19 @@ export function ImageViewer({
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  /** A reflection kept with the image, like a turn; its annotations follow it. */
+  const flip = async (axis: FlipAxis) => {
+    if (!image) return;
+    setError(null);
+    try {
+      await window.imago.call("flipImage", { id: image.id, axis });
+      setDraft(null);
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
   /** Centre a region and zoom to it. */
   const focus = (a: { x: number; y: number; w: number; h: number }) => {
     const box = stage.current?.getBoundingClientRect();
@@ -1185,7 +1420,10 @@ export function ImageViewer({
     if (tool !== "annotations") setDraft(null);
     if (tool === "tags") {
       setTagSelected(null);
-      if (enabling) setShowTags(true);
+      if (enabling) {
+        setShowTags(true);
+        setTagMode("auto");
+      }
     }
     if (tool === "heritage" && enabling) setHeritagePanel(null);
   };
@@ -1232,6 +1470,14 @@ export function ImageViewer({
         if (tool && image && (tool !== "search" || visualSearch)) {
           event.preventDefault();
           if (!event.repeat) toggleViewerTool(tool);
+          return;
+        }
+      }
+      if (tagging && !tagDraft && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+        const mode = TAG_MODES.find((m) => m.key === event.key.toUpperCase());
+        if (mode) {
+          event.preventDefault();
+          setTagMode(mode.id);
           return;
         }
       }
@@ -1443,6 +1689,26 @@ export function ImageViewer({
               </button>
               <button
                 type="button"
+                aria-label={t("Reflejar en horizontal")}
+                data-tooltip={t("Reflejar en horizontal: cambia la izquierda por la derecha, como en un espejo. El original no se modifica.")}
+                data-testid="viewer-flip-horizontal"
+                disabled={!image}
+                onClick={() => void flip("horizontal")}
+              >
+                <FlipHorizontal2 size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label={t("Reflejar en vertical")}
+                data-tooltip={t("Reflejar en vertical: cambia arriba por abajo. El original no se modifica.")}
+                data-testid="viewer-flip-vertical"
+                disabled={!image}
+                onClick={() => void flip("vertical")}
+              >
+                <FlipVertical2 size={15} />
+              </button>
+              <button
+                type="button"
                 aria-label={t("Recortar")}
                 data-tooltip={t("Recortar la imagen a tu gusto. El original no se modifica.")}
                 data-testid="viewer-crop"
@@ -1542,19 +1808,36 @@ export function ImageViewer({
                 </>
               )}
             </div>
-            <button
-              type="button"
-              className={`viewer-annotate ${tagging ? "is-on" : ""}`}
-              aria-pressed={tagging}
-              aria-keyshortcuts={toolShortcut("tags")}
-              data-testid="viewer-tagging"
-              data-tooltip={toolTooltip("tags", "Arrastra sobre la imagen para marcar un elemento y elige una o varias etiquetas.")}
-              disabled={!image}
-              onClick={() => toggleViewerTool("tags")}
-            >
-              <Tags size={16} />
-              {t("Etiquetado")}
-            </button>
+            <div className="viewer-group viewer-tag-modes" role="group" aria-label={t("Etiquetado")}>
+              <button
+                type="button"
+                className={`viewer-annotate ${tagging ? "is-on" : ""}`}
+                aria-pressed={tagging}
+                aria-keyshortcuts={toolShortcut("tags")}
+                data-testid="viewer-tagging"
+                data-tooltip={toolTooltip("tags", "Arrastra sobre la imagen para marcar un elemento y elige una o varias etiquetas.")}
+                disabled={!image}
+                onClick={() => toggleViewerTool("tags")}
+              >
+                <Tags size={16} />
+                {t("Etiquetado")}
+              </button>
+              {tagging && TAG_MODES.map(({ id, key, icon: Icon, label, tooltip }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={tagMode === id}
+                  className={tagMode === id ? "is-on" : ""}
+                  aria-label={t(label)}
+                  aria-keyshortcuts={key}
+                  data-tooltip={`${t(tooltip).replace("{alt}", viewerUsesCommand ? "⌥" : "Alt")} (${t("Atajo {teclas}").replace("{teclas}", key)})`}
+                  data-testid={`viewer-tag-mode-${id}`}
+                  onClick={() => setTagMode(id)}
+                >
+                  <Icon size={15} />
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               ref={layerTrigger}
@@ -1624,6 +1907,44 @@ export function ImageViewer({
                     {inspect === mode && <Check size={15} aria-hidden="true" />}
                   </button>
                 ))}
+                <div className="viewer-inspect-area" role="group" aria-label={t("Zona")}>
+                  <span>{t("Zona")}</span>
+                  <div className="viewer-inspect-areas">
+                    {INSPECT_AREAS.map(([area, label, tooltip]) => (
+                      <button
+                        key={area}
+                        type="button"
+                        aria-pressed={inspectArea === area}
+                        data-tooltip={t(tooltip)}
+                        data-testid={`viewer-inspect-area-${area}`}
+                        onClick={() => setInspectArea(area)}
+                      >
+                        {area === "full" ? <Maximize size={14} aria-hidden="true" /> : area === "circle" ? <Circle size={14} aria-hidden="true" /> : <Square size={14} aria-hidden="true" />}
+                        <span>{t(label)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {inspectArea !== "full" && (
+                    <label className="viewer-inspect-size">
+                      <span>{t(inspectArea === "circle" ? "Diámetro" : "Lado")}</span>
+                      <input
+                        type="range"
+                        min={LENS_SIZE.min}
+                        max={LENS_SIZE.max}
+                        step={LENS_SIZE.step}
+                        value={lensSize}
+                        data-testid="viewer-inspect-size"
+                        onChange={(event) => {
+                          const size = Number(event.target.value);
+                          setLensSize(size);
+                          localStorage.setItem("imago.viewerLensSize", String(size));
+                        }}
+                      />
+                      <output>{lensSize} px</output>
+                    </label>
+                  )}
+                  {inspectArea !== "full" && inspect === "none" && <small className="muted">{t("Elige un modo de arriba para verlo dentro de la lupa.")}</small>}
+                </div>
                 {onWorkshop && image && (
                   <button type="button" className="viewer-inspect-workshop" onClick={() => onWorkshop(image.id)} data-testid="viewer-open-workshop">
                     <span>{t("Tratar en el Editor…")}</span>
@@ -1645,7 +1966,7 @@ export function ImageViewer({
           <div
             ref={attachStage}
             data-tour="viewer-stage"
-            className={`viewer-stage ${annotating || marking || drawingZone || searchMode || tagging ? "is-annotating" : ""} ${cropping ? "is-cropping" : ""}`}
+            className={`viewer-stage ${annotating || marking || drawingZone || searchMode || tagging ? "is-annotating" : ""} ${cropping ? "is-cropping" : ""}${tagging ? ` is-tag-${tagMode}` : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -1671,13 +1992,29 @@ export function ImageViewer({
                 }
               />
             )}
-            {image && natural && !cropping && inspectView && inspectView.key === inspectKey && (
+            {image && natural && inspectLayerSrc && (
               <img
+                ref={inspectLayer}
                 className="viewer-image viewer-inspect-layer"
-                src={inspectView.url}
+                src={inspectLayerSrc}
                 alt=""
                 draggable={false}
-                style={{ width: natural.w * view.scale, height: natural.h * view.scale, transform: `translate(${view.x}px, ${view.y}px)` }}
+                data-testid="viewer-inspect-layer"
+                style={{
+                  width: natural.w * view.scale,
+                  height: natural.h * view.scale,
+                  transform: `translate(${view.x}px, ${view.y}px)`,
+                  filter: lens && inspectLayerSrc === imageSrc ? INSPECT_FILTERS[inspect] : undefined,
+                }}
+              />
+            )}
+            {image && natural && lens && (
+              <div
+                ref={lensRing}
+                className={`viewer-inspect-lens is-${inspectArea}`}
+                data-testid="viewer-inspect-lens"
+                hidden
+                style={{ width: lensSize, height: lensSize }}
               />
             )}
             {!natural && !loadFailed && thumbSrc && (
@@ -1906,6 +2243,7 @@ export function ImageViewer({
             items={stripItems}
             currentRowId={row.id}
             currentAssetId={imageId}
+            queued={queuedTags}
             pendingOnly={pendingOnly}
             onPendingChange={setPendingOnly}
             before={strip.before}
@@ -1958,9 +2296,20 @@ export function ImageViewer({
               className="viewer-side-tabs"
               role="tablist"
               aria-label={t("Secciones del visor")}
+              // Dropped on a tab or between them: where the bar showed.
+              onDragOver={(event) => {
+                if (draggedTab) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (!draggedTab) return;
+                event.preventDefault();
+                if (tabDrop) moveSideTab(draggedTab, tabDrop.id, tabDrop.after);
+                setDraggedTab(null);
+                setTabDrop(null);
+              }}
               onKeyDown={(event) => {
-                const index = VIEWER_SIDE_TABS.findIndex(({ id }) => id === sideTab);
-                const last = VIEWER_SIDE_TABS.length - 1;
+                const index = sideTabs.findIndex(({ id }) => id === sideTab);
+                const last = sideTabs.length - 1;
                 let next: number;
                 switch (event.key) {
                   case "ArrowLeft": next = index === 0 ? last : index - 1; break;
@@ -1971,23 +2320,44 @@ export function ImageViewer({
                 }
                 event.preventDefault();
                 event.stopPropagation();
-                activateSideTab(VIEWER_SIDE_TABS[next].id);
+                activateSideTab(sideTabs[next].id);
                 event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
               }}
             >
-              {VIEWER_SIDE_TABS.map(({ id, label, icon: Icon }) => {
+              {sideTabs.map(({ id, label, icon: Icon }) => {
                 const active = sideTab === id;
+                const drop = draggedTab && draggedTab !== id && tabDrop?.id === id ? (tabDrop.after ? " is-drop-after" : " is-drop-before") : "";
                 return (
                   <button
                     key={id}
                     type="button"
                     id={`${sideId}-tab-${id}`}
                     role="tab"
+                    className={(draggedTab === id ? "is-dragged" : "") + drop}
                     aria-label={t(label)}
                     aria-selected={active}
                     aria-controls={`${sideId}-panel-${id}`}
-                    data-tooltip={t(label)}
+                    data-tooltip={`${t(label)} · ${t("Arrastra para cambiar el orden; la primera pestaña se abre al entrar en el visor de esta base de datos")}`}
+                    data-testid={`viewer-side-tab-${id}`}
                     tabIndex={active ? 0 : -1}
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", id);
+                      setDraggedTab(id);
+                    }}
+                    onDragOver={(event) => {
+                      if (!draggedTab) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      const box = event.currentTarget.getBoundingClientRect();
+                      const after = event.clientX > box.left + box.width / 2;
+                      if (tabDrop?.id !== id || tabDrop.after !== after) setTabDrop({ id, after });
+                    }}
+                    onDragEnd={() => {
+                      setDraggedTab(null);
+                      setTabDrop(null);
+                    }}
                     onClick={() => activateSideTab(id)}
                   >
                     <Icon size={16} aria-hidden="true" />
@@ -2183,6 +2553,7 @@ export function ImageViewer({
                     onPreview={focus}
                     describe={(optionIds) => describeTags(optionIds.map((optionId) => ({ optionId })))}
                     queueNext={browse || index < row.images.length - 1 ? queueTagAnalysis : undefined}
+                    inQueue={queuedTags.has(image.id)}
                     thumbnail={(region, color) => <Crop annotation={{ ...region, color }} imageId={image.id} revision={image.revision} ratio={ratio} />}
                     active={tagsReady && sideTab === "tags" && !searching}
                     stage={stageElement}

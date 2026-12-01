@@ -8359,6 +8359,21 @@ body:has(.tour-layer.is-tutorial) .record-image-tools {
   font-weight: 600;
 }
 .viewer-side-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Side tabs can be dragged into another order; a bar marks where the dragged one lands. */
+.viewer-side-tabs button { position: relative; }
+.viewer-side-tabs button.is-dragged { opacity: .45; }
+.viewer-side-tabs button.is-drop-before::before,
+.viewer-side-tabs button.is-drop-after::after {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: "";
+}
+.viewer-side-tabs button.is-drop-before::before { left: -4px; }
+.viewer-side-tabs button.is-drop-after::after { right: -4px; }
 .viewer-side-tab-count {
   min-width: 17px;
   padding: 0 5px;
@@ -9438,6 +9453,15 @@ tr:hover .ai-cell-button,
 .viewer-group.viewer-heritage > .viewer-annotate { display: inline-flex; width: auto; height: 28px; padding: 0 10px; border: 0; color: #e5e5e5; }
 .viewer-group.viewer-heritage > .viewer-annotate.is-on { color: #111; background: #f59e0b; }
 .viewer-group.viewer-heritage > button.is-on:not(.viewer-annotate) { color: #f59e0b; background: #ffffff14; }
+/* «Etiquetado» and its modes, laid out as «Patrimonio» and its point and rectangle. */
+.viewer-group.viewer-tag-modes > .viewer-annotate { display: inline-flex; width: auto; height: 28px; padding: 0 10px; border: 0; color: #e5e5e5; }
+.viewer-group.viewer-tag-modes > .viewer-annotate.is-on { color: #111; background: #f59e0b; }
+.viewer-group.viewer-tag-modes > button.is-on:not(.viewer-annotate) { color: #f59e0b; background: #ffffff14; }
+/* «Etiquetado» modes: «Dibujar» draws over regions; «Seleccionar» pans outside them. */
+.viewer-stage.is-tag-draw .viewer-tag.is-live { cursor: crosshair; }
+.viewer-stage.is-tag-draw .viewer-tag.is-live:not(.is-multicolor):hover { background: transparent; }
+.viewer-stage.is-tag-select { cursor: grab; }
+.viewer-stage.is-tag-select:active { cursor: grabbing; }
 .heritage-propagate-results { display: flex !important; flex-direction: column; gap: 6px; }
 .heritage-propagate-results li label .detail-thumb { flex: none; width: 72px; }
 .heritage-propagate-results .detail-meta strong { white-space: normal; }
@@ -12118,6 +12142,43 @@ tr:hover .ai-cell-button,
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: #fff;
 }
+.viewer-strip-item {
+  position: relative;
+}
+/* Waiting in an AI tag queue: a spinner over the thumbnail until it is analysed. */
+.viewer-strip-queued {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  display: grid;
+  place-items: center;
+  width: calc(100% - 10px);
+  height: 66px;
+  border-radius: 5px;
+  background: #00000073;
+  pointer-events: none;
+}
+.viewer-strip-queued .spin {
+  color: #fff;
+}
+.viewer-tag-queued {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.viewer-tag-queued .spin {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.viewer-tag-suggest-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.viewer-tag-suggest-actions .button {
+  justify-content: center;
+  min-width: 0;
+}
 .viewer-strip-item .image-frame {
   width: 100%;
   height: 66px;
@@ -12374,6 +12435,20 @@ tr:hover .ai-cell-button,
 /* The focus ring of the viewer's toolbar buttons is drawn inside them, so a focused button looks the same size as the rest. */
 .viewer-annotate:focus-visible { outline: 2px solid var(--a-400); outline-offset: -2px; }
 .viewer-annotate.is-on:focus-visible { outline-color: #111; }
+/* Where the mode shows: the whole image, or a round or square lens that follows the pointer. */
+.viewer-inspect-lens { position: absolute; left: 0; top: 0; z-index: 2; box-sizing: border-box; border: 2px solid #fffffff0; box-shadow: 0 0 0 1px #000a, 0 6px 24px #0008; pointer-events: none; }
+.viewer-inspect-lens.is-circle { border-radius: 50%; }
+.viewer-inspect-lens.is-square { border-radius: 3px; }
+.viewer-inspect-area { display: grid; gap: 6px; margin-top: 4px; padding: 8px 4px 4px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.viewer-inspect-area > span { padding: 0 5px; }
+.viewer-inspect-areas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.viewer-layers-menu .viewer-inspect-areas button { flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 5px 3px; border: 1px solid var(--line); font-size: 11px; text-align: center; }
+.viewer-layers-menu .viewer-inspect-areas button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.viewer-layers-menu .viewer-inspect-areas button[aria-pressed="true"] svg { color: var(--accent-ink); }
+.viewer-inspect-size { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 0 5px; }
+.viewer-inspect-size input { width: 100%; min-width: 0; }
+.viewer-inspect-size output { min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.viewer-inspect-area small { padding: 0 5px; line-height: 1.4; }
 .viewer-inspect-menu .viewer-inspect-workshop { margin-top: 4px; border-top: 1px solid var(--line); color: var(--accent-ink); }
 .workshop-side .workshop-save { position: sticky; bottom: -24px; z-index: 2; margin: auto -16px -24px; padding: 10px 16px 16px; border-top: 1px solid var(--line); background: var(--canvas); }
 .workshop-notice { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.45; color: var(--accent-ink); background: var(--accent-soft); }

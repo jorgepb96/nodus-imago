@@ -96,10 +96,10 @@ export class VisualTags {
     });
   }
 
-  selection(assetId: string) {
+  selection(assetId: string, scope?: { column: DatabaseColumn | null; dictionary: DatabaseColumn | null }) {
     const asset = this.repo.asset(assetId) as { database_id: string };
-    const column = this.column(asset.database_id);
-    const dictionary = this.dictionary(asset.database_id, column?.config.visualTagsDictionary ?? null);
+    const column = scope ? scope.column : this.column(asset.database_id);
+    const dictionary = scope ? scope.dictionary : this.dictionary(asset.database_id, column?.config.visualTagsDictionary ?? null);
     const dictionaryId = dictionary?.id ?? null;
     return {
       regions: this.list(assetId, dictionaryId),
@@ -110,6 +110,28 @@ export class VisualTags {
       canUndo: this.undoIndex(assetId, dictionaryId) >= 0,
       canRedo: this.undoIndex(assetId, dictionaryId, this.redoSteps) >= 0,
     };
+  }
+
+  /**
+   * The selection of several images at once, for the viewer to read ahead of
+   * the researcher: the database's tags and dictionary are read once for all
+   * of them. Images no longer there are left out.
+   */
+  selections(assetIds: string[]) {
+    const scopes = new Map<string, { column: DatabaseColumn | null; dictionary: DatabaseColumn | null }>();
+    const found: Record<string, ReturnType<VisualTags["selection"]>> = {};
+    for (const assetId of assetIds) {
+      const asset = this.repo.db.prepare("SELECT database_id FROM image_assets WHERE id=?").get(assetId) as { database_id: string } | undefined;
+      if (!asset) continue;
+      let scope = scopes.get(asset.database_id);
+      if (!scope) {
+        const column = this.column(asset.database_id);
+        scope = { column, dictionary: this.dictionary(asset.database_id, column?.config.visualTagsDictionary ?? null) };
+        scopes.set(asset.database_id, scope);
+      }
+      found[assetId] = this.selection(assetId, scope);
+    }
+    return found;
   }
 
   /** Per-image review, independent of the aggregate record and of other dictionaries. */
@@ -234,6 +256,35 @@ export class VisualTags {
       dictionary.options.map(({ id, label }) => [id, label]),
     ])).digest("hex");
     return { dictionary, imageVersion, rowId: asset.row_id };
+  }
+
+  /**
+   * The images still waiting in an AI tag queue, or being analysed: those of
+   * queued and running tasks from where each one is.
+   */
+  queued(): string[] {
+    const jobs = this.repo.db.prepare("SELECT payload_json payload,done FROM jobs WHERE kind='visualTags' AND state IN ('queued','running')")
+      .all() as { payload: string; done: number }[];
+    const ids = new Set<string>();
+    for (const job of jobs) {
+      let payload: { assetIds?: unknown; retryItems?: unknown };
+      try {
+        payload = JSON.parse(job.payload);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(payload.assetIds)) continue;
+      const retry = Array.isArray(payload.retryItems) ? new Set(payload.retryItems) : null;
+      payload.assetIds.forEach((id, index) => {
+        if (index >= job.done && typeof id === "string" && (!retry || retry.has(index))) ids.add(id);
+      });
+    }
+    return [...ids];
+  }
+
+  /** Forgets the suggestions kept for this image; tags already added from them stay. */
+  discardSuggestions(assetId: string, dictionaryId: string) {
+    return this.repo.db.prepare("DELETE FROM image_tag_suggestions WHERE asset_id=? AND dictionary_id=?").run(assetId, dictionaryId).changes > 0;
   }
 
   /** Keeps a model's suggestions for this image, replacing earlier ones. */

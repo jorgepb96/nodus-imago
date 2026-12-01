@@ -953,6 +953,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   workOf: z.object({ rowId: id }).strict(),
   visualTagsList: z.object({ assetId: id }).strict(),
+  visualTagsListMany: z.object({ assetIds: z.array(id).max(40) }).strict(),
   visualTagSave: z
     .object({
       id: id.optional(),
@@ -980,6 +981,8 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   visualTagModels: z.undefined(),
   visualTagSuggest: z.object({ assetId: id, dictionaryId: id, choice }).strict(),
   visualTagStoredSuggestions: z.object({ assetId: id, dictionaryId: id }).strict(),
+  visualTagDiscardSuggestions: z.object({ assetId: id, dictionaryId: id }).strict(),
+  visualTagQueued: z.undefined(),
   visualTagQueue: z.object({ dictionaryId: id, choice, assetIds: z.array(id).min(1).max(200) }).strict(),
   visualTagApplySuggestions: z.object({
     assetId: id, dictionaryId: id, choice, imageVersion: z.string().min(1).max(400),
@@ -1206,6 +1209,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   relinkImage: z.object({ id }).strict(),
   rotateImage: z.object({ id, direction: z.enum(["left", "right"]) }).strict(),
+  flipImage: z.object({ id, axis: z.enum(["horizontal", "vertical"]) }).strict(),
   cropImage: z
     .object({
       id,

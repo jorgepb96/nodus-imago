@@ -134,7 +134,7 @@ try {
   const heritageTab = tabs.getByRole("tab", { name: "Patrimonio", exact: true });
   assert.equal(await annotationTab.getAttribute("aria-selected"), "true");
   assert.equal(await tagTab.textContent(), "");
-  assert.equal(await tagTab.getAttribute("data-tooltip"), "Etiquetas");
+  assert.match(await tagTab.getAttribute("data-tooltip"), /^Etiquetas · Arrastra para cambiar el orden/);
   await annotationTab.press("ArrowRight");
   await viewer.getByRole("tabpanel", { name: "Etiquetas", exact: true }).waitFor();
   assert.match(await tagTab.textContent(), /Etiquetas/);
@@ -299,9 +299,11 @@ try {
   assert.deepEqual(visual.options.map((o) => o.label).sort(), ["Campo", "Fiesta", "Ganado", "Toro"]);
   checks.push("Applied tags are alphabetized in their own group, and each dictionary restores its regions and review");
 
-  // Move a region, then delete it with the keyboard.
+  // Select a region (in «Automático» a drag over an unselected one draws), move it, then delete it with the keyboard.
   const third = viewer.getByTestId("viewer-tag-region").filter({ hasText: "Fiesta" });
   const before = await third.boundingBox();
+  await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+  await poll(async () => (await third.getAttribute("class"))?.includes("is-selected"), "region selected");
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
   await page.mouse.down();
   await page.mouse.move(before.x + before.width / 2 - 40, before.y + before.height / 2 + 30, { steps: 5 });
