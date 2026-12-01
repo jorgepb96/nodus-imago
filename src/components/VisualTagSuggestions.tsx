@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ListPlus, Loader2, Sparkles } from "lucide-react";
+import { CircleCheck, ListPlus, Loader2, Sparkle, Sparkles } from "lucide-react";
 import type { ModelChoice } from "../../shared/aiConfig";
 import type { DatabaseColumn } from "../../shared/databases";
 import type { Region } from "../../shared/imageRotation";
@@ -264,7 +264,15 @@ export function VisualTagSuggestions({
                         <OptionIcon value={look(id)?.icon ?? null} size={11} />
                         {look(id)?.label ?? id}
                       </span>
-                      {applied.includes(id) ? <small>{t("Guardada")}</small> : newTags.includes(id) && <small>{t("Nueva")}</small>}
+                      {applied.includes(id) ? (
+                        <span className="viewer-tag-proposal-state is-saved" role="img" aria-label={t("Ya guardada en la imagen")} data-tooltip={t("Ya guardada en la imagen")}>
+                          <CircleCheck size={14} />
+                        </span>
+                      ) : newTags.includes(id) && (
+                        <span className="viewer-tag-proposal-state is-new" role="img" aria-label={t("Nueva en el último análisis")} data-tooltip={t("Nueva en el último análisis")}>
+                          <Sparkle size={13} />
+                        </span>
+                      )}
                     </label>
                   ))}
                 </div>
