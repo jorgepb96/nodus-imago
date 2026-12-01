@@ -1613,6 +1613,10 @@ export class Service {
       }
       case "visualTagStoredSuggestions":
         return this.visualTags.storedSuggestions(input.assetId, input.dictionaryId);
+      case "visualTagDiscardSuggestions":
+        return this.visualTags.discardSuggestions(input.assetId, input.dictionaryId);
+      case "visualTagQueued":
+        return this.visualTags.queued();
       case "visualTagQueue": {
         // The next images analysed in the background; their suggestions wait
         // for review in the viewer.

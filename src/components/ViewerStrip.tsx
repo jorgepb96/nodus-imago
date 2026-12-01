@@ -4,7 +4,7 @@
 // researcher moves along it, so a long working session goes through the whole
 // filter; records without images are passed over.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import type { RecordRow, SearchInput } from "../../shared/imago";
 import { useT } from "../i18n";
 import { Thumbnail } from "./ui";
@@ -119,6 +119,7 @@ export function ViewerStrip({
   items,
   currentRowId,
   currentAssetId,
+  queued,
   pendingOnly,
   onPendingChange,
   before,
@@ -134,6 +135,8 @@ export function ViewerStrip({
   items: BrowseItem[];
   currentRowId: string;
   currentAssetId: string | undefined;
+  /** Images waiting in an AI tag queue or being analysed. */
+  queued?: ReadonlySet<string>;
   pendingOnly: boolean;
   onPendingChange: (enabled: boolean) => void;
   before: boolean;
@@ -220,8 +223,11 @@ export function ViewerStrip({
         {items.map((item) => {
           const asset = item.row.images[item.imageIndex ?? 0];
           const active = item.imageIndex === undefined ? item.row.id === currentRowId : asset?.id === currentAssetId;
-          const label = item.imageIndex === undefined || item.row.images.length === 1
+          const name = item.imageIndex === undefined || item.row.images.length === 1
             ? item.row.title : `${item.row.title} · ${asset?.fileName ?? item.imageIndex + 1}`;
+          const waiting = !!queued?.size && (item.imageIndex === undefined
+            ? item.row.images.some((image) => queued.has(image.id)) : !!asset && queued.has(asset.id));
+          const label = waiting ? `${name} · ${t("En la cola de IA")}` : name;
           return (
             <li key={item.imageIndex === undefined ? item.row.id : asset.id}>
               <button
@@ -233,8 +239,9 @@ export function ViewerStrip({
                 data-testid="viewer-strip-item"
                 onClick={() => onOpen(item)}
               >
-                <Thumbnail id={asset?.id} revision={asset?.revision} alt={label} />
-                <span>{label}</span>
+                <Thumbnail id={asset?.id} revision={asset?.revision} alt={name} />
+                {waiting && <i className="viewer-strip-queued" aria-hidden="true"><Loader2 size={18} className="spin" /></i>}
+                <span>{name}</span>
               </button>
             </li>
           );

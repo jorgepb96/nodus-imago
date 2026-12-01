@@ -839,6 +839,10 @@ export type Commands = {
       regions: { region: import("./visualTags").VisualTagSuggestion; applied: string[] }[];
     } | null;
   };
+  /** Forgets the suggestions kept for an image; tags already added from them stay. */
+  visualTagDiscardSuggestions: { input: { assetId: string; dictionaryId: string }; result: boolean };
+  /** Images waiting in an AI tag queue or being analysed. */
+  visualTagQueued: { input: void; result: string[] };
   /** Analyses these images in the background; returns the task. */
   visualTagQueue: { input: { dictionaryId: string; choice: ModelChoice; assetIds: string[] }; result: string };
   visualTagApplySuggestions: {

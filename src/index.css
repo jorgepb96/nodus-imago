@@ -9438,6 +9438,15 @@ tr:hover .ai-cell-button,
 .viewer-group.viewer-heritage > .viewer-annotate { display: inline-flex; width: auto; height: 28px; padding: 0 10px; border: 0; color: #e5e5e5; }
 .viewer-group.viewer-heritage > .viewer-annotate.is-on { color: #111; background: #f59e0b; }
 .viewer-group.viewer-heritage > button.is-on:not(.viewer-annotate) { color: #f59e0b; background: #ffffff14; }
+/* «Etiquetado» and its modes, laid out as «Patrimonio» and its point and rectangle. */
+.viewer-group.viewer-tag-modes > .viewer-annotate { display: inline-flex; width: auto; height: 28px; padding: 0 10px; border: 0; color: #e5e5e5; }
+.viewer-group.viewer-tag-modes > .viewer-annotate.is-on { color: #111; background: #f59e0b; }
+.viewer-group.viewer-tag-modes > button.is-on:not(.viewer-annotate) { color: #f59e0b; background: #ffffff14; }
+/* «Etiquetado» modes: «Dibujar» draws over regions; «Seleccionar» pans outside them. */
+.viewer-stage.is-tag-draw .viewer-tag.is-live { cursor: crosshair; }
+.viewer-stage.is-tag-draw .viewer-tag.is-live:not(.is-multicolor):hover { background: transparent; }
+.viewer-stage.is-tag-select { cursor: grab; }
+.viewer-stage.is-tag-select:active { cursor: grabbing; }
 .heritage-propagate-results { display: flex !important; flex-direction: column; gap: 6px; }
 .heritage-propagate-results li label .detail-thumb { flex: none; width: 72px; }
 .heritage-propagate-results .detail-meta strong { white-space: normal; }
@@ -12117,6 +12126,43 @@ tr:hover .ai-cell-button,
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: #fff;
+}
+.viewer-strip-item {
+  position: relative;
+}
+/* Waiting in an AI tag queue: a spinner over the thumbnail until it is analysed. */
+.viewer-strip-queued {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  display: grid;
+  place-items: center;
+  width: calc(100% - 10px);
+  height: 66px;
+  border-radius: 5px;
+  background: #00000073;
+  pointer-events: none;
+}
+.viewer-strip-queued .spin {
+  color: #fff;
+}
+.viewer-tag-queued {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.viewer-tag-queued .spin {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.viewer-tag-suggest-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.viewer-tag-suggest-actions .button {
+  justify-content: center;
+  min-width: 0;
 }
 .viewer-strip-item .image-frame {
   width: 100%;
