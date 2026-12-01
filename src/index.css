@@ -12430,13 +12430,13 @@ tr:hover .ai-cell-button,
 .record-versions img { width: 100%; height: 72px; object-fit: cover; border-radius: 5px; background: var(--hover); }
 .record-versions .workshop-badge { border-radius: 6px; line-height: 1.3; text-align: center; }
 /* Inspect, in the viewer */
-.viewer-inspect-layer { z-index: 1; }
+/* Over the image by document order, and under the tags, notes and marks drawn after it. */
 .viewer-inspect-busy { box-sizing: border-box; width: 16px; height: 16px; flex-shrink: 0; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 /* The focus ring of the viewer's toolbar buttons is drawn inside them, so a focused button looks the same size as the rest. */
 .viewer-annotate:focus-visible { outline: 2px solid var(--a-400); outline-offset: -2px; }
 .viewer-annotate.is-on:focus-visible { outline-color: #111; }
 /* Where the mode shows: the whole image, or a round or square lens that follows the pointer. */
-.viewer-inspect-lens { position: absolute; left: 0; top: 0; z-index: 2; box-sizing: border-box; border: 2px solid #fffffff0; box-shadow: 0 0 0 1px #000a, 0 6px 24px #0008; pointer-events: none; }
+.viewer-inspect-lens { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 2px solid #fffffff0; box-shadow: 0 0 0 1px #000a, 0 6px 24px #0008; pointer-events: none; }
 .viewer-inspect-lens.is-circle { border-radius: 50%; }
 .viewer-inspect-lens.is-square { border-radius: 3px; }
 .viewer-inspect-area { display: grid; gap: 6px; margin-top: 4px; padding: 8px 4px 4px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
