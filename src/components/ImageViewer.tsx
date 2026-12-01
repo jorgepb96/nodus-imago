@@ -1571,7 +1571,9 @@ export function ImageViewer({
     const width = 260,
       right = b.left + (b.width ?? 0) + 10;
     const left = right + width <= stageBox.width - 8 ? right : Math.max(8, b.left - width - 10);
-    return { left, top: Math.min(Math.max(8, b.top ?? 0), Math.max(8, stageBox.height - 340)), width };
+    const top = Math.min(Math.max(8, b.top ?? 0), Math.max(8, stageBox.height - 340));
+    // Below the region, down to the stage's edge: the list gives way, not the chosen tags.
+    return { left, top, width, maxHeight: Math.max(240, stageBox.height - top - 8) };
   };
   const pending = drawing
     ? { x: Math.min(drawing.x0, drawing.x), y: Math.min(drawing.y0, drawing.y), w: Math.abs(drawing.x - drawing.x0), h: Math.abs(drawing.y - drawing.y0) }

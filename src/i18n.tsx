@@ -3326,6 +3326,8 @@ const en: Record<string, string> = {
   "Analizando imagen…": "Analysing image…",
   "Sugerir etiquetas": "Suggest tags",
   "Volver a sugerir": "Suggest again",
+  "Ya guardada en la imagen": "Already saved on the image",
+  "Nueva en el último análisis": "New in the latest analysis",
   "Nueva": "New",
   "Arrastra el recuadro sugerido o sus bordes para ajustarlo.": "Drag the suggested box or its edges to adjust it.",
   "Deshacer el último cambio de etiquetado (⌘Z / Ctrl+Z)": "Undo the last tagging change (⌘Z / Ctrl+Z)",

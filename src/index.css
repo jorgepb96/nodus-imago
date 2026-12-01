@@ -11622,19 +11622,30 @@ tr:hover .ai-cell-button,
 .viewer-tag-picker {
   position: absolute;
   z-index: 6;
+  display: flex;
+  flex-direction: column;
+}
+.viewer-tag-picker > .tag-picker {
+  min-height: 0;
 }
 .option-menu.tag-picker {
   position: static;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 330px;
+  max-height: none;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
   color: var(--text, inherit);
   box-shadow: 0 12px 32px #0006;
+  overflow: hidden;
+}
+/* The tags already chosen are always in sight: the picker grows with them
+   and only the list of tags to choose from scrolls. */
+.tag-picker > * {
+  flex: none;
 }
 .tag-picker .option-search {
   width: 100%;
@@ -11643,8 +11654,6 @@ tr:hover .ai-cell-button,
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  max-height: 68px;
-  overflow: auto;
 }
 .tag-picker-selection .chip {
   gap: 4px;
@@ -11671,6 +11680,11 @@ tr:hover .ai-cell-button,
   gap: 6px;
   padding-top: 5px;
   border-top: 1px solid var(--line);
+}
+.tag-picker > .tag-picker-list {
+  flex: 0 1 auto;
+  min-height: 84px;
+  max-height: 210px;
 }
 .tag-picker-list {
   display: flex;
@@ -11825,13 +11839,14 @@ tr:hover .ai-cell-button,
   border-radius: 8px;
 }
 .viewer-tag-proposals li.is-active { border-color: var(--accent); }
-.viewer-tag-proposal-choices small {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--accent-ink);
-  font-size: 10px;
+/* Saved / new: an icon with a tooltip, so a long tag name keeps its line. */
+.viewer-tag-proposal-state {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--muted);
 }
+.viewer-tag-proposal-state.is-saved { color: var(--accent-ink); }
 /* A proposal looks like the tag it would save, dashed until it is added. */
 .viewer-proposal-box {
   position: absolute;
