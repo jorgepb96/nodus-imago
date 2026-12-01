@@ -34,6 +34,61 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.13.0",
+    date: "2026-12-01",
+    highlights: [
+      {
+        scope: "visual",
+        category: "new",
+        es: "Refleja una imagen en horizontal o en vertical con los nuevos botones junto a los de girar. Como al girar, el original no se toca: anotaciones, etiquetas y recorte siguen a la imagen.",
+        en: "Flip an image horizontally or vertically with the new buttons beside the rotate ones. As with rotating, the original is untouched: annotations, tags and the crop follow the image.",
+        fr: "Retournez une image horizontalement ou verticalement avec les nouveaux boutons à côté de ceux de rotation. Comme pour la rotation, l'original n'est pas modifié : annotations, étiquettes et recadrage suivent l'image.",
+      },
+      {
+        scope: "visual",
+        category: "new",
+        es: "Inspeccionar suma el modo Positivado, que convierte un negativo escaneado en positivo ajustando los niveles, y tres zonas: toda la imagen, una lupa circular o una lupa cuadrada que siguen al puntero, con su tamaño en un deslizador.",
+        en: "Inspect adds a Positive mode, which turns a scanned negative into a positive and sets the levels, and three areas: the whole image, or a round or square lens that follows the pointer, sized with a slider.",
+        fr: "Inspecter ajoute le mode Positif, qui transforme un négatif numérisé en positif en réglant les niveaux, et trois zones : toute l'image, ou une loupe ronde ou carrée qui suit le pointeur, dont la taille se règle avec un curseur.",
+      },
+      {
+        scope: "visual",
+        category: "new",
+        es: "«Etiquetado» tiene tres modos: Automático (arrastrar dibuja, también sobre otras etiquetas; un clic selecciona; ⌥ o Alt + arrastrar siempre dibuja), Dibujar y Seleccionar, con los atajos A, D y S.",
+        en: "«Tagging» has three modes: Automatic (dragging draws, also over other tags; a click selects; Option or Alt + drag always draws), Draw and Select, with the shortcuts A, D and S.",
+        fr: "« Étiquetage » a trois modes : Automatique (glisser dessine, y compris sur d'autres étiquettes ; un clic sélectionne ; Option ou Alt + glisser dessine toujours), Dessiner et Sélectionner, avec les raccourcis A, D et S.",
+      },
+      {
+        scope: "ai",
+        category: "enhancement",
+        es: "La cola de sugerencias de IA se ve en el visor: las fotos encoladas muestran un círculo girando en la tira, y las sugerencias de cada foto aparecen en cuanto se analiza, sin esperar al final de la cola. Las sugerencias se añaden con «Añadir selección» o se quitan con «Descartar».",
+        en: "The AI suggestions queue shows in the viewer: queued photos show a spinner in the strip, and each photo's suggestions appear as soon as it is analysed, without waiting for the queue to end. Suggestions are added with «Add selection» or dismissed with «Discard».",
+        fr: "La file de suggestions de l'IA s'affiche dans la visionneuse : les photos en attente montrent un indicateur qui tourne dans le bandeau, et les suggestions de chaque photo apparaissent dès qu'elle est analysée, sans attendre la fin de la file. Les suggestions s'ajoutent avec « Ajouter la sélection » ou s'écartent avec « Ignorer ».",
+      },
+      {
+        scope: "visual",
+        category: "enhancement",
+        es: "Arrastra las pestañas del panel lateral del visor (Anotaciones, Etiquetas, Patrimonio) para ordenarlas: la primera es la que se abre, y cada base de datos recuerda su orden.",
+        en: "Drag the viewer's side tabs (Annotations, Tags, Heritage) to order them: the first one is the one that opens, and each database remembers its order.",
+        fr: "Faites glisser les onglets latéraux de la visionneuse (Annotations, Étiquettes, Patrimoine) pour les ordonner : le premier est celui qui s'ouvre, et chaque base garde son ordre.",
+      },
+      {
+        scope: "visual",
+        category: "fix",
+        es: "Las etiquetas aparecen con la foto aunque pases muy rápido de una a otra: el visor lee por adelantado las de las fotos siguientes.",
+        en: "Tags appear with the photo even when you move very quickly from one to the next: the viewer reads ahead those of the following photos.",
+        fr: "Les étiquettes apparaissent avec la photo même en passant très vite de l'une à l'autre : la visionneuse lit à l'avance celles des photos suivantes.",
+      },
+      {
+        scope: "general",
+        category: "fix",
+        es: "Los paneles laterales de las herramientas (Restauración y Colorización con IA, Antes y ahora…) ya no se desplazan en horizontal cuando la ventana o el panel son estrechos.",
+        en: "The tools' side panels (AI restoration and colorization, Then and now…) no longer scroll sideways when the window or the panel is narrow.",
+        fr: "Les panneaux latéraux des outils (restauration et colorisation par IA, Avant et maintenant…) ne défilent plus horizontalement quand la fenêtre ou le panneau sont étroits.",
+      },
+    ],
+  },
+  {
     version: "0.12.0",
     date: "2026-11-29",
     highlights: [
