@@ -258,6 +258,35 @@ export class VisualTags {
     return { dictionary, imageVersion, rowId: asset.row_id };
   }
 
+  /**
+   * The images still waiting in an AI tag queue, or being analysed: those of
+   * queued and running tasks from where each one is.
+   */
+  queued(): string[] {
+    const jobs = this.repo.db.prepare("SELECT payload_json payload,done FROM jobs WHERE kind='visualTags' AND state IN ('queued','running')")
+      .all() as { payload: string; done: number }[];
+    const ids = new Set<string>();
+    for (const job of jobs) {
+      let payload: { assetIds?: unknown; retryItems?: unknown };
+      try {
+        payload = JSON.parse(job.payload);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(payload.assetIds)) continue;
+      const retry = Array.isArray(payload.retryItems) ? new Set(payload.retryItems) : null;
+      payload.assetIds.forEach((id, index) => {
+        if (index >= job.done && typeof id === "string" && (!retry || retry.has(index))) ids.add(id);
+      });
+    }
+    return [...ids];
+  }
+
+  /** Forgets the suggestions kept for this image; tags already added from them stay. */
+  discardSuggestions(assetId: string, dictionaryId: string) {
+    return this.repo.db.prepare("DELETE FROM image_tag_suggestions WHERE asset_id=? AND dictionary_id=?").run(assetId, dictionaryId).changes > 0;
+  }
+
   /** Keeps a model's suggestions for this image, replacing earlier ones. */
   storeSuggestions(assetId: string, dictionaryId: string, imageVersion: string, choice: ModelChoice, regions: VisualTagSuggestion[]) {
     this.repo.db.prepare(

@@ -24,6 +24,9 @@ import {
   StickyNote,
   Square,
   SquareDashedMousePointer,
+  SquareMousePointer,
+  SquarePlus,
+  MousePointer2,
   Tag,
   Tags,
   Undo2,
@@ -82,6 +85,27 @@ const VIEWER_TOOL_KEYS = {
 } as const;
 type ViewerTool = keyof typeof VIEWER_TOOL_KEYS;
 const VIEWER_SHORTCUTS = Object.keys(VIEWER_TOOL_KEYS) as ViewerTool[];
+/**
+ * How «Etiquetado» treats the pointer. Automatic (on opening the tool): a
+ * drag draws, also over other regions; a click selects a region, and the
+ * selected one moves or resizes. Draw: a drag always draws. Select: regions
+ * only select, move and resize; elsewhere the image pans.
+ */
+const TAG_MODES = [
+  {
+    id: "auto", key: "A", icon: SquareMousePointer, label: "Automático",
+    tooltip: "Automático: arrastra para dibujar, también sobre otras etiquetas; haz clic en una para seleccionarla y después moverla o cambiar su tamaño. {alt} + arrastrar siempre dibuja",
+  },
+  {
+    id: "draw", key: "D", icon: SquarePlus, label: "Dibujar",
+    tooltip: "Dibujar: arrastra en cualquier parte, también sobre otras etiquetas, para marcar una región nueva",
+  },
+  {
+    id: "select", key: "S", icon: MousePointer2, label: "Seleccionar",
+    tooltip: "Seleccionar: haz clic en una etiqueta para seleccionarla, moverla o cambiar su tamaño; arrastra fuera de ellas para desplazar la imagen",
+  },
+] as const;
+type TagMode = (typeof TAG_MODES)[number]["id"];
 
 const tagChoiceKey = (choice: VisualTagChoice) => "optionId" in choice
   ? `option:${choice.optionId}`
@@ -321,6 +345,26 @@ export function ImageViewer({
     return true;
   };
   const [tagViewImage, setTagViewImage] = useState<ImageAsset>();
+  /** Images waiting in an AI tag queue or being analysed, shown with a spinner. */
+  const [queuedTags, setQueuedTags] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let live = true,
+      request = 0;
+    const read = () => {
+      const current = ++request;
+      void window.imago.call("visualTagQueued").then((ids) => {
+        if (!live || current !== request) return;
+        setQueuedTags((now) => now.size === ids.length && ids.every((id) => now.has(id)) ? now : new Set(ids));
+      }, () => {});
+    };
+    read();
+    // Each image analysed is announced as it is stored, not when the queue ends.
+    const unsubscribe = window.imago.onChange((scope) => { if (!scope || scope === "jobs" || scope === "data") read(); });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, []);
   const [nextDictionaryId, setNextDictionaryId] = useState<string | null>();
   const switchingDictionary = nextDictionaryId !== undefined;
   const tagScopeVersion = useRef(0);
@@ -340,6 +384,9 @@ export function ImageViewer({
   const pendingTag = image && tagPreviews[image.id];
   const tagPreview = tagsReady && pendingTag?.dictionaryId === dictionaryId ? pendingTag : null;
   const [tagSelected, setTagSelected] = useState<string | null>(null);
+  const [tagMode, setTagMode] = useState<TagMode>("auto");
+  /** Automatic mode: the region pressed, selected if the pointer is let go without drawing. */
+  const tagPress = useRef<string | null>(null);
   const tagDrag = useRef<{ id: string; grip: Grip; start: Region; from: { x: number; y: number }; moved: boolean } | null>(null);
   const cancelTagDrag = () => {
     const drag = tagDrag.current;
@@ -873,25 +920,34 @@ export function ImageViewer({
       setDrawing({ x0: p.x, y0: p.y, x: p.x, y: p.y });
       return;
     }
-    // Tagging: a selected region moves or resizes by its body or grips; elsewhere a new one is drawn.
+    // Tagging, by mode (TAG_MODES): a region moves or resizes by its body or
+    // grips once selected (in «Seleccionar», at once); a drag elsewhere, or
+    // over another region in «Automático», draws a new one.
     if (tagging) {
+      tagPress.current = null;
       if (!tagsReady || tagDraft) return;
       const target = event.target as HTMLElement;
-      const regionEl = target.closest("[data-tag-region]") as HTMLElement | null;
       if (target.closest(".viewer-tag-tools, .tag-picker") || (image && savingTags.current.has(image.id))) return;
-      if (regionEl) {
-        const id = regionEl.dataset.tagRegion!;
-        const region = tagRegions.find((r) => r.id === id);
-        if (!region) return;
-        setTagSelected(id);
+      const drawsOver = tagMode === "draw" || (tagMode === "auto" && event.altKey);
+      const regionEl = drawsOver ? null : target.closest("[data-tag-region]") as HTMLElement | null;
+      const region = regionEl ? tagRegions.find((r) => r.id === regionEl.dataset.tagRegion) : undefined;
+      if (regionEl && !region) return;
+      if (region && (tagMode === "select" || region.id === tagSelected)) {
+        setTagSelected(region.id);
         const grip = ((target.closest("[data-grip]") as HTMLElement | null)?.dataset.grip as Grip | undefined) ?? "move";
         event.currentTarget.setPointerCapture(event.pointerId);
-        tagDrag.current = { id, grip, start: { x: region.x, y: region.y, w: region.w, h: region.h }, from: point(event), moved: false };
+        tagDrag.current = { id: region.id, grip, start: { x: region.x, y: region.y, w: region.w, h: region.h }, from: point(event), moved: false };
+        return;
+      }
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (tagMode === "select") {
+        setTagSelected(null);
+        drag.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y };
         return;
       }
       const p = point(event);
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setTagSelected(null);
+      tagPress.current = region?.id ?? null;
+      if (!region) setTagSelected(null);
       setError(null);
       setDrawing({ x0: p.x, y0: p.y, x: p.x, y: p.y });
       return;
@@ -954,8 +1010,15 @@ export function ImageViewer({
       w = Math.abs(end.x - drawing.x0),
       h = Math.abs(end.y - drawing.y0);
     setDrawing(null);
-    if (w < 0.01 || h < 0.01) return;
+    const pressed = tagPress.current;
+    tagPress.current = null;
+    if (w < 0.01 || h < 0.01) {
+      // «Automático»: a press on a region without drawing selects it.
+      if (tagging && pressed) setTagSelected(pressed);
+      return;
+    }
     if (tagging) {
+      setTagSelected(null);
       setTagDraft({ x, y, w, h, choices: presetTerm ? [{ optionId: presetTerm }] : [] });
       setPresetTerm(null);
     }
@@ -1227,7 +1290,10 @@ export function ImageViewer({
     if (tool !== "annotations") setDraft(null);
     if (tool === "tags") {
       setTagSelected(null);
-      if (enabling) setShowTags(true);
+      if (enabling) {
+        setShowTags(true);
+        setTagMode("auto");
+      }
     }
     if (tool === "heritage" && enabling) setHeritagePanel(null);
   };
@@ -1274,6 +1340,14 @@ export function ImageViewer({
         if (tool && image && (tool !== "search" || visualSearch)) {
           event.preventDefault();
           if (!event.repeat) toggleViewerTool(tool);
+          return;
+        }
+      }
+      if (tagging && !tagDraft && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+        const mode = TAG_MODES.find((m) => m.key === event.key.toUpperCase());
+        if (mode) {
+          event.preventDefault();
+          setTagMode(mode.id);
           return;
         }
       }
@@ -1584,19 +1658,36 @@ export function ImageViewer({
                 </>
               )}
             </div>
-            <button
-              type="button"
-              className={`viewer-annotate ${tagging ? "is-on" : ""}`}
-              aria-pressed={tagging}
-              aria-keyshortcuts={toolShortcut("tags")}
-              data-testid="viewer-tagging"
-              data-tooltip={toolTooltip("tags", "Arrastra sobre la imagen para marcar un elemento y elige una o varias etiquetas.")}
-              disabled={!image}
-              onClick={() => toggleViewerTool("tags")}
-            >
-              <Tags size={16} />
-              {t("Etiquetado")}
-            </button>
+            <div className="viewer-group viewer-tag-modes" role="group" aria-label={t("Etiquetado")}>
+              <button
+                type="button"
+                className={`viewer-annotate ${tagging ? "is-on" : ""}`}
+                aria-pressed={tagging}
+                aria-keyshortcuts={toolShortcut("tags")}
+                data-testid="viewer-tagging"
+                data-tooltip={toolTooltip("tags", "Arrastra sobre la imagen para marcar un elemento y elige una o varias etiquetas.")}
+                disabled={!image}
+                onClick={() => toggleViewerTool("tags")}
+              >
+                <Tags size={16} />
+                {t("Etiquetado")}
+              </button>
+              {tagging && TAG_MODES.map(({ id, key, icon: Icon, label, tooltip }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={tagMode === id}
+                  className={tagMode === id ? "is-on" : ""}
+                  aria-label={t(label)}
+                  aria-keyshortcuts={key}
+                  data-tooltip={`${t(tooltip).replace("{alt}", viewerUsesCommand ? "⌥" : "Alt")} (${t("Atajo {teclas}").replace("{teclas}", key)})`}
+                  data-testid={`viewer-tag-mode-${id}`}
+                  onClick={() => setTagMode(id)}
+                >
+                  <Icon size={15} />
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               ref={layerTrigger}
@@ -1687,7 +1778,7 @@ export function ImageViewer({
           <div
             ref={attachStage}
             data-tour="viewer-stage"
-            className={`viewer-stage ${annotating || marking || drawingZone || searchMode || tagging ? "is-annotating" : ""} ${cropping ? "is-cropping" : ""}`}
+            className={`viewer-stage ${annotating || marking || drawingZone || searchMode || tagging ? "is-annotating" : ""} ${cropping ? "is-cropping" : ""}${tagging ? ` is-tag-${tagMode}` : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -1948,6 +2039,7 @@ export function ImageViewer({
             items={stripItems}
             currentRowId={row.id}
             currentAssetId={imageId}
+            queued={queuedTags}
             pendingOnly={pendingOnly}
             onPendingChange={setPendingOnly}
             before={strip.before}
@@ -2225,6 +2317,7 @@ export function ImageViewer({
                     onPreview={focus}
                     describe={(optionIds) => describeTags(optionIds.map((optionId) => ({ optionId })))}
                     queueNext={browse || index < row.images.length - 1 ? queueTagAnalysis : undefined}
+                    inQueue={queuedTags.has(image.id)}
                     thumbnail={(region, color) => <Crop annotation={{ ...region, color }} imageId={image.id} revision={image.revision} ratio={ratio} />}
                     active={tagsReady && sideTab === "tags" && !searching}
                     stage={stageElement}
