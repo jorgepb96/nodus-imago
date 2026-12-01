@@ -1552,6 +1552,8 @@ export class Service {
         return true;
       case "visualTagsList":
         return this.visualTags.selection(input.assetId);
+      case "visualTagsListMany":
+        return this.visualTags.selections(input.assetIds);
       case "visualTagSave": {
         const saved = this.visualTags.save(input);
         // A new label or a dictionary term may have created a column or option.

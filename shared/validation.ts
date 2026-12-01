@@ -953,6 +953,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   workOf: z.object({ rowId: id }).strict(),
   visualTagsList: z.object({ assetId: id }).strict(),
+  visualTagsListMany: z.object({ assetIds: z.array(id).max(40) }).strict(),
   visualTagSave: z
     .object({
       id: id.optional(),

@@ -804,6 +804,8 @@ export type Commands = {
       dictionary: import("./databases").DatabaseColumn | null;
     };
   };
+  /** «visualTagsList» for several images at once (the viewer reads ahead); missing images are left out. */
+  visualTagsListMany: { input: { assetIds: string[] }; result: Record<string, Commands["visualTagsList"]["result"]> };
   /** Saves a region. Tags can be existing options or new names, in display order. */
   visualTagSave: {
     input: {

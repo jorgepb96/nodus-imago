@@ -96,10 +96,10 @@ export class VisualTags {
     });
   }
 
-  selection(assetId: string) {
+  selection(assetId: string, scope?: { column: DatabaseColumn | null; dictionary: DatabaseColumn | null }) {
     const asset = this.repo.asset(assetId) as { database_id: string };
-    const column = this.column(asset.database_id);
-    const dictionary = this.dictionary(asset.database_id, column?.config.visualTagsDictionary ?? null);
+    const column = scope ? scope.column : this.column(asset.database_id);
+    const dictionary = scope ? scope.dictionary : this.dictionary(asset.database_id, column?.config.visualTagsDictionary ?? null);
     const dictionaryId = dictionary?.id ?? null;
     return {
       regions: this.list(assetId, dictionaryId),
@@ -110,6 +110,28 @@ export class VisualTags {
       canUndo: this.undoIndex(assetId, dictionaryId) >= 0,
       canRedo: this.undoIndex(assetId, dictionaryId, this.redoSteps) >= 0,
     };
+  }
+
+  /**
+   * The selection of several images at once, for the viewer to read ahead of
+   * the researcher: the database's tags and dictionary are read once for all
+   * of them. Images no longer there are left out.
+   */
+  selections(assetIds: string[]) {
+    const scopes = new Map<string, { column: DatabaseColumn | null; dictionary: DatabaseColumn | null }>();
+    const found: Record<string, ReturnType<VisualTags["selection"]>> = {};
+    for (const assetId of assetIds) {
+      const asset = this.repo.db.prepare("SELECT database_id FROM image_assets WHERE id=?").get(assetId) as { database_id: string } | undefined;
+      if (!asset) continue;
+      let scope = scopes.get(asset.database_id);
+      if (!scope) {
+        const column = this.column(asset.database_id);
+        scope = { column, dictionary: this.dictionary(asset.database_id, column?.config.visualTagsDictionary ?? null) };
+        scopes.set(asset.database_id, scope);
+      }
+      found[assetId] = this.selection(assetId, scope);
+    }
+    return found;
   }
 
   /** Per-image review, independent of the aggregate record and of other dictionaries. */
