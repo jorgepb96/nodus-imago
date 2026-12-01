@@ -29,7 +29,7 @@ import type { CompletionRequest, EmbeddingRequest } from "./apiProviders";
 import { VISUAL_TAG_SYSTEM } from "../../shared/visualTags";
 import { HERITAGE_SUGGEST_SYSTEM } from "../../shared/heritage";
 import { orientedImage, withInferenceImage } from "../import/images";
-import { assetView, type ImageView } from "../../shared/imageRotation";
+import { assetView, mirrorRegion, type ImageView } from "../../shared/imageRotation";
 import { LlamaPool, type LlamaMode } from "./llama";
 import { isAiColumn } from "../../shared/databases";
 import {
@@ -1008,13 +1008,14 @@ export class Engine {
     const asset = this.repo.asset(assetId) as { original_path: string; metadata_json: string; content_hash: string };
     if ((await hashFile(asset.original_path)) !== asset.content_hash) throw new Error("El original cambió.");
     const base = assetView(asset.metadata_json);
-    // A zone of the image as shown is a crop of the crop.
-    const view: ImageView = zone
+    // A zone of the image as shown is a crop of the crop, before the mirror.
+    const part = zone && base.mirror ? mirrorRegion(zone) : zone;
+    const view: ImageView = part
       ? {
           ...base,
           crop: base.crop
-            ? { x: base.crop.x + zone.x * base.crop.w, y: base.crop.y + zone.y * base.crop.h, w: zone.w * base.crop.w, h: zone.h * base.crop.h }
-            : zone,
+            ? { x: base.crop.x + part.x * base.crop.w, y: base.crop.y + part.y * base.crop.h, w: part.w * base.crop.w, h: part.h * base.crop.h }
+            : part,
         }
       : base;
     const settings = this.repo.getSettings();

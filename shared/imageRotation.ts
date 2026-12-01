@@ -1,15 +1,17 @@
 // How a researcher has framed an image in Imago: quarter turns
-// (`imagoRotation`, clockwise degrees) and a crop (`imagoCrop`, fractions of
-// the turned image), both kept in the asset's metadata. The original file is
-// never touched: thumbnails, previews, the semantic index and every AI request
-// are derived from the original, oriented by its EXIF tag, then turned, then
-// cropped. Annotations stay stored in the frame of the original (oriented by
-// EXIF only) and are translated to and from what is shown.
+// (`imagoRotation`, clockwise degrees), a crop (`imagoCrop`, fractions of
+// the turned image) and a mirror (`imagoMirror`, left and right swapped),
+// all kept in the asset's metadata. The original file is never touched:
+// thumbnails, previews, the semantic index and every AI request are derived
+// from the original, oriented by its EXIF tag, then turned, then cropped,
+// then mirrored. Annotations stay stored in the frame of the original
+// (oriented by EXIF only) and are translated to and from what is shown.
 
 export type Rotation = 0 | 90 | 180 | 270;
 export type RotationDirection = "left" | "right";
 export type Region = { x: number; y: number; w: number; h: number };
-export type ImageView = { rotation: Rotation; crop: Region | null };
+export type ImageView = { rotation: Rotation; crop: Region | null; mirror?: boolean };
+export type FlipAxis = "horizontal" | "vertical";
 
 /** The smallest crop side, as a fraction of the image. */
 export const MIN_CROP = 0.02;
@@ -47,7 +49,37 @@ export function validCrop(value: unknown): Region | null {
 
 export function assetView(metadata: unknown): ImageView {
   const parsed = parse(metadata);
-  return { rotation: assetRotation(parsed), crop: validCrop(parsed.imagoCrop) };
+  return { rotation: assetRotation(parsed), crop: validCrop(parsed.imagoCrop), mirror: parsed.imagoMirror === true };
+}
+
+/** A region given as fractions of an image, after the image is mirrored left to right. */
+export function mirrorRegion<T extends Region>(region: T): T {
+  return { ...region, x: 1 - region.x - region.w };
+}
+
+/** The crop as drawn over the whole image shown (turned and mirrored), or null. */
+export function shownCrop(view: ImageView): Region | null {
+  return view.crop && view.mirror ? mirrorRegion(view.crop) : view.crop;
+}
+
+/**
+ * A quarter turn of the image as shown. A mirrored image turns the other
+ * way underneath, so what is shown turns as asked.
+ */
+export function turnView(view: ImageView, direction: RotationDirection): ImageView {
+  const below: RotationDirection = view.mirror ? (direction === "right" ? "left" : "right") : direction;
+  return { ...view, rotation: turn(view.rotation, below), crop: view.crop ? turnRegion(view.crop, below) : null };
+}
+
+/**
+ * The image as shown, reflected left to right (horizontal) or top to bottom
+ * (vertical). Top to bottom is left to right and half a turn.
+ */
+export function flipView(view: ImageView, axis: FlipAxis): ImageView {
+  const mirror = !view.mirror;
+  if (axis === "horizontal") return { ...view, mirror };
+  const crop = view.crop ? turnRegion(turnRegion(view.crop, "right"), "right") : null;
+  return { rotation: turn(turn(view.rotation, "right"), "right"), crop, mirror };
 }
 
 /** The rotation after one more quarter turn to the left or to the right. */
@@ -77,6 +109,11 @@ const turnBy = <T extends Region>(region: T, rotation: number): T => {
  * null when the crop leaves it out. Parts outside the crop are clipped.
  */
 export function toShown<T extends Region>(region: T, view: ImageView): T | null {
+  const shown = framed(region, view);
+  return shown && view.mirror ? mirrorRegion(shown) : shown;
+}
+
+const framed = <T extends Region>(region: T, view: ImageView): T | null => {
   const turned = turnBy(region, view.rotation);
   if (!view.crop) return turned;
   const c = view.crop;
@@ -86,10 +123,11 @@ export function toShown<T extends Region>(region: T, view: ImageView): T | null 
     y1 = Math.min(1, (turned.y + turned.h - c.y) / c.h);
   if (x1 - x0 < 1e-6 || y1 - y0 < 1e-6) return null;
   return { ...turned, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-}
+};
 
 /** A region marked on the shown image, in the frame of the original. */
-export function fromShown<T extends Region>(region: T, view: ImageView): T {
+export function fromShown<T extends Region>(shown: T, view: ImageView): T {
+  const region = view.mirror ? mirrorRegion(shown) : shown;
   const c = view.crop;
   const uncropped = c
     ? { ...region, x: c.x + region.x * c.w, y: c.y + region.y * c.h, w: region.w * c.w, h: region.h * c.h }
@@ -113,6 +151,7 @@ export function viewKey(view: ImageView): string {
     parts.push(
       "c" + [view.crop.x, view.crop.y, view.crop.w, view.crop.h].map((n) => Math.round(n * 10000)).join("_"),
     );
+  if (view.mirror) parts.push("m");
   return parts.join("-");
 }
 

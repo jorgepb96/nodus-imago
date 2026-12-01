@@ -804,6 +804,8 @@ export type Commands = {
       dictionary: import("./databases").DatabaseColumn | null;
     };
   };
+  /** «visualTagsList» for several images at once (the viewer reads ahead); missing images are left out. */
+  visualTagsListMany: { input: { assetIds: string[] }; result: Record<string, Commands["visualTagsList"]["result"]> };
   /** Saves a region. Tags can be existing options or new names, in display order. */
   visualTagSave: {
     input: {
@@ -837,6 +839,10 @@ export type Commands = {
       regions: { region: import("./visualTags").VisualTagSuggestion; applied: string[] }[];
     } | null;
   };
+  /** Forgets the suggestions kept for an image; tags already added from them stay. */
+  visualTagDiscardSuggestions: { input: { assetId: string; dictionaryId: string }; result: boolean };
+  /** Images waiting in an AI tag queue or being analysed. */
+  visualTagQueued: { input: void; result: string[] };
   /** Analyses these images in the background; returns the task. */
   visualTagQueue: { input: { dictionaryId: string; choice: ModelChoice; assetIds: string[] }; result: string };
   visualTagApplySuggestions: {
@@ -1089,6 +1095,8 @@ export type Commands = {
   relinkImage: { input: { id: string }; result: boolean };
   /** A quarter turn of the image as shown; the original file is never changed. */
   rotateImage: { input: { id: string; direction: "left" | "right" }; result: { rotation: 0 | 90 | 180 | 270 } };
+  /** Reflects the image as shown, left to right or top to bottom; the original file is never changed. */
+  flipImage: { input: { id: string; axis: "horizontal" | "vertical" }; result: { mirror: boolean } };
   /** Crop as shown (fractions), or `null` to show the whole image again. The original is never changed. */
   cropImage: {
     input: { id: string; crop: { x: number; y: number; w: number; h: number } | null };
