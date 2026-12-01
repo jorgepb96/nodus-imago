@@ -2,7 +2,7 @@
 // dragging over the image marks a region; each region keeps a note and tags,
 // is listed beside the image with its crop, and is part of the record's text,
 // so the literal and semantic searches find it.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Check,
   ChevronDown,
@@ -108,6 +108,11 @@ function TagLabels({ tags }: { tags: TagAppearance[] }) {
     </span>
   );
 }
+/** How long an image stays before what it had last time is read again. */
+const SETTLE_MS = 250;
+/** Images whose tags are read ahead, after and before the one on screen. */
+const TAGS_AHEAD = 10,
+  TAGS_BEHIND = 4;
 const COLORS = ["#f59e0b", "#22c55e", "#3b82f6", "#ec4899", "#8b5cf6", "#ef4444"];
 const src = (id: string, revision?: string, variant: "thumb" | "preview" | "full" = "preview") =>
   `imago://asset/${id}/${variant}${revision ? "?v=" + encodeURIComponent(revision) : ""}`;
@@ -567,9 +572,16 @@ export function ImageViewer({
     const tags = tagCache.current.get(imageId);
     if (tags) applyTags(tags, activeImageAsset.current);
   }, [imageId, applyTags]);
+  // Known tags are already on screen: they are refreshed once the image
+  // stays, so passing quickly does not queue a read for every image passed.
   useEffect(() => {
-    void loadTags().catch(() => {});
-  }, [loadTags]);
+    if (!imageId || !tagCache.current.has(imageId)) {
+      void loadTags().catch(() => {});
+      return;
+    }
+    const timer = window.setTimeout(() => void loadTags().catch(() => {}), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [imageId, loadTags]);
   const changeDictionary = async (columnId: string | null) => {
     setNextDictionaryId(columnId);
     ++tagScopeVersion.current;
@@ -613,8 +625,13 @@ export function ImageViewer({
     if (searching?.drawn) setSearching(null);
   }
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!imageId || !noteCache.current.has(imageId)) {
+      void load();
+      return;
+    }
+    const timer = window.setTimeout(() => void load(), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [imageId, load]);
   // The crop editor shows the whole image, a file of its own prepared on
   // demand: ask for it in the background so «Recortar» opens at once
   // instead of waiting behind imports or indexing.
@@ -666,15 +683,40 @@ export function ImageViewer({
             .call("annotationsList", { assetId: id })
             .then((found) => remember(noteCache.current, id, found))
             .catch(() => {});
-        if (!tagCache.current.has(id))
-          void window.imago
-            .call("visualTagsList", { assetId: id })
-            .then((found) => version === tagScopeVersion.current && remember(tagCache.current, id, found))
-            .catch(() => {});
       }
     }, 120);
     return () => window.clearTimeout(timer);
   }, [previousId, nextId]);
+  // The tags of the images ahead (and a few behind) are read in one call,
+  // without waiting for the researcher to stop, so passing quickly finds
+  // them already known.
+  const tagsAhead = useMemo(() => {
+    const ahead = row.images.slice(index + 1).map((i) => i.id);
+    const behind = row.images.slice(0, index).map((i) => i.id).reverse();
+    const ids = (item: BrowseItem) => item.imageIndex !== undefined
+      ? item.row.images[item.imageIndex] ? [item.row.images[item.imageIndex].id] : []
+      : item.row.images.map((i) => i.id);
+    for (const item of stripItems) if (item.index > stripIndex && ahead.length < TAGS_AHEAD) ahead.push(...ids(item));
+    for (let i = stripItems.length - 1; i >= 0 && behind.length < TAGS_BEHIND; i--)
+      if (stripItems[i].index < stripIndex) behind.push(...ids(stripItems[i]).reverse());
+    return [...ahead.slice(0, TAGS_AHEAD), ...behind.slice(0, TAGS_BEHIND)].join(" ");
+  }, [row.images, index, stripItems, stripIndex]);
+  const tagsReading = useRef(new Set<string>());
+  useEffect(() => {
+    const reading = tagsReading.current;
+    const missing = tagsAhead.split(" ").filter((id) => id && id !== imageId && !tagCache.current.has(id) && !reading.has(id));
+    if (!missing.length) return;
+    const version = tagScopeVersion.current;
+    for (const id of missing) reading.add(id);
+    void window.imago
+      .call("visualTagsListMany", { assetIds: missing })
+      .then((found) => {
+        if (version !== tagScopeVersion.current) return;
+        for (const id of missing) if (found[id] && !tagCache.current.has(id)) remember(tagCache.current, id, found[id]);
+      })
+      .catch(() => {})
+      .finally(() => { for (const id of missing) reading.delete(id); });
+  }, [tagsAhead, imageId]);
   const warmPreviews = useRef(new Map<string, HTMLImageElement>());
   useEffect(() => {
     const urls = [previousSrc, imageSrc, nextSrc];
