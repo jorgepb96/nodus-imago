@@ -1095,6 +1095,8 @@ export type Commands = {
   relinkImage: { input: { id: string }; result: boolean };
   /** A quarter turn of the image as shown; the original file is never changed. */
   rotateImage: { input: { id: string; direction: "left" | "right" }; result: { rotation: 0 | 90 | 180 | 270 } };
+  /** Reflects the image as shown, left to right or top to bottom; the original file is never changed. */
+  flipImage: { input: { id: string; axis: "horizontal" | "vertical" }; result: { mirror: boolean } };
   /** Crop as shown (fractions), or `null` to show the whole image again. The original is never changed. */
   cropImage: {
     input: { id: string; crop: { x: number; y: number; w: number; h: number } | null };

@@ -20,6 +20,8 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  FlipHorizontal2,
+  FlipVertical2,
   ScanSearch,
   StickyNote,
   Square,
@@ -33,6 +35,7 @@ import {
   Redo2,
   SlidersHorizontal,
   Microscope,
+  Circle,
   Eye,
   EyeOff,
   CheckCheck,
@@ -49,11 +52,11 @@ import { importedOptionColor } from "../../shared/databaseCsv";
 import type { VisualTagChoice, VisualTagRegion } from "../../shared/visualTags";
 import { useBrowse, ViewerStrip, type BrowseItem, type BrowseList } from "./ViewerStrip";
 import type { Commands, ImageAnnotation, ImageAsset, RecordRow } from "../../shared/imago";
-import type { WorkshopOp } from "../../shared/workshop";
+import { recipeOps, type RecipeId, type WorkshopOp } from "../../shared/workshop";
 import { useT } from "../i18n";
 import { DetailSearchPanel, type DetailQuery } from "./DetailSearchPanel";
 import { Button, Spinner } from "./ui";
-import { MIN_CROP, validCrop, type Region } from "../../shared/imageRotation";
+import { MIN_CROP, assetView, shownCrop, validCrop, type FlipAxis, type Region } from "../../shared/imageRotation";
 import { decodeMultiSelect, type DatabaseColumn } from "../../shared/databases";
 import { heritageDictionaryOptions, heritageScheme, isHeritageColumn, isHeritageDictionarySource, typology } from "../../shared/heritage";
 import { useHeritage } from "../heritageStore";
@@ -188,12 +191,13 @@ function dragCrop(start: Region, grip: Grip, dx: number, dy: number, origin: { x
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-type InspectMode = "none" | "contrast" | "clahe" | "invert" | "gray" | "edges" | "falsecolor";
+type InspectMode = "none" | "contrast" | "clahe" | "invert" | "positive" | "gray" | "edges" | "falsecolor";
 const INSPECT_MODES: [InspectMode, string, string][] = [
   ["none", "Imagen normal", "La imagen tal como es."],
   ["contrast", "Más contraste", "Separa más los claros de los oscuros."],
   ["clahe", "Contraste local", "Realza el detalle en sombras y luces a la vez: ayuda a leer inscripciones y rótulos."],
   ["invert", "Negativo", "Invierte los tonos: positiva un negativo escaneado o deja ver lo que se pierde en las sombras."],
+  ["positive", "Positivado", "Convierte un negativo escaneado en positivo: invierte los tonos y ajusta los niveles para recuperar negros y blancos."],
   ["gray", "Blanco y negro", "Quita el color o el tono sepia."],
   ["edges", "Bordes", "Dibuja los contornos: deja ver retoques, letras borradas o perfiles."],
   ["falsecolor", "Falso color", "Pinta cada nivel de gris de un color: distingue tonos casi iguales."],
@@ -204,6 +208,19 @@ const INSPECT_OPS: Partial<Record<InspectMode, WorkshopOp[]>> = {
   edges: [{ tool: "edges", strength: 60 }],
   falsecolor: [{ tool: "falsecolor", palette: "thermal" }],
 };
+/** Modes whose operations depend on the image (its tones): a recipe of the Editor, as it would apply it. */
+const INSPECT_RECIPES: Partial<Record<InspectMode, RecipeId>> = { positive: "negative" };
+/**
+ * Where an inspection mode shows: over the whole image, or inside a round or
+ * square lens that follows the pointer, of a width set with a slider.
+ */
+type InspectArea = "full" | "circle" | "square";
+const INSPECT_AREAS: [InspectArea, string, string][] = [
+  ["full", "Imagen completa", "El modo se aplica a toda la imagen."],
+  ["circle", "Lupa circular", "El modo se ve dentro de un círculo que sigue al puntero; el resto de la imagen queda como es."],
+  ["square", "Lupa cuadrada", "El modo se ve dentro de un cuadrado que sigue al puntero; el resto de la imagen queda como es."],
+];
+const LENS_SIZE = { min: 80, max: 640, step: 10, initial: 260 };
 
 export function ImageViewer({
   row,
@@ -469,6 +486,11 @@ export function ImageViewer({
   const [inspectOpen, setInspectOpen] = useState(false);
   const [inspectView, setInspectView] = useState<{ key: string; url: string } | null>(null);
   const [inspectBusy, setInspectBusy] = useState(false);
+  const [inspectArea, setInspectArea] = useState<InspectArea>("full");
+  const [lensSize, setLensSize] = useState(() => {
+    const saved = Number(localStorage.getItem("imago.viewerLensSize"));
+    return Number.isFinite(saved) && saved >= LENS_SIZE.min && saved <= LENS_SIZE.max ? saved : LENS_SIZE.initial;
+  });
   const inspectTrigger = useRef<HTMLButtonElement>(null);
   const layerTrigger = useRef<HTMLButtonElement>(null);
   const firstLayer = useRef<HTMLButtonElement>(null);
@@ -478,7 +500,8 @@ export function ImageViewer({
   /** The crop being edited, as fractions of the whole turned image. */
   const [cropping, setCropping] = useState<Region | null>(null);
   const cropDrag = useRef<{ grip: Grip; start: Region; from: { x: number; y: number } } | null>(null);
-  const savedCrop = image ? validCrop(image.metadata?.imagoCrop) : null;
+  // Drawn over the whole image as shown, mirrored like it.
+  const savedCrop = image ? shownCrop(assetView(image.metadata)) : null;
   /** The shown image could not be loaded (its original moved, say). */
   const [loadFailed, setLoadFailed] = useState(false);
   /** A crop being saved: the bar waits instead of taking more clicks. */
@@ -713,13 +736,18 @@ export function ImageViewer({
   const imageRevision = image?.revision;
   const imageSrc = imageId ? src(imageId, imageRevision, cropping ? "full" : "preview") : undefined;
   // The modes that need the workshop's engine are drawn over the image, the same size.
-  const inspectKey = imageId && INSPECT_OPS[inspect] ? `${imageId}|${imageRevision}|${inspect}` : null;
+  const inspectKey = imageId && (INSPECT_OPS[inspect] || INSPECT_RECIPES[inspect]) ? `${imageId}|${imageRevision}|${inspect}` : null;
   useEffect(() => {
     if (!inspectKey || !imageId) return;
     let live = true;
     setInspectBusy(true);
-    void window.imago
-      .call("workshopPreview", { session: "inspect", assetId: imageId, versionId: null, ops: INSPECT_OPS[inspect]!, maxSide: 2400 })
+    const recipe = INSPECT_RECIPES[inspect];
+    void (async () => {
+      const ops = recipe
+        ? recipeOps(recipe, await window.imago.call("workshopAnalyze", { assetId: imageId, versionId: null }))
+        : INSPECT_OPS[inspect]!;
+      return window.imago.call("workshopPreview", { session: "inspect", assetId: imageId, versionId: null, ops, maxSide: 2400 });
+    })()
       .then((r) => live && setInspectView({ key: inspectKey, url: `imago://workshop/${r.name}` }))
       .catch(() => live && setInspect("none"))
       .finally(() => live && setInspectBusy(false));
@@ -727,7 +755,68 @@ export function ImageViewer({
       live = false;
     };
   }, [inspectKey, imageId, inspect]);
-  const inspectFilter = cropping ? undefined : INSPECT_FILTERS[inspect];
+  // A lens shows the mode only around the pointer, over the image as it is.
+  const lens = inspect !== "none" && inspectArea !== "full" && !cropping;
+  const inspectFilter = cropping || lens ? undefined : INSPECT_FILTERS[inspect];
+  const inspectLayerSrc = cropping || inspect === "none" ? undefined
+    : inspectView && inspectView.key === inspectKey ? inspectView.url
+      : lens && INSPECT_FILTERS[inspect] ? imageSrc : undefined;
+  const inspectLayer = useRef<HTMLImageElement>(null);
+  const lensRing = useRef<HTMLDivElement>(null);
+  const lensPoint = useRef<{ x: number; y: number } | null>(null);
+  const viewNow = useRef(view);
+  useLayoutEffect(() => {
+    viewNow.current = view;
+  }, [view]);
+  /** Moves the lens to the pointer (or hides it when the pointer is away), without rendering the viewer. */
+  const placeLens = useCallback(() => {
+    const layer = inspectLayer.current,
+      ring = lensRing.current,
+      at = lensPoint.current,
+      stageBox = stage.current?.getBoundingClientRect();
+    if (!lens) {
+      if (layer) layer.style.clipPath = "";
+      return;
+    }
+    if (!at || !stageBox) {
+      if (layer) layer.style.clipPath = "inset(100%)";
+      if (ring) ring.hidden = true;
+      return;
+    }
+    const sx = at.x - stageBox.left,
+      sy = at.y - stageBox.top,
+      x = sx - viewNow.current.x,
+      y = sy - viewNow.current.y,
+      r = lensSize / 2;
+    if (layer)
+      layer.style.clipPath = inspectArea === "circle"
+        ? `circle(${r}px at ${x}px ${y}px)`
+        : `polygon(${x - r}px ${y - r}px, ${x + r}px ${y - r}px, ${x + r}px ${y + r}px, ${x - r}px ${y + r}px)`;
+    if (ring) {
+      ring.hidden = false;
+      ring.style.transform = `translate(${sx - r}px, ${sy - r}px)`;
+    }
+  }, [lens, lensSize, inspectArea]);
+  useLayoutEffect(placeLens, [placeLens, view, inspectLayerSrc, natural]);
+  useEffect(() => {
+    if (!lens || !stageElement) return;
+    const move = (event: PointerEvent) => {
+      lensPoint.current = { x: event.clientX, y: event.clientY };
+      placeLens();
+    };
+    const leave = () => {
+      lensPoint.current = null;
+      placeLens();
+    };
+    stageElement.addEventListener("pointermove", move);
+    stageElement.addEventListener("pointerdown", move);
+    stageElement.addEventListener("pointerleave", leave);
+    return () => {
+      stageElement.removeEventListener("pointermove", move);
+      stageElement.removeEventListener("pointerdown", move);
+      stageElement.removeEventListener("pointerleave", leave);
+    };
+  }, [lens, stageElement, placeLens]);
   const thumbSrc = imageId && !cropping ? src(imageId, imageRevision, "thumb") : undefined;
   const [loadedThumb, setLoadedThumb] = useState<string>();
   const imageElement = useRef<HTMLImageElement>(null);
@@ -1282,6 +1371,19 @@ export function ImageViewer({
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  /** A reflection kept with the image, like a turn; its annotations follow it. */
+  const flip = async (axis: FlipAxis) => {
+    if (!image) return;
+    setError(null);
+    try {
+      await window.imago.call("flipImage", { id: image.id, axis });
+      setDraft(null);
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
   /** Centre a region and zoom to it. */
   const focus = (a: { x: number; y: number; w: number; h: number }) => {
     const box = stage.current?.getBoundingClientRect();
@@ -1587,6 +1689,26 @@ export function ImageViewer({
               </button>
               <button
                 type="button"
+                aria-label={t("Reflejar en horizontal")}
+                data-tooltip={t("Reflejar en horizontal: cambia la izquierda por la derecha, como en un espejo. El original no se modifica.")}
+                data-testid="viewer-flip-horizontal"
+                disabled={!image}
+                onClick={() => void flip("horizontal")}
+              >
+                <FlipHorizontal2 size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label={t("Reflejar en vertical")}
+                data-tooltip={t("Reflejar en vertical: cambia arriba por abajo. El original no se modifica.")}
+                data-testid="viewer-flip-vertical"
+                disabled={!image}
+                onClick={() => void flip("vertical")}
+              >
+                <FlipVertical2 size={15} />
+              </button>
+              <button
+                type="button"
                 aria-label={t("Recortar")}
                 data-tooltip={t("Recortar la imagen a tu gusto. El original no se modifica.")}
                 data-testid="viewer-crop"
@@ -1785,6 +1907,44 @@ export function ImageViewer({
                     {inspect === mode && <Check size={15} aria-hidden="true" />}
                   </button>
                 ))}
+                <div className="viewer-inspect-area" role="group" aria-label={t("Zona")}>
+                  <span>{t("Zona")}</span>
+                  <div className="viewer-inspect-areas">
+                    {INSPECT_AREAS.map(([area, label, tooltip]) => (
+                      <button
+                        key={area}
+                        type="button"
+                        aria-pressed={inspectArea === area}
+                        data-tooltip={t(tooltip)}
+                        data-testid={`viewer-inspect-area-${area}`}
+                        onClick={() => setInspectArea(area)}
+                      >
+                        {area === "full" ? <Maximize size={14} aria-hidden="true" /> : area === "circle" ? <Circle size={14} aria-hidden="true" /> : <Square size={14} aria-hidden="true" />}
+                        <span>{t(label)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {inspectArea !== "full" && (
+                    <label className="viewer-inspect-size">
+                      <span>{t(inspectArea === "circle" ? "Diámetro" : "Lado")}</span>
+                      <input
+                        type="range"
+                        min={LENS_SIZE.min}
+                        max={LENS_SIZE.max}
+                        step={LENS_SIZE.step}
+                        value={lensSize}
+                        data-testid="viewer-inspect-size"
+                        onChange={(event) => {
+                          const size = Number(event.target.value);
+                          setLensSize(size);
+                          localStorage.setItem("imago.viewerLensSize", String(size));
+                        }}
+                      />
+                      <output>{lensSize} px</output>
+                    </label>
+                  )}
+                  {inspectArea !== "full" && inspect === "none" && <small className="muted">{t("Elige un modo de arriba para verlo dentro de la lupa.")}</small>}
+                </div>
                 {onWorkshop && image && (
                   <button type="button" className="viewer-inspect-workshop" onClick={() => onWorkshop(image.id)} data-testid="viewer-open-workshop">
                     <span>{t("Tratar en el Editor…")}</span>
@@ -1832,13 +1992,29 @@ export function ImageViewer({
                 }
               />
             )}
-            {image && natural && !cropping && inspectView && inspectView.key === inspectKey && (
+            {image && natural && inspectLayerSrc && (
               <img
+                ref={inspectLayer}
                 className="viewer-image viewer-inspect-layer"
-                src={inspectView.url}
+                src={inspectLayerSrc}
                 alt=""
                 draggable={false}
-                style={{ width: natural.w * view.scale, height: natural.h * view.scale, transform: `translate(${view.x}px, ${view.y}px)` }}
+                data-testid="viewer-inspect-layer"
+                style={{
+                  width: natural.w * view.scale,
+                  height: natural.h * view.scale,
+                  transform: `translate(${view.x}px, ${view.y}px)`,
+                  filter: lens && inspectLayerSrc === imageSrc ? INSPECT_FILTERS[inspect] : undefined,
+                }}
+              />
+            )}
+            {image && natural && lens && (
+              <div
+                ref={lensRing}
+                className={`viewer-inspect-lens is-${inspectArea}`}
+                data-testid="viewer-inspect-lens"
+                hidden
+                style={{ width: lensSize, height: lensSize }}
               />
             )}
             {!natural && !loadFailed && thumbSrc && (
