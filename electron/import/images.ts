@@ -403,11 +403,19 @@ export type PreparedImage = {
 };
 const ORIGINAL_VIEW: ImageView = { rotation: 0, crop: null };
 /**
- * The image as the researcher sees it: oriented by its EXIF tag, then turned
- * and cropped as framed in Imago. Callers must not rotate it again (sharp
- * keeps only one explicit rotation per pipeline).
+ * The image as the researcher sees it: oriented by its EXIF tag, then turned,
+ * cropped and mirrored as framed in Imago. Callers must not rotate it again
+ * (sharp keeps only one explicit rotation per pipeline).
  */
 export async function orientedImage(file: string, view: ImageView = ORIGINAL_VIEW): Promise<Sharp> {
+  const image = await framedImage(file, view);
+  if (!view.mirror) return image;
+  // sharp mirrors before or after a turn and a crop depending on which are
+  // set: the framed pixels are mirrored on their own, so the order is fixed.
+  const { data, info } = await image.raw({ depth: "uchar" }).toBuffer({ resolveWithObject: true });
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels as 1 | 2 | 3 | 4 } }).flop();
+}
+async function framedImage(file: string, view: ImageView): Promise<Sharp> {
   const source = await imagePipeline(file);
   const image = source.clone().rotate();
   if (view.rotation) image.rotate(view.rotation);

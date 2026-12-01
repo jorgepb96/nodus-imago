@@ -84,7 +84,7 @@ const CONTENT_WRITES = new Set([
   "notionImport", "nodusImport", "restore", "_restoreBackup", "reviewProposals",
   "undo", "redo", "addColumn", "updateColumn", "deleteColumn", "saveOptions", "deleteImage",
   "convertColumn", "duplicateColumn", "reorderColumns",
-  "deleteImages", "reassignImage", "reassignImages", "relinkImage", "rotateImage", "cropImage", "setPrimary",
+  "deleteImages", "reassignImage", "reassignImages", "relinkImage", "rotateImage", "flipImage", "cropImage", "setPrimary",
   "automationRun", "renameDatabase", "rebuildText", "annotationSave", "annotationDelete", "heritageAddToRows", "neighbourSuggestionsApply", "iiifImport", "_tropyImport",
   "setLinkDetails", "setRelationPlace", "imageOrigin", "visualTagSave", "visualTagDelete", "visualTagReview", "visualTagUndo", "visualTagRedo", "visualTagDictionary", "visualTagApplySuggestions", "convertToRelation", "pairRelation", "createWorkFromFamily",
 ]);
@@ -805,6 +805,8 @@ export class Service {
         return this.repo.reassignImages(input.ids, input.rowId, input.columnId);
       case "rotateImage":
         return this.repo.rotateImage(input.id, input.direction);
+      case "flipImage":
+        return this.repo.flipImage(input.id, input.axis);
       case "cropImage": {
         const a = this.repo.asset(input.id);
         return this.repo.cropImage(input.id, input.crop, await orientedDimensions(a.original_path));

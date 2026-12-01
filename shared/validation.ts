@@ -1209,6 +1209,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   relinkImage: z.object({ id }).strict(),
   rotateImage: z.object({ id, direction: z.enum(["left", "right"]) }).strict(),
+  flipImage: z.object({ id, axis: z.enum(["horizontal", "vertical"]) }).strict(),
   cropImage: z
     .object({
       id,

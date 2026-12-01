@@ -134,7 +134,7 @@ try {
   const heritageTab = tabs.getByRole("tab", { name: "Patrimonio", exact: true });
   assert.equal(await annotationTab.getAttribute("aria-selected"), "true");
   assert.equal(await tagTab.textContent(), "");
-  assert.equal(await tagTab.getAttribute("data-tooltip"), "Etiquetas");
+  assert.match(await tagTab.getAttribute("data-tooltip"), /^Etiquetas · Arrastra para cambiar el orden/);
   await annotationTab.press("ArrowRight");
   await viewer.getByRole("tabpanel", { name: "Etiquetas", exact: true }).waitFor();
   assert.match(await tagTab.textContent(), /Etiquetas/);
