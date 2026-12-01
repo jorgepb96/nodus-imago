@@ -8359,6 +8359,21 @@ body:has(.tour-layer.is-tutorial) .record-image-tools {
   font-weight: 600;
 }
 .viewer-side-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Side tabs can be dragged into another order; a bar marks where the dragged one lands. */
+.viewer-side-tabs button { position: relative; }
+.viewer-side-tabs button.is-dragged { opacity: .45; }
+.viewer-side-tabs button.is-drop-before::before,
+.viewer-side-tabs button.is-drop-after::after {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: "";
+}
+.viewer-side-tabs button.is-drop-before::before { left: -4px; }
+.viewer-side-tabs button.is-drop-after::after { right: -4px; }
 .viewer-side-tab-count {
   min-width: 17px;
   padding: 0 5px;
