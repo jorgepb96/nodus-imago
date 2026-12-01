@@ -185,7 +185,8 @@ try {
     return true;
   }, csvTarget);
   await circulation.getByTestId("circulation-export").click();
-  await poll(async () => !!(await fs.stat(csvTarget).catch(() => null)), "CSV saved");
+  // The file exists before its text is written (on Windows it can still read empty): wait for the header.
+  await poll(async () => /Momento/.test(await fs.readFile(csvTarget, "utf8").catch(() => "")), "CSV saved");
   const csvText = await fs.readFile(csvTarget, "utf8");
   assert.match(csvText, /Momento.*Fecha de la copia.*Obra/);
   assert.match(csvText, /Toma.*Vista de Toledo/);

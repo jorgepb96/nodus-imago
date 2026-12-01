@@ -34,6 +34,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.13.1",
+    date: "2026-12-01",
+    highlights: [
+      {
+        scope: "visual",
+        category: "fix",
+        es: "Las etiquetas, anotaciones y marcas de patrimonio ya no quedan ocultas detrás de la imagen con algunos modos de Inspeccionar (Positivado, Contraste local, Bordes, Falso color) ni dentro de la lupa.",
+        en: "Tags, notes and heritage marks no longer hide behind the image with some Inspect modes (Positive, Local contrast, Edges, False colour) or inside the lens.",
+        fr: "Les étiquettes, annotations et marques de patrimoine ne sont plus masquées derrière l'image avec certains modes d'Inspecter (Positif, Contraste local, Contours, Fausses couleurs) ni dans la loupe.",
+      },
+    ],
+  },
+  {
     version: "0.13.0",
     date: "2026-12-01",
     highlights: [
