@@ -132,6 +132,17 @@ jobs:
           fi
           echo "CC=clang-15" >> "$GITHUB_ENV"
           echo "CXX=clang++-15" >> "$GITHUB_ENV"
+      # A native module without a prebuilt binary is compiled by node-gyp,
+      # which needs distutils: better-sqlite3's git checkout prepares sqlite3
+      # with an old node-gyp, and the runner's newest Python has no distutils.
+      # Give node-gyp a Python with setuptools, which provides it.
+      - uses: actions/setup-python@v6
+        id: gyp-python
+        with: { python-version: "3.12" }
+      - shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check setuptools
+          echo "npm_config_python=${{ steps.gyp-python.outputs.python-path }}" >> "$GITHUB_ENV"
       - run: npm ci
       # Typecheck, lint, unit and desktop tests run in the quality gate.
       - run: npm run build
