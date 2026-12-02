@@ -12,11 +12,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-6d28d9" alt="License: AGPL-3.0-only"></a>
 </p>
 
-Nodus Imago is an open-source desktop application for historians, art historians and archivists who work with photographs, engravings and other images. It keeps your images and their catalogue records together, and helps you date, compare, search and analyse them.
+Nodus Imago is a free, open-source desktop application developed by Jorge Pérez Burgueño for research with historical photographs, engravings and other visual sources. Each researcher can build a database with fields suited to their collection. Imago indexes both the catalogue text and the images, so you can search by words or by what a photograph shows.
 
-Everything stays on your computer. There is no account and no server. AI features can run locally, and external providers are used only if you turn them on. Imago is part of the [Nodus](https://github.com/jorgepb96/nodus) family and works on its own.
+Your collections are stored on your computer. You can start without an account and choose whether to use local AI models or an external provider. Imago is part of the [Nodus](https://github.com/jorgepb96/nodus) family and works on its own.
 
-The interface is available in Spanish, English and French; you can change the language at any time in Settings.
+The interface is available in Spanish, English and French. You can change the language in Settings.
 
 ## Install Nodus Imago
 
@@ -42,63 +42,74 @@ Imago checks for new versions and installs them when you choose to; in **Setting
 
 ### 1. Catalogue your collection
 
-Every image has a record with the fields you choose: text, dates, places, people and tags, edited in the table, the gallery or the record. Bring in CSV, Notion, Nodus, Tropy or IIIF; images find their records by file name and originals are never modified. Dates stay as cataloguers write them (“c. 1860”, “[1930]”, “1950s”, “1939–1949”) and Imago reads their period and certainty.
+Choose the fields that matter to your study and edit them in the table, gallery or individual record. You can describe, date and locate an image, record its attribution and source, and classify it by subject. Write historical dates as you would in a catalogue, for example “c. 1860”, “[1930]”, “1950s” or “1939–1949”. Imago interprets those dates and periods for filters and timelines.
+
+Import records from CSV, Notion, Nodus, Tropy or IIIF. Imago can match image files to catalogue records by file name.
 
 ![A gallery of nineteenth-century photographs by Jean Laurent in Nodus Imago](docs/screenshots/readme-gallery.png)
 
-### 2. Describe and tag with AI, under your supervision
+### 2. Examine and annotate images
 
-An AI model describes images, tags them with your own vocabulary or transcribes backs, stamps and inscriptions, one record or thousands. You choose the model and the instructions, see each result appear in its cell, and undo what you do not want; batch automations wait as proposals until you approve them. Models can run on your computer or with the provider you choose.
+Zoom in to read an inscription or inspect a small detail. In the viewer, choose **Inspect › Positive** to view part of a scanned negative through the magnifier, or apply the view to the whole image. Use **Annotate** to attach a note to a specific region. Click a saved annotation to return to the detail or search for it in other photographs. Use ← and → to move through the photo strip and ↑ and ↓ to focus each tag, annotation or heritage element in the open tab. Use the wheel or trackpad to move around a large image, the zoom controls or ⌘/Ctrl with + and − to zoom, and 0 to fit the image again.
 
-In the image viewer, use **Tags** to mark regions with multiple labels from a dictionary and filter the photo strip to images still awaiting review for that dictionary. A vision model suggests boxes and labels, drawn in each tag's own colour, for you to adjust and approve; Imago remembers the model you chose. **Queue** the next 5 to 100 unreviewed images and they are analysed in the background: their suggestions are waiting, ready to review, when you reach each photograph. Selecting an external model sends the photo and active dictionary to that provider when you request suggestions. Full `.imago` backups preserve saved tags, pending suggestions, annotations and heritage marks with their positions.
+With **Tagging**, draw a region around a person, a vehicle, a motif or any other element you want to study. Give it one or more labels from a dictionary you define for the collection. A visual tag property can reuse an existing vocabulary, distinguish images awaiting review from those reviewed with no tags, and count appearances in filters, statistics and the methodology report.
 
-![AI models chosen by task, all running locally](docs/screenshots/readme-settings.png)
+### 3. Identify and map heritage
 
-### 3. Identify heritage and find it by sight
-
-A **Heritage** property turns the monuments, buildings, streets and artworks in your photographs into identified elements: linked to Wikidata, with coordinates, a typology with icons (religious, civil, defensive…) and what each one is part of. Imago identifies a whole list in the background, with Wikidata and OpenStreetMap, and keeps every proposal for you to review. Mark an element on the photograph — straight from its card in the side panel, with a point or a rectangle — ask a vision model which ones appear, or select a detail and find it in every other image.
+A **Heritage** property links the monuments, buildings, streets and artworks shown in your photographs to their own records. You can link an element to Wikidata, record its coordinates and type, and specify the ensemble it belongs to. Place a point or draw a rectangle to mark the element on the photograph. Imago can also look up a list of elements in Wikidata and OpenStreetMap and present matches for you to review.
 
 ![Heritage records: the Court of the Lions linked to Wikidata, with its typology, coordinates and the ensemble it is part of](docs/screenshots/readme-heritage.png)
 
-### 4. Place everything on the map
-
-Place records with OpenStreetMap maps and a built-in gazetteer that works offline, including the direction the camera faced. Show photographs where they were taken or where the monument they show stands, see one point per heritage element, find photographs taken from the same spot, and compare them with present-day views from Wikimedia Commons.
+Use the built-in offline gazetteer to locate the photograph and record where the camera was pointing. On the OpenStreetMap view, you can plot camera locations or heritage elements and find photographs taken from the same spot.
 
 ![The photographs of the collection placed on an OpenStreetMap map](docs/screenshots/readme-map.png)
 
-### 5. Measure the collection
+### 4. Search and compare photographs
 
-Frequencies, cross-tabs with chi-square and Cramér’s V, co-occurrence, trends and networks, by heritage element, type or group, always over the records your filters show. The timeline draws periods as recorded, and the Agreement tool compares several AI models with your own classification.
+Search for exact words, describe a scene such as “procession with lanterns”, or search with an image or selected detail. The visual map groups photographs by visual similarity.
+
+Use **Variants** to find other prints, scans or crops of the same photograph and gather them into a photographic work with a shared photographer, date and place. Use the **comparison table** to inspect up to six images side by side with synchronised zoom, or overlay two of them.
+
+With **Then and now**, you can search Wikimedia Commons for a present-day view, align it with a historical photograph using shared points, and compare the two with a divider, transparency or a magnifier. You can also cut out a region of one photograph, superimpose it on the other and export the composition.
+
+### 5. Analyse the collection
+
+Use your catalogue to ask questions such as how many photographs show bridges or how heritage subjects vary by place and period. Calculate frequencies by heritage element, type or group over the records selected by your filters. Cross-tabulations with chi-square and Cramér’s V, co-occurrence, trends and networks let you examine relationships between fields. The timeline displays dates and periods as recorded.
 
 ![Statistics: the photographs counted by heritage group](docs/screenshots/readme-statistics.png)
 
-### 6. Image Workshop and AI image tools
+The **chat** can run calculations over the records on your computer. You can check its answers against your own catalogue. The **Agreement** tool lets you compare model classifications with your own.
+
+### 6. Review optional AI suggestions
+
+Use AI to draft descriptions, transcribe backs, stamps and inscriptions, or suggest visual tags for one image or a batch. You choose the model and its instructions. Review and edit drafts in their fields. In the viewer, adjust the suggested regions and choose which tags to save. Batch automations wait for approval.
+
+Use the photo strip to find images still awaiting review. **Queue** can prepare suggestions for the next 5 to 100 images in the background. Imago remembers the vision model you chose. With an external model, requesting suggestions sends the photograph and active dictionary to the selected provider. You can also ask a vision model to suggest heritage elements.
+
+![AI models chosen by task, all running locally](docs/screenshots/readme-settings.png)
+
+### 7. Prepare copies with image tools
 
 Use the **Image Workshop** to adjust tones, remove print halftones, crop or correct a curved book page. Apply a recipe, compare the result with its source and save a separate version. Exports can include XMP metadata and a JSON edit history.
 
 **AI Upscaling** enlarges whole images or selected regions by 2× or 4×, individually or in batches. Download Kandinsky ImageSR 2.0 for local processing, or choose an online model from fal.ai, Replicate or Stability AI. Imago estimates costs when it has pricing for the model and records the upscaling settings in the methodology report.
 
-Use **AI Restoration** to repair stains, cracks, folds and missing corners, or **AI Colourising** to colourise a black-and-white photograph. Both offer compatible image models from Google Gemini, OpenAI and OpenRouter, alongside specialised models from fal.ai and Replicate. Work on the whole image or on a zone you draw; the zone is pasted back in place and the rest of the image does not change. Each result is saved as a new version, the original file is never modified, and you can use an “AI modified” watermark on downloads.
+Use **AI Restoration** to repair stains, cracks, folds and missing corners, or **AI Colourising** to colourise a black-and-white photograph. Both offer compatible image models from Google Gemini, OpenAI and OpenRouter, alongside specialised models from fal.ai and Replicate. Work on the whole image or draw a region to treat. Imago pastes a treated region back in place and saves each result as a separate version of the original. Exports can carry an “AI modified” watermark.
 
-When colourising, Imago keeps the lightness and detail of the starting image and takes only the colour from the model. Repairs keep the tone of black-and-white and sepia photographs, and results that come back shifted or zoomed are realigned. With models that accept instructions, you can preview the prompt and choose which notes or record fields to send. Each version is compared with its source and marked as faithful, retouched or heavily retouched; the **Changes** view highlights in red what differs.
+With **Keep the light and detail** enabled, colourising takes the colour from the model and retains the lightness and detail of the starting image. Repairs keep the tone of black-and-white and sepia photographs, and results that come back shifted or zoomed are realigned. With models that accept instructions, you can preview the prompt and choose which notes or record fields to send. Each version is compared with its source and marked as faithful, retouched or heavily retouched; the **Changes** view highlights in red what differs.
 
 ![A damaged glass-plate portrait, half original and half repaired, next to the same portrait half repaired and half colourised](docs/screenshots/readme-restoration.png)
 
-**Limitations.** With heavy damage the model may redraw faces, hands or lettering differently from the original; the check flags these versions but cannot recover what was lost. Colours are an estimate, not historical evidence, and a toned print may be taken for black and white. Restoration requires an API key from one of these providers, and the image or zone is sent to the selected provider, together with any context you choose to include for a model that accepts instructions. Restored copies do not replace the original as a source.
+**Limitations.** With heavy damage the model may redraw faces, hands or lettering differently from the original. Use the changes flagged in the comparison to assess the result. Compare proposed colours with historical sources and check details added by upscaling against the original. A model may interpret a toned print as black and white. Restoration requires an API key from one of these providers, and the image or zone is sent to the selected provider, together with any context you choose to include for a model that accepts instructions. Keep the original as the reference for your research.
 
-## And also
+## Publish, connect and preserve your work
 
-- **Search** by exact words, by meaning (“procession with lanterns”) or with an image; the **visual map** places every image by likeness.
-- **Variants** find the same photograph in other prints, scans and crops, and gather them into one **photographic work** that holds the photographer, date taken and place once; the **comparison table** shows up to six side by side or lays one over another.
-- **Tag what the images show**: draw a box around a person, a vehicle or a building and name it; the «Etiquetas visuales» property counts each tag's appearances, separates unreviewed images from those with nothing to tag, can borrow an existing vocabulary, and feeds filters, statistics and the methodology report.
-- **Relate** photographs to the books, people and events of other databases, in both directions: each link records the page, figure and caption where the book prints the photograph, and can be filtered, counted and cited.
-- **Clean and link**: unify values written in different ways, link people, places and subjects to Wikidata (with Getty identifiers) and Iconclass, and complete empty fields from the most similar images.
-- **Cite and publish**: citations in Chicago, ISO 690 or APA, PDF plates with numbered figures, W3C Web Annotations.
-- **Methodology report**: a PDF in the interface language that documents a study for others to reproduce or assess — the data and its fingerprint, the vocabularies, every AI model with its revision and exact instructions, what was reviewed and corrected, agreement trials, thresholds, saved views and statistics, with charts and an optional JSON annex.
-- **Ask the chat** about your databases; exact figures come from a calculation run over every record on your computer.
-- **Back up and export**: CSV, JSON or XLSX, and full `.imago` backups that can be scheduled and encrypted.
-- **A viewer made for close reading**: scroll across a large image with the mouse wheel or trackpad, and zoom with a pinch, the buttons or ⌘/Ctrl with + and − (0 fits the image again); ← and → move along the photo strip, while ↑ and ↓ step through the tags, annotations or heritage elements of the open tab, focusing each one.
-- **Guided tutorials** walk you through each task on the real interface.
+- **Relate** photographs to books, people and events in other databases. A link can record the page, figure and caption where a book reproduces the photograph and can be filtered, counted and cited.
+- **Clean and link** catalogue data. Unify values written in different ways, link people, places and subjects to Wikidata (with Getty identifiers) and Iconclass, and complete empty fields from similar images.
+- **Cite and publish** with Chicago, ISO 690 or APA citations, PDF plates with numbered figures and W3C Web Annotations.
+- **Document your method** in a PDF report in the interface language. It includes the data and its fingerprint, vocabularies, models with their revisions and instructions, review and correction records, agreement trials, thresholds, saved views and statistics, with charts and an optional JSON annex.
+- **Export catalogue data** as CSV, JSON or XLSX. Full `.imago` backups can be scheduled and encrypted, and preserve tags, pending suggestions, annotations and heritage marks with their positions.
+- **Learn in the app** with guided tutorials that walk you through each task.
 
 <table>
   <tr>
