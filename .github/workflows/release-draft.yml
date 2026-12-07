@@ -272,6 +272,20 @@ jobs:
           else
             gh release edit "$IMAGO_RELEASE_TAG" --draft=false --prerelease=false --latest
           fi
+  download-stats:
+    # Publishing with GITHUB_TOKEN does not trigger release.published workflows.
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STATS_WORKFLOW_REF: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Refresh README download counters
+        run: gh workflow run download-stats.yml --repo "$GITHUB_REPOSITORY" --ref "$STATS_WORKFLOW_REF"
   macos-intel:
     # A release published with this workflow's token does not start other
     # workflows, so Intel is started here, after publication, as its own run:
