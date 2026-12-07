@@ -1,4 +1,23 @@
 {
   "version": 1,
-  "notices": []
+  "notices": [
+    {
+      "id": "2026-12-imago-feature-survey",
+      "date": "2026-12-07",
+      "severity": "info",
+      "url": "https://docs.google.com/forms/d/e/1FAIpQLSdVzoQnL5PaEPeGZV9vUYrR-JMIeuZf7L_sCM6_B1EARORKHw/viewform?usp=publish-editor",
+      "copy": {
+        "es": {
+          "title": "¿Qué novedades te gustaría ver en Nodus Imago?",
+          "body": "Cuéntanos qué funciones, herramientas o mejoras te gustaría ver en futuras versiones de Nodus Imago. Tus sugerencias ayudarán a orientar su desarrollo.",
+          "linkLabel": "Enviar sugerencias"
+        },
+        "en": {
+          "title": "What new features would you like to see in Nodus Imago?",
+          "body": "Share the features, tools or improvements you'd like to see in future versions of Nodus Imago. Your feedback will help shape its development.",
+          "linkLabel": "Share your feedback"
+        }
+      }
+    }
+  ]
 }
