@@ -18,6 +18,17 @@ Your collections are stored on your computer. You can start without an account a
 
 The interface is available in Spanish, English and French. You can change the language in Settings.
 
+## Cite Nodus Imago
+
+Use **Cite this repository** on GitHub for APA and BibTeX, or copy the citation below for version 0.13.1.
+
+```text
+Pérez Burgueño, J. (2026). Nodus Imago (Version 0.13.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24720117
+```
+
+All versions on Zenodo
+<a href="https://doi.org/10.5281/zenodo.24290615"><img src="https://zenodo.org/badge/github/1438238390.svg" alt="DOI"></a>
+
 ## Install Nodus Imago
 
 Download the installer for your computer and open it. There is no server to configure and no account is required to begin.
@@ -169,14 +180,3 @@ Contributions require acceptance of the [Contributor License Agreement](CLA.md).
 Contributors retain ownership and grant the maintainer permission to sublicense
 and relicense their contributions, including under commercial terms. See
 [CONTRIBUTING.md](CONTRIBUTING.md#accepting-the-cla) for the acceptance process.
-
-## Cite Nodus Imago
-
-Use **Cite this repository** on GitHub for APA and BibTeX, or copy the citation below for version 0.13.1.
-
-```text
-Pérez Burgueño, J. (2026). Nodus Imago (Version 0.13.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24720117
-```
-
-All versions on Zenodo
-<a href="https://doi.org/10.5281/zenodo.24290615"><img src="https://zenodo.org/badge/github/1438238390.svg" alt="DOI"></a>
