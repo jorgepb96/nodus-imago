@@ -1,0 +1,44 @@
+{
+  "title": "Nodus Imago",
+  "description": "<p><strong>Nodus Imago</strong> is a free, open-source, local-first research application designed for the systematic study of historical photographs, engravings and other visual sources. Developed with the methodological needs of historians, digital humanities researchers, art historians, archivists and cultural heritage professionals in mind, it integrates image cataloguing, source criticism, visual exploration and quantitative analysis within a single research environment.</p><p>The software enables researchers to construct custom databases, document provenance and attribution, record uncertain historical dates, define controlled vocabularies, and annotate or classify individual regions of an image. It supports the identification and georeferencing of cultural heritage elements, the study of photographic variants and circulation through relationships between images and documentary sources, and the comparison of historical and contemporary views. Textual and semantic visual search, similarity-based retrieval, maps, timelines, frequency distributions, cross-tabulations, co-occurrence analysis and networks facilitate the exploration of large visual corpora while maintaining access to individual source records.</p><p>Optional artificial intelligence tools assist with image description, transcription, visual classification and the identification of depicted elements. Researchers can select compatible local or external models, review and correct suggestions, and compare automated classifications with manually established criteria. Image-processing tools support the preparation of derivative copies, including restoration, colourisation and upscaling, while preserving the original image as the reference for historical interpretation. Such transformations are not treated as documentary evidence of features absent from the source.</p><p>A central objective of Nodus Imago is to support transparent, critically informed and reproducible research. The application allows researchers to document classification schemes, model settings and instructions, review procedures, agreement assessments, statistical results and image transformations through methodological reports and structured exports. Interoperability with existing catalogues and standards is supported through formats and resources including CSV, JSON, XLSX, IIIF, W3C Web Annotation, Wikidata and Iconclass.</p><p>Nodus Imago runs on macOS, Windows and Linux, stores collections locally, and requires no account to begin working. Its interface is available in English, Spanish and French. Although it belongs to the Nodus Research software ecosystem, it operates as a standalone application. Its purpose is to support the researcher throughout the process of examining, contextualising and interpreting visual evidence, rather than to replace historical judgement or source criticism.</p>",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "AGPL-3.0-only",
+  "creators": [
+    {
+      "name": "Pérez Burgueño, Jorge",
+      "orcid": "0000-0002-1150-1930"
+    }
+  ],
+  "keywords": [
+    "Digital Humanities",
+    "Research Software",
+    "Visual History",
+    "Historical Photography",
+    "Visual Sources",
+    "Image Analysis",
+    "Visual Culture",
+    "Digital History",
+    "Cultural Heritage",
+    "Image Cataloguing",
+    "Computer Vision",
+    "Image Annotation",
+    "Source Criticism",
+    "Reproducible Research",
+    "Local-first Software",
+    "Open-source Software",
+    "Artificial Intelligence"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/jorgepb96/nodus-imago/blob/main/README.md",
+      "relation": "isDocumentedBy",
+      "scheme": "url"
+    },
+    {
+      "identifier": "10.5281/zenodo.21515531",
+      "relation": "references",
+      "scheme": "doi"
+    }
+  ]
+}
