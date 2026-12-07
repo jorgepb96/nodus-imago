@@ -1,0 +1,13 @@
+cff-version: "1.2.0"
+message: "If you use Nodus Imago in your research, please cite the software using these metadata."
+title: "Nodus Imago"
+authors:
+  - family-names: "Pérez Burgueño"
+    given-names: "Jorge"
+    orcid: "https://orcid.org/0000-0002-1150-1930"
+type: software
+version: "0.13.1"
+date-released: "2026-12-01"
+license: "AGPL-3.0-only"
+repository-code: "https://github.com/jorgepb96/nodus-imago"
+doi: "10.5281/zenodo.24720117"
