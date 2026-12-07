@@ -1,9 +1,9 @@
 name: Download stats
 
-# Twice a day and after every published release, count the downloads of
-# every installer and write them to the download-stats branch, which the
-# README badges read. GitHub keeps only running totals, so the branch also
-# keeps a dated history. main is never written.
+# Count installer downloads twice a day and after publication. Stable release
+# dispatches this workflow explicitly after an automated release. The README
+# badges read the totals from the download-stats branch, which also keeps a
+# dated history. main is never written.
 on:
   schedule:
     - cron: "23 6,18 * * *"
