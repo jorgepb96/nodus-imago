@@ -1,5 +1,6 @@
 import { _electron as electron } from "playwright-core";
 import fs from "node:fs/promises";
+import http from "node:http";
 import path from "node:path";
 import os from "node:os";
 import sharp from "sharp";
@@ -47,6 +48,26 @@ const launchOptions = process.env.IMAGO_E2E_EXECUTABLE
     };
 let app;
 const errors = [];
+const noticeEtag = '"e2e-notice"';
+const noticeUrl = "https://example.com/survey";
+const noticeTitle = "Encuesta de Imago";
+const feed = http.createServer((request, response) => {
+  if (request.headers["if-none-match"] === noticeEtag) {
+    response.writeHead(304, { etag: noticeEtag }).end();
+    return;
+  }
+  response.writeHead(200, { "content-type": "application/json", etag: noticeEtag });
+  response.end(JSON.stringify({ notices: [{
+    id: "e2e-notice",
+    date: "2026-12-07",
+    severity: "info",
+    url: noticeUrl,
+    copy: {
+      es: { title: noticeTitle, body: "Comparte tus sugerencias." },
+      en: { title: "Imago survey", body: "Share your feedback." },
+    },
+  }] }));
+});
 // The app rewrites the Dock icon asynchronously; on a slow runner the file can
 // still hold the previous theme when the test looks at it. Wait for the write
 // that matters instead of guessing how long it takes.
@@ -87,6 +108,8 @@ async function assertSquareDockIcon(bytes) {
   assert.equal(data[center + 3], 255);
 }
 try {
+  await new Promise((resolve, reject) => feed.once("error", reject).listen(0, "127.0.0.1", resolve));
+  env.IMAGO_ANNOUNCEMENTS_URL = `http://127.0.0.1:${feed.address().port}/announcements.json`;
   app = await electron.launch(launchOptions);
   const page = await app.firstWindow();
   if (process.platform === "darwin") {
@@ -131,6 +154,24 @@ try {
     })
     .waitFor();
   await page.screenshot({ path: "test-results/01-empty.png" });
+  await page.getByTestId("header-notifications").click();
+  const notifications = page.getByTestId("header-notifications-panel");
+  const refreshNotices = notifications.getByTestId("header-notifications-refresh");
+  const feedback = notifications.getByRole("status");
+  await refreshNotices.click();
+  assert.match(await feedback.getAttribute("data-status"), /^(updated|not-modified)$/);
+  await notifications.getByText(noticeTitle, { exact: true }).waitFor();
+  await refreshNotices.click();
+  assert.equal(await feedback.getAttribute("data-status"), "not-modified");
+  assert.equal(await app.evaluate(async ({ net }, url) => {
+    try {
+      await net.fetch(url);
+      return null;
+    } catch (error) {
+      return error.message;
+    }
+  }, env.IMAGO_ANNOUNCEMENTS_URL), "net::ERR_BLOCKED_BY_CLIENT");
+  await notifications.getByRole("button", { name: "Cerrar", exact: true }).click();
   const windowIconAlpha = await page
     .locator(".nodus-header-brand .imago-mark img")
     .evaluate(async (img) => {
@@ -670,5 +711,6 @@ try {
   throw error;
 } finally {
   if (app) await app.close();
+  if (feed.listening) await new Promise((resolve) => feed.close(resolve));
   await fs.rm(root, { recursive: true, force: true });
 }

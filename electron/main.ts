@@ -366,11 +366,13 @@ app.whenReady().then(async () => {
       .readFile(path.join(process.resourcesPath, "package-type"), "utf8")
       .then((x) => x.trim())
       .catch(() => "AppImage");
+  // Use Chromium's system proxy in a separate session so the renderer's
+  // default-session network filter does not cancel the announcement request.
+  const announcementsSession = session.fromPartition("imago-announcements", { cache: false });
   announcements = new Announcements({
     userData: app.getPath("userData"),
     version: app.getVersion(),
-    // Electron's network stack, so the system proxy applies.
-    fetch: net.fetch.bind(net) as typeof fetch,
+    fetch: announcementsSession.fetch.bind(announcementsSession) as typeof fetch,
     changed: () => window?.webContents.send("imago:changed", "announcements"),
     url: process.env.IMAGO_ANNOUNCEMENTS_URL || undefined,
     // An automated run asks no public server unless it points at its own file.
