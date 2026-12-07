@@ -34,6 +34,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.13.2",
+    date: "2026-12-07",
+    highlights: [
+      {
+        scope: "general",
+        category: "fix",
+        es: "La campana vuelve a descargar y mostrar los avisos de Nodus Imago.",
+        en: "The notification bell can download and show Nodus Imago announcements again.",
+        fr: "La cloche de notification télécharge et affiche de nouveau les annonces de Nodus Imago.",
+      },
+    ],
+  },
+  {
     version: "0.13.1",
     date: "2026-12-01",
     highlights: [
