@@ -1,8 +1,8 @@
 // Download counters of the GitHub releases, for the README table, by the
 // method of Nodus Research (scripts/github-release-downloads.mjs): one row per
 // package the README offers, all releases and the latest one apart. The
-// download-stats workflow writes the result to the download-stats branch,
-// where the README badges read it; main is never written.
+// download-stats workflow writes the result and the README badges to the
+// download-stats branch; main is never written.
 import fs from "node:fs/promises";
 import path from "node:path";
 
