@@ -1,23 +1,23 @@
 {
-  "updatedAt": "2026-12-10T18:34:36.091Z",
-  "total": 574,
+  "updatedAt": "2026-12-11T06:43:11.534Z",
+  "total": 589,
   "installers": {
-    "macosArm64": 153,
+    "macosArm64": 155,
     "macosIntel": 69,
     "windows": 65,
-    "linuxDeb": 90,
-    "linuxRpm": 87,
-    "linuxAppImage": 110
+    "linuxDeb": 94,
+    "linuxRpm": 92,
+    "linuxAppImage": 114
   },
   "latest": {
-    "total": 18,
+    "total": 32,
     "installers": {
-      "macosArm64": 5,
+      "macosArm64": 7,
       "macosIntel": 0,
       "windows": 6,
-      "linuxDeb": 2,
-      "linuxRpm": 2,
-      "linuxAppImage": 3
+      "linuxDeb": 6,
+      "linuxRpm": 6,
+      "linuxAppImage": 7
     },
     "version": "v0.13.2"
   }
