@@ -1,20 +1,20 @@
 {
-  "updatedAt": "2026-12-12T06:39:54.622Z",
-  "total": 595,
+  "updatedAt": "2026-12-12T18:32:18.626Z",
+  "total": 597,
   "installers": {
-    "macosArm64": 156,
+    "macosArm64": 157,
     "macosIntel": 69,
-    "windows": 67,
+    "windows": 68,
     "linuxDeb": 94,
     "linuxRpm": 92,
     "linuxAppImage": 117
   },
   "latest": {
-    "total": 38,
+    "total": 40,
     "installers": {
-      "macosArm64": 8,
+      "macosArm64": 9,
       "macosIntel": 0,
-      "windows": 8,
+      "windows": 9,
       "linuxDeb": 6,
       "linuxRpm": 6,
       "linuxAppImage": 10
