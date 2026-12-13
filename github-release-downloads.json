@@ -1,13 +1,13 @@
 {
-  "updatedAt": "2026-12-13T15:06:22.859Z",
-  "total": 612,
+  "updatedAt": "2026-12-13T16:21:38.782Z",
+  "total": 622,
   "installers": {
-    "macosArm64": 159,
+    "macosArm64": 162,
     "macosIntel": 69,
-    "windows": 69,
-    "linuxDeb": 98,
-    "linuxRpm": 96,
-    "linuxAppImage": 121
+    "windows": 70,
+    "linuxDeb": 100,
+    "linuxRpm": 98,
+    "linuxAppImage": 123
   },
   "latest": {
     "total": 0,
@@ -19,6 +19,6 @@
       "linuxRpm": 0,
       "linuxAppImage": 0
     },
-    "version": "v0.14.0"
+    "version": "v0.15.0"
   }
 }
