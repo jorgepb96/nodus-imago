@@ -6,7 +6,7 @@ const completions = new Map<
   {
     resolve: (v: any) => void;
     reject: (error: Error) => void;
-    onDelta?: (text: string) => void;
+    onDelta?: (text: string, reset?: boolean) => void;
   }
 >();
 const service = new Service(
@@ -40,7 +40,7 @@ service.engine.onCellStream = (delta) =>
   parentPort!.postMessage({ event: "cellStream", delta });
 parentPort!.on("message", async (message) => {
   if (message.event === "completionDelta") {
-    completions.get(message.completionId)?.onDelta?.(message.text);
+    completions.get(message.completionId)?.onDelta?.(message.text, message.reset === true);
     return;
   }
   if (message.event === "completionReply") {

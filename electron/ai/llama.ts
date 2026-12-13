@@ -328,12 +328,14 @@ export class LlamaPool {
       path.join(directory, projector.path),
       "--image-max-tokens",
       "280",
+      // Room enough that an answer is never cut: a long description or
+      // transcription ends on its own well before this (the old 512 cut them).
       "-n",
-      slot.mode === "regions" || slot.mode === "heritage" ? "2048" : "512",
+      slot.mode === "json" ? "512" : "4096",
       "--temp",
       slot.mode === "regions" ? "0.2" : "0",
       "-c",
-      slot.mode === "regions" || slot.mode === "heritage" ? "8192" : "4096",
+      slot.mode === "json" ? "4096" : "8192",
       "-t",
       threads,
       "--log-verbosity",

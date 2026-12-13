@@ -2,13 +2,17 @@
 // the same service commands as the window (and the same validation), so its
 // changes keep Imago's rules and its history: Deshacer reverts them too.
 // Write tools are offered only when the user has granted write access, and
-// each one checks that access again when it runs.
+// each one checks that access again when it runs. Administrator tools (Imago's
+// own machinery: property types, the queue, indexing, providers and models)
+// are always listed, so a model knows they exist, and refuse to run until the
+// user turns on administrator mode.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { validateCommand } from "../../shared/validation";
 import {
   COLUMN_TYPES,
   columnTypeHasOptions,
+  isAiColumn,
   DATABASE_KINDS,
   ROLLUP_FUNCTIONS,
   type DatabaseColumn,
@@ -28,9 +32,11 @@ import {
   mcpFilterValue,
   mcpMissingOptions,
   optionKey,
+  mcpAccessAllows,
   type McpAccess,
   type McpActivity,
 } from "../../shared/mcp";
+import { PROVIDERS, type ApiProvider, type ModelChoice, type ProviderModel } from "../../shared/aiConfig";
 
 export interface ImagoMcpContext {
   /** A service command (the worker in the app, the service itself in tests). */
@@ -43,7 +49,33 @@ export interface ImagoMcpContext {
   calc?: (code: string, json: string, timeoutMs: number) => Promise<CalcOutcome>;
   version: string;
   activity?: (entry: McpActivity) => void;
+  /**
+   * AI providers, which live in the main process beside the keys: which
+   * providers have a key saved, and a provider's catalogue of models.
+   */
+  ai?: {
+    keyStatus: () => { encryptionAvailable: boolean; providers: Record<string, boolean> } | Promise<{ encryptionAvailable: boolean; providers: Record<string, boolean> }>;
+    listModels: (provider: ApiProvider) => Promise<ProviderModel[]>;
+  };
 }
+
+/** What a model is told when it calls a tool its access does not cover. */
+export const MCP_ADMIN_REFUSAL =
+  "Esta herramienta es del modo administrador y el usuario no lo ha activado. Explica al usuario qué harías y que necesita activar «Administrador» en Imago → Ajustes → Servidor MCP (Imago le pedirá un código que muestra en pantalla). No pidas el código: solo se escribe en Imago.";
+const WRITE_REFUSAL =
+  "Imago no permite escribir a este cliente: el usuario solo ha concedido lectura en Ajustes → Servidor MCP.";
+
+/** The administrator tools, as imago_get_overview lists them. */
+const ADMIN_TOOLS = [
+  { name: "imago_convert_property", does: "change a property's type" },
+  { name: "imago_run_ai_properties", does: "queue AI analyses of records" },
+  { name: "imago_manage_jobs", does: "pause, resume, cancel or clear tasks" },
+  { name: "imago_queue_indexing", does: "queue indexing of images or texts" },
+  { name: "imago_list_ai_providers", does: "list AI providers, keys saved and local models" },
+  { name: "imago_list_provider_models", does: "load a provider's models" },
+  { name: "imago_list_favorite_models", does: "see the models the user starred" },
+  { name: "imago_choose_model", does: "choose the models Imago uses" },
+];
 
 /** A refusal the model can act on (a wrong name, a missing permission). */
 class ToolError extends Error {}
@@ -101,32 +133,34 @@ const textSearchSchema = z
   })
   .optional();
 
-export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, options: { write: boolean }) {
+export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, options: { access: McpAccess }) {
   const run = (command: string, input?: unknown): Promise<any> =>
     command.startsWith("_") ? ctx.call(command, input) : ctx.call(command, validateCommand(command, input));
 
   /** One tool: errors become a readable refusal, writes check access and refresh the window. */
   const handler =
-    <A,>(name: string, kind: "read" | "write", fn: (args: A) => Promise<unknown>, raw = false) =>
+    <A,>(name: string, kind: McpAccess, fn: (args: A) => Promise<unknown>, raw = false) =>
     async (args: A) => {
-      const write = kind === "write";
+      const write = kind !== "read",
+        admin = kind === "admin";
+      const entry = { tool: name, write, ...(admin ? { admin } : {}) };
+      let allowed = false;
       try {
-        if (write && ctx.access() !== "write")
-          throw new ToolError("Imago no permite escribir a este cliente: el usuario solo ha concedido lectura en Ajustes → Servidor MCP.");
+        if (!mcpAccessAllows(ctx.access(), kind)) throw new ToolError(admin ? MCP_ADMIN_REFUSAL : WRITE_REFUSAL);
+        allowed = true;
         const result = await fn(args);
-        ctx.activity?.({ at: new Date().toISOString(), tool: name, ok: true, write });
+        ctx.activity?.({ at: new Date().toISOString(), ...entry, ok: true });
         return raw ? (result as ReturnType<typeof json>) : json(result);
       } catch (error) {
         ctx.activity?.({
           at: new Date().toISOString(),
-          tool: name,
+          ...entry,
           ok: false,
-          write,
           error: String((error as Error)?.message ?? error).slice(0, 300),
         });
         return failure(error);
       } finally {
-        if (write) ctx.changed();
+        if (write && allowed) ctx.changed();
       }
     };
 
@@ -391,9 +425,17 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         },
         rollupFunctions: ROLLUP_FUNCTIONS.map((f) => f.id),
         write:
-          ctx.access() === "write"
+          ctx.access() !== "read"
             ? "Write tools are available. Each call that changes values is one step of Imago's history (imago_undo reverts it); deleting records, properties or databases cannot be undone, so ask the user first."
             : "Read only. The user can grant write access in Imago → Ajustes → Servidor MCP.",
+        administrator: {
+          enabled: ctx.access() === "admin",
+          tools: ADMIN_TOOLS,
+          note:
+            ctx.access() === "admin"
+              ? "Administrator mode is on: these tools run. They change how Imago works (property types, the task queue, indexing, the models it uses) and may start paid API work; say what you are about to do."
+              : "Administrator mode is off: these tools are listed but refuse to run. If one would help, tell the user; only they can turn it on in Imago → Ajustes → Servidor MCP, by typing a code Imago shows on screen.",
+        },
       };
     }),
   );
@@ -871,7 +913,299 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     handler("imago_list_jobs", "read", async () => ({ jobs: (await run("jobs")).slice(0, 50) })),
   );
 
-  if (!options.write) return;
+  // ── Administrator ─────────────────────────────────────────────────────────
+  // Listed whatever the access, so a model knows what it could ask for; each
+  // one refuses until the user turns on administrator mode in Settings.
+  const providerIds = Object.keys(PROVIDERS) as [ApiProvider, ...ApiProvider[]];
+  const providerSchema = z.enum(providerIds).describe("Provider id, as imago_list_ai_providers lists them.");
+  const loopback = (provider: ApiProvider, settings: any) => {
+    const base = settings.apiProfiles?.[provider]?.baseUrl || PROVIDERS[provider].baseUrl;
+    try {
+      return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(base).hostname);
+    } catch {
+      return false;
+    }
+  };
+  const favouritesOf = (settings: any, provider: ApiProvider): string[] => settings.apiProfiles?.[provider]?.models ?? [];
+  const choiceOut = (choice: ModelChoice | undefined) =>
+    choice ? { provider: choice.provider, providerLabel: choice.provider === "local" ? "Local" : PROVIDERS[choice.provider]?.label, model: choice.model } : null;
+  const localModels = async () =>
+    ((await run("status")).models as { id: string; label: string; task: string; installed: boolean; verified: boolean }[])
+      .filter((m) => m.task === "vision")
+      .map((m) => ({ id: m.id, label: m.label, installed: m.installed, verified: m.verified }));
+
+  server.registerTool(
+    "imago_convert_property",
+    {
+      title: "Change a property's type [Administrator]",
+      description:
+        "[Administrator] Converts a property to another type, keeping what each value can keep. With apply false it only reports what would change; apply true converts. Call with apply false first and tell the user what would be lost.",
+      inputSchema: { database: databaseRef, property: propertyRef, type: z.enum(COLUMN_TYPE_IDS), apply: z.boolean() },
+      annotations: DESTRUCTIVE,
+    },
+    handler("imago_convert_property", "admin", async (args: { database: string; property: string; type: string; apply: boolean }) => {
+      const detail = await resolveDatabase(args.database),
+        column = resolveProperty(detail, args.property);
+      return run("convertColumn", { id: column.id, type: args.type, apply: args.apply });
+    }),
+  );
+
+  server.registerTool(
+    "imago_run_ai_properties",
+    {
+      title: "Queue AI analyses [Administrator]",
+      description:
+        "[Administrator] Queues Imago's own AI (the models the user configured) to fill AI properties — descriptions, tags, transcriptions, AI selections — for some records or a whole database. It may use a paid API the user set up. Runs in the background: follow it with imago_list_jobs.",
+      inputSchema: {
+        database: databaseRef,
+        properties: z.array(propertyRef).min(1).max(50),
+        recordIds: z.array(z.string().min(1).max(200)).max(100000).optional().describe("All records when omitted."),
+        overwrite: z.boolean().optional().describe("Also replace cells that already have a value (default false)."),
+      },
+      annotations: WRITE,
+    },
+    handler("imago_run_ai_properties", "admin", async (args: { database: string; properties: string[]; recordIds?: string[]; overwrite?: boolean }) => {
+      const detail = await resolveDatabase(args.database);
+      const settings = await run("_settings");
+      const jobId = await run("analyze", {
+        ...(args.recordIds?.length ? { rowIds: args.recordIds } : { databaseId: detail.database.id }),
+        columnIds: args.properties.map((p) => resolveProperty(detail, p).id),
+        language: LANGUAGE_NAMES[asLanguage(settings.language)],
+        detailed: false,
+        ...(args.overwrite ? { overwrite: true } : {}),
+      });
+      return { jobId };
+    }),
+  );
+
+  server.registerTool(
+    "imago_manage_jobs",
+    {
+      title: "Manage the task queue [Administrator]",
+      description:
+        "[Administrator] Pauses, resumes or cancels a task of Imago's queue (imports, indexing, AI analyses, downloads), pauses or resumes them all, or clears finished ones from the list. imago_list_jobs gives the ids.",
+      inputSchema: {
+        action: z.enum(["pause", "resume", "cancel", "pause_all", "resume_all", "clear_finished"]),
+        jobId: z.string().min(1).max(200).optional().describe("Needed for pause, resume and cancel."),
+      },
+      annotations: WRITE,
+    },
+    handler("imago_manage_jobs", "admin", async (args: { action: string; jobId?: string }) => {
+      if (["pause", "resume", "cancel"].includes(args.action)) {
+        if (!args.jobId) throw new ToolError(`«${args.action}» necesita jobId (imago_list_jobs da los ids).`);
+        const jobs: { id: string }[] = await run("jobs");
+        if (!jobs.some((j) => j.id === args.jobId)) throw new ToolError(`No existe la tarea «${args.jobId}».`);
+        await run("controlJob", { id: args.jobId, action: args.action });
+      } else if (args.action === "pause_all") await run("pauseAllJobs");
+      else if (args.action === "resume_all") await run("resumePausedJobs");
+      else return { cleared: await run("clearJobs") };
+      const jobs: { id: string; label: string; state: string; done: number; total: number }[] = await run("jobs");
+      return { jobs: jobs.slice(0, 20).map(({ id, label, state, done, total }) => ({ id, label, state, done, total })) };
+    }),
+  );
+
+  server.registerTool(
+    "imago_queue_indexing",
+    {
+      title: "Queue indexing [Administrator]",
+      description:
+        "[Administrator] Queues indexing for semantic search of what is not indexed yet (or is out of date): the images, the records' texts, or both, for some databases or all. Uses the embedding model chosen in Imago (it may be a paid API). Runs in the background: follow it with imago_list_jobs.",
+      inputSchema: {
+        target: z.enum(["images", "texts", "all"]).describe("images: the photographs; texts: each record's own text; all: both."),
+        databases: z.array(databaseRef).max(200).optional().describe("All databases when omitted."),
+      },
+      annotations: WRITE,
+    },
+    handler("imago_queue_indexing", "admin", async (args: { target: "images" | "texts" | "all"; databases?: string[] }) => {
+      const databaseIds = args.databases?.length
+        ? await Promise.all(args.databases.map(async (d) => (await resolveDatabase(d)).database.id))
+        : undefined;
+      const jobId: string = await run("indexImages", {
+        ...(databaseIds ? { databaseIds } : {}),
+        ...(args.target === "images" ? { only: "images" } : args.target === "texts" ? { only: "records" } : {}),
+      });
+      const job = ((await run("jobs")) as { id: string; state: string; total: number; indexRows?: number | null; indexAssets?: number | null }[]).find(
+        (j) => j.id === jobId,
+      );
+      return {
+        jobId,
+        state: job?.state ?? null,
+        records: job?.indexRows ?? null,
+        images: job?.indexAssets ?? null,
+        ...(job && !job.total ? { note: "Nothing was pending: everything asked for is already indexed." } : {}),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "imago_list_ai_providers",
+    {
+      title: "AI providers [Administrator]",
+      description:
+        "[Administrator] The AI providers Imago knows, whether each has a key saved (never the key), whether it can be used now, its endpoint and the models the user starred; the local models on this computer; and the models Imago uses by default for descriptions and for classification.",
+      inputSchema: {},
+      annotations: READ,
+    },
+    handler("imago_list_ai_providers", "admin", async () => {
+      const settings = await run("_settings");
+      const keys = ctx.ai ? await ctx.ai.keyStatus() : { providers: {} as Record<string, boolean> };
+      return {
+        remoteApisAllowed: settings.remoteEnabled,
+        defaults: { description: choiceOut(settings.descriptionModel), classification: choiceOut(settings.classificationModel) },
+        embeddingModel: settings.embeddingModel,
+        providers: providerIds.map((id) => {
+          const local = loopback(id, settings),
+            keySaved = !!keys.providers[id];
+          return {
+            id,
+            label: PROVIDERS[id].label,
+            endpoint: settings.apiProfiles?.[id]?.baseUrl || PROVIDERS[id].baseUrl || null,
+            onThisComputer: local,
+            keySaved,
+            usable: local || (keySaved && settings.remoteEnabled),
+            favourites: favouritesOf(settings, id),
+          };
+        }),
+        localModels: await localModels(),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "imago_list_provider_models",
+    {
+      title: "Load a provider's models [Administrator]",
+      description:
+        "[Administrator] Loads a provider's catalogue of models, as «Cargar modelos» does in Imago's settings: id, name, whether it accepts images (vision), context length and whether the user starred it. Filter by text or to vision models.",
+      inputSchema: {
+        provider: providerSchema,
+        search: z.string().max(200).optional().describe("Only models whose id or name contains this text."),
+        visionOnly: z.boolean().optional().describe("Only models that accept images (needed to describe photographs)."),
+        limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
+      },
+      annotations: { ...READ, openWorldHint: true },
+    },
+    handler("imago_list_provider_models", "admin", async (args: { provider: ApiProvider; search?: string; visionOnly?: boolean; limit?: number }) => {
+      if (!ctx.ai) throw new ToolError("Este Imago no puede consultar catálogos de proveedores desde MCP.");
+      const settings = await run("_settings");
+      const favourites = new Set(favouritesOf(settings, args.provider));
+      const needle = args.search?.trim().toLowerCase();
+      const models = (await ctx.ai.listModels(args.provider)).filter(
+        (m) =>
+          (!needle || m.id.toLowerCase().includes(needle) || (m.name ?? "").toLowerCase().includes(needle)) &&
+          (!args.visionOnly || m.vision === true),
+      );
+      const limit = args.limit ?? 100;
+      return {
+        provider: args.provider,
+        total: models.length,
+        models: models.slice(0, limit).map((m) => ({
+          id: m.id,
+          ...(m.name && m.name !== m.id ? { name: m.name } : {}),
+          ...(m.vision !== undefined ? { vision: m.vision } : {}),
+          ...(m.imageOutput ? { imageOutput: true } : {}),
+          ...(m.contextLength ? { contextLength: m.contextLength } : {}),
+          favourite: favourites.has(m.id),
+        })),
+        truncated: models.length > limit,
+      };
+    }),
+  );
+
+  server.registerTool(
+    "imago_list_favorite_models",
+    {
+      title: "Favourite models [Administrator]",
+      description:
+        "[Administrator] The models the user starred in Imago: by provider (offered by every model selector), the image models of AI restoration and the online upscaling models; and which ones Imago uses by default.",
+      inputSchema: {},
+      annotations: READ,
+    },
+    handler("imago_list_favorite_models", "admin", async () => {
+      const settings = await run("_settings");
+      return {
+        byProvider: providerIds
+          .map((id) => ({ provider: id, label: PROVIDERS[id].label, models: favouritesOf(settings, id) }))
+          .filter((p) => p.models.length),
+        restorationImageModels: settings.favoriteImageModels ?? [],
+        upscalingModels: settings.upscale?.favorites ?? [],
+        defaults: { description: choiceOut(settings.descriptionModel), classification: choiceOut(settings.classificationModel) },
+      };
+    }),
+  );
+
+  server.registerTool(
+    "imago_choose_model",
+    {
+      title: "Choose a model [Administrator]",
+      description:
+        "[Administrator] Chooses the model Imago uses: the default for descriptions (AI text properties), the default for classification (AI selections and tags), or the model of one AI property (give database and property; model null goes back to the default). provider «local» uses a model installed on this computer (imago_list_ai_providers lists them). Imago refuses while tasks are running.",
+      inputSchema: {
+        use: z.enum(["description", "classification", "property"]),
+        provider: z.union([z.literal("local"), providerSchema]).optional().describe("Needed unless model is null."),
+        model: z.string().min(1).max(400).nullable().describe("Model id; null only for a property, to use the default again."),
+        database: databaseRef.optional(),
+        property: propertyRef.optional(),
+      },
+      annotations: WRITE,
+    },
+    handler(
+      "imago_choose_model",
+      "admin",
+      async (args: { use: "description" | "classification" | "property"; provider?: "local" | ApiProvider; model: string | null; database?: string; property?: string }) => {
+        const settings = await run("_settings");
+        let choice: ModelChoice | null = null;
+        const warnings: string[] = [];
+        if (args.model !== null) {
+          if (!args.provider) throw new ToolError("Falta provider («local» o un proveedor de imago_list_ai_providers).");
+          choice = { provider: args.provider, model: args.model.trim() };
+          if (choice.provider === "local") {
+            const local = (await localModels()).find((m) => m.id === choice!.model);
+            if (!local) throw new ToolError(`No hay un modelo local «${choice.model}». Locales: ${(await localModels()).map((m) => m.id).join(", ") || "ninguno"}.`);
+            if (!local.installed || !local.verified) throw new ToolError(`El modelo local «${choice.model}» no está instalado y verificado en este equipo.`);
+          } else {
+            const provider = choice.provider,
+              local = loopback(provider, settings);
+            if (!local && !settings.remoteEnabled) throw new ToolError("Las APIs remotas están desactivadas en Imago: el usuario debe permitirlas en Ajustes.");
+            const keys = ctx.ai ? await ctx.ai.keyStatus() : null;
+            if (!local && keys && !keys.providers[provider])
+              throw new ToolError(`${PROVIDERS[provider].label} no tiene clave guardada en Imago: el usuario debe añadirla en Ajustes → IA.`);
+            if (ctx.ai) {
+              const catalogue = await ctx.ai.listModels(provider).catch(() => null);
+              if (!catalogue) warnings.push(`No se pudo leer el catálogo de ${PROVIDERS[provider].label}; se guarda «${choice.model}» sin comprobarlo.`);
+              else {
+                const found = catalogue.find((m) => m.id === choice!.model);
+                if (!found) throw new ToolError(`${PROVIDERS[provider].label} no ofrece «${choice.model}». Usa imago_list_provider_models para ver sus modelos.`);
+                if (found.vision === false) warnings.push(`«${choice.model}» no acepta imágenes: solo podrá trabajar con el texto de los registros.`);
+              }
+            }
+          }
+        } else if (args.use !== "property") throw new ToolError("model null solo vale para una propiedad (vuelve al modelo por defecto).");
+        if (args.use === "property") {
+          if (!args.database || !args.property) throw new ToolError("Indica database y property.");
+          const detail = await resolveDatabase(args.database),
+            column = resolveProperty(detail, args.property);
+          if (!isAiColumn(column))
+            throw new ToolError(`«${column.name}» no es una propiedad de IA (tipo IA, o selección con IA activada).`);
+          await run("updateColumn", {
+            id: column.id,
+            config: {
+              ...column.config,
+              aiModel: choice ? { provider: choice.provider === "local" ? "nodus" : choice.provider, model: choice.model } : null,
+            },
+          });
+          return { property: column.name, model: choice ? choiceOut(choice) : "default", ...(warnings.length ? { warnings } : {}) };
+        }
+        const updated = await run("updateSettings", { [args.use === "description" ? "descriptionModel" : "classificationModel"]: choice });
+        return {
+          defaults: { description: choiceOut(updated.descriptionModel), classification: choiceOut(updated.classificationModel) },
+          ...(warnings.length ? { warnings } : {}),
+        };
+      },
+    ),
+  );
+
+  if (options.access === "read") return;
 
   // ── Writing ───────────────────────────────────────────────────────────────
   const valuesSchema = z
@@ -1056,21 +1390,6 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     }),
   );
 
-  server.registerTool(
-    "imago_convert_property",
-    {
-      title: "Change a property's type",
-      description:
-        "Converts a property to another type, keeping what each value can keep. With apply false it only reports what would change; apply true converts.",
-      inputSchema: { database: databaseRef, property: propertyRef, type: z.enum(COLUMN_TYPE_IDS), apply: z.boolean() },
-      annotations: DESTRUCTIVE,
-    },
-    handler("imago_convert_property", "write", async (args: { database: string; property: string; type: string; apply: boolean }) => {
-      const detail = await resolveDatabase(args.database),
-        column = resolveProperty(detail, args.property);
-      return run("convertColumn", { id: column.id, type: args.type, apply: args.apply });
-    }),
-  );
 
   server.registerTool(
     "imago_delete_property",
@@ -1306,33 +1625,6 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     }),
   );
 
-  server.registerTool(
-    "imago_run_ai_properties",
-    {
-      title: "Fill AI properties",
-      description:
-        "Queues Imago's own AI (the models the user configured) to fill AI properties — descriptions, tags, transcriptions, AI selections — for some records or a whole database. It may use a paid API the user set up. Runs in the background: follow it with imago_list_jobs.",
-      inputSchema: {
-        database: databaseRef,
-        properties: z.array(propertyRef).min(1).max(50),
-        recordIds: z.array(z.string().min(1).max(200)).max(100000).optional().describe("All records when omitted."),
-        overwrite: z.boolean().optional().describe("Also replace cells that already have a value (default false)."),
-      },
-      annotations: WRITE,
-    },
-    handler("imago_run_ai_properties", "write", async (args: { database: string; properties: string[]; recordIds?: string[]; overwrite?: boolean }) => {
-      const detail = await resolveDatabase(args.database);
-      const settings = await run("_settings");
-      const jobId = await run("analyze", {
-        ...(args.recordIds?.length ? { rowIds: args.recordIds } : { databaseId: detail.database.id }),
-        columnIds: args.properties.map((p) => resolveProperty(detail, p).id),
-        language: LANGUAGE_NAMES[asLanguage(settings.language)],
-        detailed: false,
-        ...(args.overwrite ? { overwrite: true } : {}),
-      });
-      return { jobId };
-    }),
-  );
 
   for (const [name, command] of [
     ["imago_undo", "undo"],
