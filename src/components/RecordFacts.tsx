@@ -4,12 +4,12 @@
 // image's EXIF metadata and the record's id. Shared by the record panel and
 // the record preview opened from «Buscar», so both show the same data.
 import { useEffect, useState } from "react";
-import { Pencil, Plus, Search, X } from "lucide-react";
+import { ImagePlus, Pencil, Plus, Search, X } from "lucide-react";
 import { relationHasPlace, type DatabaseColumn, type DatabaseDetail, type DatabaseKind } from "../../shared/databases";
 
 const ENTITY_KINDS: DatabaseKind[] = ["sources", "works", "people", "events"];
 import type { Provenance, RecordRow } from "../../shared/imago";
-import { Button } from "./ui";
+import { Button, Thumbnail } from "./ui";
 import { Cell } from "./Cell";
 import { LinkDetailsForm, LinkedRecords, linkSummary } from "./RelationTools";
 import { VisualTagsCell } from "./VisualTagsCell";
@@ -17,6 +17,49 @@ import { isVisualTagsColumn } from "../../shared/visualTags";
 import { BlockOutline } from "./BlockOutline";
 import type { Perform } from "./Properties";
 import { useT } from "../i18n";
+
+type ImagePropertyActions = {
+  open: (assetId: string) => void;
+  attach?: (columnId: string) => void;
+  remove: (assetId: string) => void;
+};
+
+function ImageProperty({ column, row, activeId, actions }: {
+  column: DatabaseColumn;
+  row: RecordRow;
+  activeId?: string;
+  actions: ImagePropertyActions;
+}) {
+  const t = useT();
+  const images = row.images.filter((image) => image.columnId === column.id);
+  const generated = column.type === "ai_image";
+  return (
+    <div className="record-property-images">
+      {images.length ? (
+        <ul>
+          {images.map((image) => (
+            <li key={image.id}>
+              <button type="button" className="record-property-image" aria-current={image.id === activeId ? "true" : undefined}
+                onClick={() => actions.open(image.id)}>
+                <Thumbnail id={image.id} revision={image.revision} />
+                <span>{image.fileName}</span>
+              </button>
+              <Button icon aria-label={`${t("Quitar del registro")} · ${image.fileName}`} data-tooltip={t("Quitar del registro")}
+                onClick={() => actions.remove(image.id)}>
+                <X size={14} />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : <span className="muted">{(generated && row.cells[column.id]) || "—"}</span>}
+      {!generated && actions.attach && (
+        <Button type="button" onClick={() => actions.attach?.(column.id)}>
+          <ImagePlus size={14} /> {t("Añadir imagen")}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 /**
  * A relation in the record panel: the linked records by title, each with what
@@ -193,6 +236,8 @@ export function RecordFacts({
   onChanged,
   onOptionsChanged = onChanged,
   onOpenRecord,
+  imageActions,
+  onEditVisualTags,
 }: {
   row: RecordRow;
   detail: DatabaseDetail;
@@ -206,6 +251,9 @@ export function RecordFacts({
    * same refresh as a changed value). */
   onOptionsChanged?: () => void;
   onOpenRecord?: (rowId: string) => void;
+  /** Editors for image properties when the image viewer hosts the facts. */
+  imageActions?: ImagePropertyActions;
+  onEditVisualTags?: () => void;
 }) {
   const t = useT(),
     [provenance, setProvenance] = useState<Provenance[]>([]);
@@ -229,7 +277,7 @@ export function RecordFacts({
   // Same order as the table (the database's column order) and the same
   // hidden properties, which stay reachable in a folded list.
   const hiddenSet = new Set(hidden);
-  const properties = detail.columns.filter(
+  const properties = imageActions ? detail.columns : detail.columns.filter(
     (c) => !["attachment", "files"].includes(c.type),
   );
   const shownProperties = properties.filter(
@@ -251,8 +299,13 @@ export function RecordFacts({
             onChanged={onChanged}
             onOpenRecord={onOpenRecord}
           />
+        ) : imageActions && ["attachment", "files", "ai_image"].includes(c.type) ? (
+          <ImageProperty column={c} row={row} activeId={image?.id} actions={imageActions} />
         ) : isVisualTagsColumn(c) ? (
-          <VisualTagsCell column={c} value={row.cells[c.id] ?? null} tags={row.visualTags} />
+          <>
+            <VisualTagsCell column={c} value={row.cells[c.id] ?? null} tags={row.visualTags} />
+            {onEditVisualTags && <Button type="button" onClick={onEditVisualTags}>{t("Editar etiquetas")}</Button>}
+          </>
         ) : (
           <Cell
             column={c}

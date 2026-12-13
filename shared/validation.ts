@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DATABASE_VIEWS } from "./savedViews";
+import { DATABASE_VIEWS, SAVED_VIEW_NAME_LIMIT } from "./savedViews";
 import { backupPreferencesSchema } from "./backups";
 import { updatePreferencesSchema } from "./updates";
 import { DATABASE_KINDS, isDatabaseColumnType } from "./databases";
@@ -650,7 +650,8 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .object({
       id: id.optional(),
       databaseId: id,
-      name,
+      name: z.string().trim().min(1).max(SAVED_VIEW_NAME_LIMIT),
+      copy: z.string().trim().min(1).max(40).optional(),
       view: z.enum(DATABASE_VIEWS),
       criteria: z
         .object({
@@ -661,7 +662,8 @@ export const schemas: Record<string, z.ZodTypeAny> = {
         })
         .strict(),
     })
-    .strict(),
+    .strict()
+    .refine(({ id, copy }) => !id || !copy),
   savedViewDelete: z.object({ id }).strict(),
   statisticCompute: z.object({ search: searchSchema, spec: statSpec }).strict(),
   detailSearch: z
@@ -1163,6 +1165,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   setCells: z
     .object({ cells: z.array(z.object({ rowId: id, columnId: id, value }).strict()).min(1).max(50000) })
     .strict(),
+  clearTableCells: z.object({ databaseId: id, cells: z.array(z.object({ rowId: id, columnId: id }).strict()).min(1).max(50000) }).strict(),
   deleteRows: z.object({ ids }).strict(),
   search: searchSchema,
   csvPreview: z.undefined(),
@@ -1274,9 +1277,9 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   reviewProposals: z
     .object({ ids, action: z.enum(["accept", "reject"]) })
     .strict(),
-  undo: z.object({ scope: z.enum(["all", "proposals"]) }).strict(),
-  redo: z.object({ scope: z.enum(["all", "proposals"]) }).strict(),
-  historyState: z.object({ scope: z.enum(["all", "proposals"]) }).strict(),
+  undo: z.object({ scope: z.enum(["all", "proposals"]), databaseId: id.optional(), batchId: id.optional() }).strict(),
+  redo: z.object({ scope: z.enum(["all", "proposals"]), databaseId: id.optional(), batchId: id.optional() }).strict(),
+  historyState: z.object({ scope: z.enum(["all", "proposals"]), databaseId: id.optional() }).strict(),
   credentialsStatus: z.undefined(),
   setApiKey: z
     .object({ provider: providerSchema, key: z.string().max(10000) })

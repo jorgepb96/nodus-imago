@@ -523,13 +523,14 @@ app.whenReady().then(async () => {
       // worker again queued thumbnails behind imports and indexing, and they
       // showed blank for a while. Only versioned URLs (?v=revision) are
       // remembered, so a turned or cropped image is looked up afresh.
-      const versioned = u.searchParams.has("v"),
-        cacheKey = `${parts[0]}/${parts[1]}?${u.searchParams.get("v")}`;
+      const revision = u.searchParams.get("v"),
+        versioned = revision !== null,
+        cacheKey = `${parts[0]}/${parts[1]}?${revision}`;
       let bytes: Buffer | null = null;
       const known = versioned ? assetPaths.get(cacheKey) : undefined;
       if (known) bytes = await fs.readFile(known).catch(() => null);
       if (!bytes) {
-        const local: string = await call("_asset", { id: parts[0], variant: parts[1] });
+        const local: string = await call("_asset", { id: parts[0], variant: parts[1], revision });
         bytes = await fs.readFile(local);
         if (versioned) {
           if (assetPaths.size >= 20_000) assetPaths.delete(assetPaths.keys().next().value!);
@@ -965,7 +966,7 @@ app.whenReady().then(async () => {
         // One-off lookups (new names an AI suggests). Only the names are sent.
         const data = safe as { items: { optionId: string; label: string }[] };
         const towns = await heritageFinder.towns(data.items);
-        return heritageFinder.wikidata(data.items, await interfaceLanguage(), towns);
+        return heritageFinder.wikidata(data.items, await interfaceLanguage(), towns, { includeLocations: true });
       }
       if (command === "commonsNearby") {
         // Only the place's coordinates are sent, and only when the user asks.

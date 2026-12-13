@@ -44,6 +44,7 @@ export function RecordPanel({
   onClose,
   onChanged,
   onOptionsChanged,
+  onAttachImage,
   onSimilar,
   onRestore,
   onUpscale,
@@ -67,6 +68,7 @@ export function RecordPanel({
   onChanged: () => void;
   /** A select property's options were edited from one of its cells. */
   onOptionsChanged?: () => void;
+  onAttachImage?: (columnId: string) => void;
   onSimilar: (id: string) => void;
   /** Opens the restoration workshop with this image. */
   onRestore?: (assetId: string) => void;
@@ -164,32 +166,34 @@ export function RecordPanel({
   const image = row.images[Math.min(imageIndex, row.images.length - 1)];
   // How many versions the image has, for the tab's label.
   const imageId = image?.id;
+  // The viewer owns the current image. Don't search for variants or load the covered record on every step.
+  const recordImageId = viewer || viewerOnly ? undefined : imageId;
   useEffect(() => {
     setVariantCount(null);
-    if (!imageId) return;
+    if (!recordImageId) return;
     let cancelled = false;
     void window.imago
-      .call("imageVariants", { assetId: imageId })
+      .call("imageVariants", { assetId: recordImageId })
       .then((v) => !cancelled && setVariantCount(v.members.length))
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [imageId]);
+  }, [recordImageId]);
   // The image's derived versions (workshop, restorations, upscaling), each with what was done.
   const [versions, setVersions] = useState<ImageVersion[]>([]);
   useEffect(() => {
     setVersions([]);
-    if (!imageId) return;
+    if (!recordImageId) return;
     let cancelled = false;
     void window.imago
-      .call("workshopVersions", { assetId: imageId })
+      .call("workshopVersions", { assetId: recordImageId })
       .then((v) => !cancelled && setVersions(v))
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [imageId]);
+  }, [recordImageId]);
   const annotatedRegions = imageId ? (row.annotations ?? []).filter((a) => a.assetId === imageId).length : 0;
   const taggedRegions = image?.validatedTagRegions ?? 0;
   /** A quarter turn kept with the image; its annotations turn with it. */
@@ -292,7 +296,7 @@ export function RecordPanel({
               onClick={() => setViewer("view")}
             >
               <Thumbnail
-                id={image?.width ? image.id : undefined}
+                id={image?.width ? recordImageId : undefined}
                 revision={image?.revision}
                 large
                 alt={row.title}
@@ -382,11 +386,14 @@ export function RecordPanel({
           {viewer && (
             <ImageViewer
               row={row}
-              columns={detail.columns}
+              detail={detail}
+              perform={perform}
               initialIndex={imageIndex}
               initialCrop={viewer === "crop"}
               onClose={() => (viewerOnly ? onClose() : setViewer(false))}
               onChanged={onChanged}
+              onOptionsChanged={onOptionsChanged}
+              onAttachImage={onAttachImage}
               onOpenRecord={onOpenRecord}
               onCompare={onCompare}
               onWorkshop={onWorkshop && ((assetId) => (setViewer(false), onWorkshop(assetId, null)))}
@@ -616,16 +623,18 @@ export function RecordPanel({
               )}
             </>
           )}
-          <RecordFacts
-            row={row}
-            detail={detail}
-            image={image}
-            hidden={hidden}
-            perform={perform}
-            onChanged={onChanged}
-            onOptionsChanged={onOptionsChanged}
-            onOpenRecord={onOpenRecord}
-          />
+          {!viewer && !viewerOnly && (
+            <RecordFacts
+              row={row}
+              detail={detail}
+              image={image}
+              hidden={hidden}
+              perform={perform}
+              onChanged={onChanged}
+              onOptionsChanged={onOptionsChanged}
+              onOpenRecord={onOpenRecord}
+            />
+          )}
         </div>
       </aside>
     </dialog>

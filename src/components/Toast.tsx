@@ -8,7 +8,9 @@ import { X } from "lucide-react";
 import { useT } from "../i18n";
 import { Button } from "./ui";
 
-export function Toast({ message, error, onClose }: { message: string; error: boolean; onClose: () => void }) {
+export type ToastAction = { label: string; onClick: () => void };
+
+export function Toast({ message, error, action, onClose }: { message: string; error: boolean; action?: ToastAction; onClose: () => void }) {
   const t = useT(),
     node = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -36,8 +38,9 @@ export function Toast({ message, error, onClose }: { message: string; error: boo
     };
   }, [message]);
   return (
-    <div ref={node} className={"toast " + (error ? "error" : "")} role={error ? "alert" : "status"} data-testid="toast">
-      <span>{t(message)}</span>
+    <div ref={node} className={`toast${error ? " error" : ""}${action ? " has-action" : ""}`} data-testid="toast">
+      <span role={error ? "alert" : "status"}>{t(message)}</span>
+      {action && <Button onClick={action.onClick}>{t(action.label)}</Button>}
       <Button icon aria-label={t("Cerrar")} onClick={onClose}>
         <X size={14} />
       </Button>

@@ -252,6 +252,35 @@ try {
   await page.locator("tbody tr").first().locator(".cell-images, td").first().waitFor();
   checks.push("A map point's records in a strip (next, pick), full-screen panel kept across records and back");
 
+  await (await menuFor("Granada")).getByTestId("view-color-normal-green").click();
+  await (await menuFor("Granada")).getByRole("menuitem", { name: "Duplicar vista", exact: true }).click();
+  const granadaCopy = page.getByRole("button", { name: "Granada (copia)", exact: true });
+  await granadaCopy.waitFor();
+  assert.ok((await granadaCopy.getAttribute("class")).includes("tone-normal"));
+  assert.equal(await granadaCopy.locator(".view-featured").count(), 0);
+  assert.equal(await granadaCopy.evaluate((button) => button.previousElementSibling.textContent.trim()), "Granada");
+  const saved = await call("savedViewsList", { databaseId: db.database.id });
+  const original = saved.find((view) => view.name === "Granada");
+  const duplicate = saved.find((view) => view.name === "Granada (copia)");
+  assert.notEqual(duplicate.id, original.id);
+  assert.equal(duplicate.view, original.view);
+  assert.deepEqual(duplicate.criteria, original.criteria);
+  await granadaCopy.click();
+  await poll(async () => (await total()) === 5, "duplicate uses the original filters");
+
+  await tab("Galería").click();
+  await page.getByTestId("data-source").click();
+  await page.getByTestId("data-source-option").filter({ hasText: "Solo fotos" }).click();
+  await (await menuFor("Galería")).getByTestId("view-duplicate").click();
+  await page.getByRole("button", { name: "Galería (copia)", exact: true }).click();
+  await poll(async () => (await total()) === 5, "built-in duplicate includes its data source");
+  await page.reload();
+  await page.locator(".sidebar-databases>button").filter({ hasText: db.database.name }).click();
+  await poll(async () => (await tab("Granada").getAttribute("class"))?.includes("active"), "original stays featured");
+  await granadaCopy.waitFor();
+  assert.ok((await granadaCopy.getAttribute("class")).includes("tone-normal"));
+  checks.push("The context menu duplicates saved and built-in views with their filters, tab colour and independent identity");
+
   assert.deepEqual(errors, []);
   await fs.writeFile("test-results/views-e2e.json", JSON.stringify({ status: "passed", checks, errors }, null, 2));
   console.log("Views E2E passed:", checks.join("; "));

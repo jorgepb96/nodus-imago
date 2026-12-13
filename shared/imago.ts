@@ -241,9 +241,10 @@ export type Proposal = {
 /** Which change batches an Undo or Redo button may touch. */
 export type HistoryScope = "all" | "proposals";
 /** How a change batch was made; null is a single edit. */
-export type HistoryKind = "proposals" | "cleanup" | "locate" | "link" | "ai" | null;
+export type HistoryKind = "proposals" | "cleanup" | "locate" | "link" | "ai" | "clear" | null;
 /** What the next Undo or Redo in a scope would change, shown before it runs. */
 export type HistoryStep = {
+  id: string;
   kind: HistoryKind;
   changes: number;
   columns: string[];
@@ -557,7 +558,7 @@ export type Commands = {
   statisticDelete: { input: { id: string }; result: void };
   savedViewsList: { input: { databaseId: string }; result: import("./savedViews").SavedView[] };
   savedViewSave: {
-    input: { id?: string; databaseId: string; name: string; view: import("./savedViews").DatabaseViewId; criteria: import("./savedViews").SavedViewCriteria };
+    input: { id?: string; databaseId: string; name: string; view: import("./savedViews").DatabaseViewId; criteria: import("./savedViews").SavedViewCriteria; copy?: string };
     result: import("./savedViews").SavedView;
   };
   savedViewDelete: { input: { id: string }; result: void };
@@ -1048,6 +1049,10 @@ export type Commands = {
     input: { cells: { rowId: string; columnId: string; value: string | null }[] };
     result: number;
   };
+  clearTableCells: {
+    input: { databaseId: string; cells: { rowId: string; columnId: string }[] };
+    result: { batchId: string | null; changes: number };
+  };
   deleteRows: { input: { ids: string[] }; result: void };
   search: { input: SearchInput; result: Page };
   csvPreview: { input: void; result: CsvImportPlanData | null };
@@ -1222,10 +1227,10 @@ export type Commands = {
     input: { ids: string[]; action: "accept" | "reject" };
     result: { applied: number; conflicts: number };
   };
-  undo: { input: { scope: HistoryScope }; result: number };
-  redo: { input: { scope: HistoryScope }; result: number };
+  undo: { input: { scope: HistoryScope; databaseId?: string; batchId?: string }; result: number };
+  redo: { input: { scope: HistoryScope; databaseId?: string; batchId?: string }; result: number };
   historyState: {
-    input: { scope: HistoryScope };
+    input: { scope: HistoryScope; databaseId?: string };
     result: { undo: HistoryStep | null; redo: HistoryStep | null };
   };
   mcpStatus: { input: void; result: import("./mcp").McpStatus };

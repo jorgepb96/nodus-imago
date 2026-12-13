@@ -30,7 +30,7 @@ import { importNodus } from "./import/nodus";
 import { importNotion } from "./import/notion";
 import type { CompletionRequest, EmbeddingRequest } from "./ai/apiProviders";
 import { embeddingApiMultimodal } from "../shared/embeddingApi";
-import { assetView, viewKey } from "../shared/imageRotation";
+import { assetRevision, assetView, viewKey } from "../shared/imageRotation";
 import { AutoIndexer } from "./autoIndex";
 import { Statistics } from "./db/statistics";
 import { SavedViews } from "./db/savedViews";
@@ -80,7 +80,7 @@ function singleDatabase(search: SearchInput): string {
 
 /** Commands that change what records say or which images they hold. */
 const CONTENT_WRITES = new Set([
-  "createRow", "createRows", "setCell", "setCells", "deleteRows", "csvImport", "importImages", "restorePointRestore",
+  "createRow", "createRows", "setCell", "setCells", "clearTableCells", "deleteRows", "csvImport", "importImages", "restorePointRestore",
   "notionImport", "nodusImport", "restore", "_restoreBackup", "reviewProposals",
   "undo", "redo", "addColumn", "updateColumn", "deleteColumn", "saveOptions", "deleteImage",
   "convertColumn", "duplicateColumn", "reorderColumns",
@@ -697,6 +697,8 @@ export class Service {
         })();
         return input.cells.length;
       }
+      case "clearTableCells":
+        return this.repo.clearTableCells(input);
       case "deleteRows":
         return this.repo.deleteRows(input.ids);
       case "search": {
@@ -1117,11 +1119,11 @@ export class Service {
       case "reviewProposals":
         return this.repo.reviewProposals(input.ids, input.action);
       case "undo":
-        return this.repo.undo(input.scope);
+        return this.repo.undo(input.scope, input);
       case "redo":
-        return this.repo.redo(input.scope);
+        return this.repo.redo(input.scope, input);
       case "historyState":
-        return this.repo.historyState(input.scope);
+        return this.repo.historyState(input.scope, input.databaseId);
       case "savedSearches":
         return this.repo.db
           .prepare(
@@ -1144,8 +1146,11 @@ export class Service {
           .run(input.id);
         return;
       case "_asset": {
-        const a = this.repo.asset(input.id),
-          framed = assetView(a.metadata_json),
+        const a = this.repo.asset(input.id);
+        // A late request from a previous view must not cache the new file under the old revision.
+        if (input.revision != null && input.revision !== (assetRevision(a.metadata_json) ?? ""))
+          throw new Error("La versión de la imagen ha cambiado.");
+        const framed = assetView(a.metadata_json),
           // «full»: the turned image without its crop, to edit the crop.
           view = input.variant === "full" ? { ...framed, crop: null } : framed,
           key = viewKey(view),
