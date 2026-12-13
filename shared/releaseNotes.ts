@@ -45,6 +45,20 @@ export const RELEASE_NOTES: ReleaseNote[] = [
         fr: "Le serveur MCP a un troisième mode, Administrateur, qui s'active en saisissant un code à quatre chiffres affiché par Imago. Dans ce mode, l'IA connectée peut changer le type d'une propriété, lancer des analyses d'IA, gérer la file, mettre en file l'indexation des images ou des textes, consulter les fournisseurs et leurs modèles, voir vos favoris et choisir des modèles. Dans les autres modes, elle voit ces outils mais ne peut pas les utiliser. Changer le type d'une propriété et lancer des analyses d'IA ne font plus partie de « Lecture et écriture » : ils exigent ce mode.",
       },
       {
+        scope: "catalogue",
+        category: "new",
+        es: "Selecciona celdas de la tabla como en una hoja de cálculo: arrastra sobre ellas, haz clic en la cabecera de una propiedad para toda la columna o en el borde izquierdo de un registro para toda la fila, y usa Mayúsculas para ampliar la selección. Cópialas con ⌘C o Ctrl+C (pasan a Excel, Numbers o Google Sheets), pégalas con ⌘V o Ctrl+V o vacíalas con Supr; todo se deshace de una vez.",
+        en: "Select table cells as in a spreadsheet: drag across them, click a property's header for the whole column or a record's left edge for the whole row, and use Shift to extend the selection. Copy them with ⌘C or Ctrl+C (they go into Excel, Numbers or Google Sheets), paste with ⌘V or Ctrl+V or empty them with Delete; each change undoes in one step.",
+        fr: "Sélectionnez des cellules du tableau comme dans un tableur : faites glisser dessus, cliquez sur l'en-tête d'une propriété pour toute la colonne ou sur le bord gauche d'un enregistrement pour toute la ligne, et utilisez Maj pour étendre la sélection. Copiez-les avec ⌘C ou Ctrl+C (elles passent dans Excel, Numbers ou Google Sheets), collez avec ⌘V ou Ctrl+V ou videz-les avec Suppr ; chaque modification s'annule en une seule fois.",
+      },
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "Carga continua: con el botón ∞ junto a los controles de página, los registros siguientes se cargan solos al llegar al final de la lista, sin pasar páginas. Imago lo recuerda.",
+        en: "Continuous loading: with the ∞ button beside the page controls, the next records load by themselves when you reach the end of the list, without turning pages. Imago remembers it.",
+        fr: "Chargement continu : avec le bouton ∞ à côté des commandes de page, les enregistrements suivants se chargent seuls en arrivant au bas de la liste, sans changer de page. Imago s'en souvient.",
+      },
+      {
         scope: "ai",
         category: "enhancement",
         es: "«Peticiones simultáneas a la API» admite cualquier valor de 1 a 200: escríbelo o elige uno de la lista.",

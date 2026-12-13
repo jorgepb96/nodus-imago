@@ -1158,6 +1158,9 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   getRow: z.object({ id }).strict(),
   setCell: z.object({ rowId: id, columnId: id, value }).strict(),
+  setCells: z
+    .object({ cells: z.array(z.object({ rowId: id, columnId: id, value }).strict()).min(1).max(50000) })
+    .strict(),
   deleteRows: z.object({ ids }).strict(),
   search: searchSchema,
   csvPreview: z.undefined(),

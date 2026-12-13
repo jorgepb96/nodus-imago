@@ -12710,3 +12710,76 @@ tr:hover .ai-cell-button,
 .restore-point > .stack { flex: 1; min-width: 0; gap: 2px; }
 .restore-point strong { overflow-wrap: anywhere; }
 .restore-point small { color: var(--muted); }
+
+/* «Carga continua»: the toggle beside the page controls, and the strip at
+   the end of the list that loads the next records when it comes into sight. */
+.pagination .button.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.rows-more {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Cells selected as in a spreadsheet: a tint, an outline on the edges of the
+   selection, and the row edge or column header of whole rows and columns. */
+.data-table td.cell-selected {
+  --sel-t: 0;
+  --sel-b: 0;
+  --sel-l: 0;
+  --sel-r: 0;
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel));
+  box-shadow:
+    inset 0 calc(var(--sel-t) * 2px) 0 var(--accent),
+    inset 0 calc(var(--sel-b) * -2px) 0 var(--accent),
+    inset calc(var(--sel-l) * 2px) 0 0 var(--accent),
+    inset calc(var(--sel-r) * -2px) 0 0 var(--accent);
+}
+.data-table td.cell-selected.sel-top { --sel-t: 1; }
+.data-table td.cell-selected.sel-bottom { --sel-b: 1; }
+.data-table td.cell-selected.sel-left { --sel-l: 1; }
+.data-table td.cell-selected.sel-right { --sel-r: 1; }
+.data-table tr:hover td.cell-selected,
+.data-table tr.is-selected td.cell-selected {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
+.data-table th.column-header.col-selected,
+.data-table td.row-selected {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  color: var(--accent);
+}
+.data-table th.column-header,
+.data-table tbody td:first-child {
+  cursor: pointer;
+}
+body.cell-selecting,
+body.cell-selecting * {
+  user-select: none !important;
+  cursor: cell !important;
+}
+.cell-selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cell-selection-bar .muted {
+  font-size: 11px;
+}

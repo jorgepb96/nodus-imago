@@ -1033,6 +1033,11 @@ export type Commands = {
     input: { rowId: string; columnId: string; value: string | null };
     result: void;
   };
+  /** Several cells at once (pasted or emptied from the table), as one Undo step. */
+  setCells: {
+    input: { cells: { rowId: string; columnId: string; value: string | null }[] };
+    result: number;
+  };
   deleteRows: { input: { ids: string[] }; result: void };
   search: { input: SearchInput; result: Page };
   csvPreview: { input: void; result: CsvImportPlanData | null };

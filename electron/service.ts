@@ -80,7 +80,7 @@ function singleDatabase(search: SearchInput): string {
 
 /** Commands that change what records say or which images they hold. */
 const CONTENT_WRITES = new Set([
-  "createRow", "createRows", "setCell", "deleteRows", "csvImport", "importImages", "restorePointRestore",
+  "createRow", "createRows", "setCell", "setCells", "deleteRows", "csvImport", "importImages", "restorePointRestore",
   "notionImport", "nodusImport", "restore", "_restoreBackup", "reviewProposals",
   "undo", "redo", "addColumn", "updateColumn", "deleteColumn", "saveOptions", "deleteImage",
   "convertColumn", "duplicateColumn", "reorderColumns",
@@ -664,6 +664,15 @@ export class Service {
         return this.repo.getRow(input.id);
       case "setCell":
         return this.repo.setCell(input.rowId, input.columnId, input.value);
+      case "setCells": {
+        // Cells pasted or emptied together: one Undo step, and if one is
+        // refused none is written.
+        const batch = uuid();
+        this.repo.db.transaction(() => {
+          for (const cell of input.cells) this.repo.setCell(cell.rowId, cell.columnId, cell.value, true, batch);
+        })();
+        return input.cells.length;
+      }
       case "deleteRows":
         return this.repo.deleteRows(input.ids);
       case "search": {
