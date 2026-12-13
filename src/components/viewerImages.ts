@@ -7,18 +7,21 @@ type PreviewQueue = { urls: string[]; loaded: Map<string, HTMLImageElement>; loa
 
 /** Decode the nearest images ahead. Keep only a small moving queue while the viewer navigates. */
 export function useWarmViewerPreviews(urls: string) {
-  const queue = useRef<PreviewQueue>();
-  if (!queue.current) queue.current = { urls: [], loaded: new Map(), loading: new Map() };
-  const cache = queue.current;
+  const queue = useRef<PreviewQueue | null>(null);
   useEffect(() => {
+    const cache: PreviewQueue = { urls: [], loaded: new Map(), loading: new Map() };
+    queue.current = cache;
     return () => {
       cache.urls = [];
       for (const image of cache.loading.values()) image.removeAttribute("src");
       cache.loading.clear();
       cache.loaded.clear();
+      queue.current = null;
     };
-  }, [cache]);
+  }, []);
   useEffect(() => {
+    const cache = queue.current;
+    if (!cache) return;
     cache.urls = [...new Set(urls.split(" ").filter(Boolean))];
     for (const url of cache.urls) {
       const image = cache.loaded.get(url);
@@ -47,7 +50,7 @@ export function useWarmViewerPreviews(urls: string) {
       }
     };
     fill();
-  }, [cache, urls]);
+  }, [urls]);
 }
 
 /** Use the frame of the usual preview while the smaller image is on screen. */

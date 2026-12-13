@@ -174,6 +174,8 @@ try {
   assert.equal(await stripPhoto(11).count(), 0);
   await noHeritage.press("ArrowLeft");
   await poll(async () => (await current(viewer)) === title(9), "both filters skip Postal 010 and Postal 011");
+  await noHeritage.press("ArrowRight");
+  await poll(async () => (await current(viewer)) === title(12), "filtered arrow returns to Postal 012");
   await pendingOnly.uncheck();
   await stripPhoto(11).waitFor();
   assert.equal(await stripPhoto(10).count(), 0);

@@ -3358,6 +3358,7 @@ export const fr: Record<string, string> = {
   "El original ha cambiado. Vuelve a importarlo antes de indexar.": "L'original a changé. Réimportez-le avant d'indexer.",
   "Escribe una consulta o adjunta una imagen.": "Saisissez une requête ou joignez une image.",
   "La imagen original ha cambiado. Vuelve a importarla.": "L'image originale a changé. Réimportez-la.",
+  "La versión de la imagen ha cambiado.": "La version de l'image a changé.",
   "Índice vectorial incompatible. Reconstrúyelo.": "Index vectoriel incompatible. Reconstruisez-le.",
   "Instala y verifica el motor de visión llama.cpp en Ajustes.": "Installez et vérifiez le moteur de vision llama.cpp dans les Réglages.",
   "Proveedor de columna no compatible.": "Fournisseur de colonne non pris en charge.",

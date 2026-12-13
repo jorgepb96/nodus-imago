@@ -34,6 +34,89 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.16.0",
+    date: "2026-12-13",
+    highlights: [
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "Duplicar una vista: haz clic derecho en su pestaña y elige «Duplicar vista». La copia nace con sus filtros, su orden, su fuente de datos y el color de la pestaña, se coloca justo al lado y se llama «(copia)», «(copia 2)»… si ese nombre ya existe. Funciona también con las vistas integradas (tabla, galería, mapa…).",
+        en: "Duplicate a view: right-click its tab and choose «Duplicate view». The copy starts with its filters, sort, data source and tab colour, appears right beside it and is named «(copy)», «(copy 2)»… if that name is taken. It works with built-in views too (table, gallery, map…).",
+        fr: "Dupliquer une vue : faites un clic droit sur son onglet et choisissez « Dupliquer la vue ». La copie reprend ses filtres, son tri, sa source de données et la couleur de l'onglet, se place juste à côté et s'appelle « (copie) », « (copie 2) »… si ce nom existe déjà. Cela fonctionne aussi avec les vues intégrées (tableau, galerie, carte…).",
+      },
+      {
+        scope: "visual",
+        category: "new",
+        es: "La tira de fotografías del visor tiene un botón «Filtros» con dos interruptores: «Solo fotos sin revisar en Etiquetas», según el diccionario activo, y «Solo fotos sin patrimonio», según la propiedad elegida. Pueden combinarse y las flechas recorren solo las fotos que cumplen los filtros. El patrimonio asignado a la ficha cuenta aunque no tenga marcas sobre la imagen.",
+        en: "The viewer's photo strip has a «Filters» button with two switches: «Only photos not reviewed in Tags», according to the active dictionary, and «Only photos without heritage», according to the chosen property. They can be combined, and the arrows move only through the photos that match. Heritage assigned to the record counts even when it has no marks on the image.",
+        fr: "La bande de photos du viseur a un bouton « Filtres » avec deux interrupteurs : « Uniquement les photos non révisées dans Étiquettes », selon le dictionnaire actif, et « Uniquement les photos sans patrimoine », selon la propriété choisie. Ils peuvent se combiner et les flèches ne parcourent que les photos qui correspondent. Le patrimoine attribué à la fiche compte même sans marque sur l'image.",
+      },
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "El panel derecho del visor tiene una pestaña «Propiedades» con todos los campos de la ficha, incluidos los ocultos en la tabla, en el mismo orden y con los mismos editores. Se editan sin salir del visor y también se ven los adjuntos, el tamaño, las dimensiones y los metadatos EXIF de la imagen; los datos técnicos y calculados son de consulta.",
+        en: "The viewer's right panel has a «Properties» tab with every field of the record, including those hidden in the table, in the same order and with the same editors. They can be edited without leaving the viewer, and the image's attachments, size, dimensions and EXIF metadata are shown too; technical and computed data are read-only.",
+        fr: "Le panneau de droite du viseur a un onglet « Propriétés » avec tous les champs de la fiche, y compris ceux masqués dans le tableau, dans le même ordre et avec les mêmes éditeurs. Ils se modifient sans quitter le viseur, et les pièces jointes, la taille, les dimensions et les métadonnées EXIF de l'image s'affichent aussi ; les données techniques et calculées sont en lecture seule.",
+      },
+      {
+        scope: "visual",
+        category: "enhancement",
+        es: "El visor prioriza la foto activa y precarga las siguientes. En cuanto aparece la miniatura ya se puede marcar y dibujar sobre ella; el aviso «Cargando la versión nítida…» indica cuándo llega la imagen completa, que mantiene el encuadre, el zoom y las marcas en su sitio. Las consultas de la ficha que queda detrás ya no compiten con las imágenes al avanzar.",
+        en: "The viewer prioritises the active photo and preloads the next ones. As soon as the thumbnail appears you can start marking and drawing on it; the «Loading the sharp version…» notice shows when the full image arrives, keeping the framing, zoom and marks in place. Queries for the record behind it no longer compete with images as you move.",
+        fr: "Le viseur donne la priorité à la photo active et précharge les suivantes. Dès que la miniature apparaît, vous pouvez déjà annoter et dessiner dessus ; l'avis « Chargement de la version nette… » indique l'arrivée de l'image complète, qui conserve le cadrage, le zoom et les marques. Les requêtes de la fiche en arrière-plan ne rivalisent plus avec les images quand vous avancez.",
+      },
+      {
+        scope: "catalogue",
+        category: "enhancement",
+        es: "Deshacer y Rehacer están siempre disponibles, también con solo celdas o columnas seleccionadas. Al vaciar celdas aparece un aviso con «Deshacer» y, tras restaurarlas, con «Rehacer», ligados a ese vaciado exacto. En Mac funcionan ⌘Z y ⇧⌘Z; con Control, Ctrl+Z y Ctrl+Y o Ctrl+Mayús+Z.",
+        en: "Undo and Redo are always available, also with only cells or columns selected. Emptying cells shows a notice with «Undo» and, after restoring them, with «Redo», tied to that exact clear. On Mac ⌘Z and ⇧⌘Z work; with Control, Ctrl+Z and Ctrl+Y or Ctrl+Shift+Z.",
+        fr: "Annuler et Rétablir sont toujours disponibles, même avec seulement des cellules ou des colonnes sélectionnées. Vider des cellules affiche un avis avec « Annuler » puis, après leur restauration, avec « Rétablir », liés à ce vidage précis. Sur Mac, ⌘Z et ⇧⌘Z fonctionnent ; avec Contrôle, Ctrl+Z et Ctrl+Y ou Ctrl+Maj+Z.",
+      },
+      {
+        scope: "catalogue",
+        category: "enhancement",
+        es: "Las opciones de los filtros se ordenan de la A a la Z con orden numérico natural (LV098 antes que LV110), también en las sugerencias paginadas. Con Mayús+clic se selecciona todo el intervalo entre dos opciones sin perder las selecciones anteriores.",
+        en: "Filter options are sorted from A to Z with natural numeric order (LV098 before LV110), also in the paginated suggestions. Shift+click selects the whole range between two options without losing the previous selections.",
+        fr: "Les options des filtres sont classées de A à Z avec un ordre numérique naturel (LV098 avant LV110), y compris dans les suggestions paginées. Maj+clic sélectionne tout l'intervalle entre deux options sans perdre les sélections précédentes.",
+      },
+      {
+        scope: "catalogue",
+        category: "enhancement",
+        es: "Al arrastrar una selección de celdas hasta un borde de la tabla, esta se desplaza sola en vertical, en horizontal o en ambos sentidos. El rango sigue creciendo mientras mantienes el botón pulsado, aunque el puntero esté quieto, y se detiene al soltarlo.",
+        en: "When you drag a cell selection to the edge of the table, it scrolls by itself vertically, horizontally or both. The range keeps growing while you hold the button, even if the pointer is still, and stops when you release it.",
+        fr: "Quand vous faites glisser une sélection de cellules jusqu'au bord du tableau, celui-ci défile seul verticalement, horizontalement ou dans les deux sens. La plage continue de s'étendre tant que vous maintenez le bouton, même si le pointeur est immobile, et s'arrête au relâchement.",
+      },
+      {
+        scope: "authorities",
+        category: "enhancement",
+        es: "Las sugerencias de Wikidata del visor muestran cada candidato en un desplegable con su nombre, identificador, descripción y los datos de ubicación disponibles, para distinguir homónimos por municipio, provincia o país. Se puede elegir con el teclado.",
+        en: "The viewer's Wikidata suggestions show each candidate in a dropdown with its name, identifier, description and available location data, so homonyms can be told apart by municipality, province or country. They can be chosen with the keyboard.",
+        fr: "Les suggestions Wikidata du viseur présentent chaque candidat dans une liste déroulante avec son nom, son identifiant, sa description et les données de localisation disponibles, pour distinguer les homonymes par commune, province ou pays. Le choix se fait aussi au clavier.",
+      },
+      {
+        scope: "authorities",
+        category: "enhancement",
+        es: "En las propuestas nuevas del visor, el lápiz permite corregir el nombre antes de buscarlo en Wikidata o añadirlo a la ficha. «Nuevo» aparece debajo del título y se mantiene en una línea en las tarjetas estrechas. Si ya habías elegido un enlace, al cambiar el nombre puedes volver a buscar y confirmar el candidato correcto.",
+        en: "In the viewer's new suggestions, the pencil lets you correct the name before searching Wikidata or adding it to the record. «New» appears below the title and stays on one line in narrow cards. If you had already chosen a link, changing the name lets you search again and confirm the right candidate.",
+        fr: "Dans les nouvelles propositions du viseur, le crayon permet de corriger le nom avant de le rechercher dans Wikidata ou de l'ajouter à la fiche. « Nouveau » apparaît sous le titre et reste sur une ligne dans les cartes étroites. Si vous aviez déjà choisi un lien, changer le nom permet de rechercher à nouveau et de confirmer le bon candidat.",
+      },
+      {
+        scope: "catalogue",
+        category: "fix",
+        es: "Si la tabla tiene activo el filtro «Patrimonio o lugares identificados está vacío», la ficha desaparece en cuanto le añades patrimonio. El visor lo avisa para que no parezca que el cambio se ha perdido.",
+        en: "If the table has the «Heritage or identified places is empty» filter active, the record disappears as soon as you add heritage to it. The viewer now warns about it so the change does not look lost.",
+        fr: "Si le tableau a le filtre « Patrimoine ou lieux identifiés est vide » actif, la fiche disparaît dès que vous lui ajoutez du patrimoine. Le viseur le signale pour que la modification ne semble pas perdue.",
+      },
+      {
+        scope: "visual",
+        category: "enhancement",
+        es: "Los selectores de Etiquetas y Patrimonio del visor encuentran los elementos aunque cambien el orden, las mayúsculas, las tildes o los separadores: «catedral toledo», «TOLEDO CÁTEDRAL» y «tol cate» llegan a «Catedral - Toledo». Admiten palabras parciales, priorizan las coincidencias completas y ocultan «Crear» cuando ya existe una opción equivalente.",
+        en: "The viewer's Tags and Heritage selectors find elements even when the order, case, accents or separators differ: «catedral toledo», «TOLEDO CÁTEDRAL» and «tol cate» all reach «Catedral - Toledo». They accept partial words, rank full matches first and hide «Create» when an equivalent option already exists.",
+        fr: "Les sélecteurs Étiquettes et Patrimoine du viseur trouvent les éléments même si l'ordre, la casse, les accents ou les séparateurs changent : « catedral toledo », « TOLEDO CÁTEDRAL » et « tol cate » atteignent « Catedral - Toledo ». Ils acceptent les mots partiels, privilégient les correspondances complètes et masquent « Créer » lorsqu'une option équivalente existe déjà.",
+      },
+    ],
+  },
+  {
     version: "0.15.0",
     date: "2026-12-13",
     highlights: [
