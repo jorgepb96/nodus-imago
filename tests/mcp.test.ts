@@ -198,6 +198,7 @@ const READ_TOOLS = [
   "imago_get_overview", "imago_list_databases", "imago_get_database", "imago_query_records", "imago_get_record",
   "imago_search", "imago_find_similar_images", "imago_get_image", "imago_summarize_property", "imago_compute_statistic",
   "imago_count_values", "imago_timeline", "imago_run_calculation", "imago_list_saved", "imago_list_jobs",
+  "imago_measure_agreement", "imago_cooccurrence_network", "imago_circulation_summary",
 ];
 const WRITE_TOOLS = [
   "imago_create_database", "imago_update_database", "imago_delete_database", "imago_add_property", "imago_update_property",
@@ -524,7 +525,7 @@ test("figures: summaries, statistics, counts, timeline and an isolated calculati
     const escape = await callTool(client, "imago_run_calculation", { databases: [photos], code: "return require('fs').readdirSync('/')" });
     assert.equal(escape.isError, true, "the calculation has no modules");
     const saved = await ok(client, "imago_list_saved", { database: photos });
-    assert.deepEqual(saved, { views: [], statistics: [] });
+    assert.deepEqual(saved, { views: [], statistics: [], agreements: [] });
     const search = await ok(client, "imago_search", { query: "Muelle", mode: "literal" });
     assert.deepEqual(search.records.map((r: { title: string }) => r.title), ["Muelle"]);
     // Semantic search needs a model; without one it either answers with its coverage or says why not.

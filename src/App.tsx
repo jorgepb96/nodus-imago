@@ -58,6 +58,8 @@ import {
   SquareDashedMousePointer,
   Columns2,
   Copy,
+  Eraser,
+  InfinityIcon,
   Wand2,
   ImageUpscale,
   GraduationCap,
@@ -71,6 +73,7 @@ import {
   BookmarkPlus,
   EyeOff,
   Pencil,
+  NotebookPen,
 } from "lucide-react";
 import type {
   DatabaseColumn,
@@ -127,6 +130,7 @@ import { UpscaleView } from "./components/UpscaleView";
 import { WorkshopView } from "./components/WorkshopView";
 import { SuggestDialog } from "./components/SuggestDialog";
 import { PlatesDialog } from "./components/PlatesDialog";
+import { DecisionsDialog } from "./components/DecisionsDialog";
 import { MethodologyDialog } from "./components/MethodologyDialog";
 import { VisualTagsCell } from "./components/VisualTagsCell";
 import { Toast } from "./components/Toast";
@@ -173,6 +177,8 @@ import {
   type DatabaseViewId,
 } from "./columnPrefs";
 import { decodeDatabaseDate } from "../shared/databaseProperties";
+import { clearCells, copyCells, PasteValueError, pasteCells, type CellClip, type CellWrite } from "../shared/cellClipboard";
+import { typingElsewhere, useCellSelection } from "./cellSelection";
 import { ROLLUP_FUNCTIONS } from "../shared/databases";
 import { RecordPanel } from "./components/RecordPanel";
 import { DatabaseIcon, DatabaseIconPicker, OptionIcon } from "./components/DatabaseIcon";
@@ -216,6 +222,11 @@ function formatDay(value: string) {
 const TOOL_AREAS: string[] = ["workshop", "restorations", "colorize", "upscale", "thennow", "compare"];
 /** The editor and the AI engines it leads to (a section opened from the editor offers the way back). */
 const WORKSHOP_AREAS: string[] = ["workshop", "restorations", "colorize", "upscale", "thennow"];
+/** «Carga continua» is remembered, and adds this many records each time the end of the list shows. */
+const CONTINUOUS_KEY = "imago.continuousRows";
+const CONTINUOUS_STEP = 100;
+/** The most rows kept on screen at once with «Carga continua»: beyond them the window slides. */
+const CONTINUOUS_MAX = 500;
 function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const t = useT(),
     api = window.imago;
@@ -266,6 +277,11 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     [similarId, setSimilarId] = useState<string | undefined>(),
     [weight, setWeight] = useState(0.5),
     [offset, setOffset] = useState(0),
+    // «Carga continua»: the list grows as it is scrolled instead of in pages.
+    [continuous, setContinuous] = useState(() => localStorage.getItem(CONTINUOUS_KEY) === "1"),
+    // The rows on screen with «Carga continua»: a window that slides along
+    // the list, so a long one never keeps more than CONTINUOUS_MAX rows.
+    [rowWindow, setRowWindow] = useState({ key: "", start: 0, count: 0 }),
     [sorts, setSorts] = useState<ViewSort[]>([]),
     [executed, setExecuted] = useState<SearchInput>({}),
     [filters, setFilters] = useState<PropertyFilter[]>([]),
@@ -281,6 +297,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       | "properties"
       | "agreement"
       | "automations"
+      | "decisions"
       | "suggest"
       | "plates"
       | "methodology"
@@ -653,6 +670,31 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   // comparison table, say) shows its rows at once while they are refreshed,
   // instead of an empty table until the query answers.
   const pageCache = useRef(new Map<string, typeof page>());
+  // With «Carga continua» the window of rows follows the scroll; a new
+  // query, filter or order starts again from the first ones.
+  const listKey = JSON.stringify(area === "search" ? executed : { ...viewSearch, sorts }),
+    sameList = rowWindow.key === listKey,
+    continuousStart = sameList ? rowWindow.start : 0,
+    continuousCount = sameList ? rowWindow.count : CONTINUOUS_STEP,
+    // Where the rows on screen begin in the whole list.
+    rowsOffset = continuous ? continuousStart : offset;
+  // A search answers at most 200 records: a longer window is read in parts,
+  // one after another, so a refresh never floods the database.
+  const searchAll = useCallback(
+    async (input: SearchInput & { offset: number; limit: number }): Promise<Page> => {
+      if (input.limit <= 200) return api.call("search", input);
+      let first: Page | null = null;
+      const rows: RecordRow[] = [];
+      for (let at = 0; at < input.limit; at += 200) {
+        const part: Page = await api.call("search", { ...input, offset: input.offset + at, limit: Math.min(200, input.limit - at) });
+        first ??= part;
+        rows.push(...part.rows);
+        if (part.rows.length < Math.min(200, input.limit - at)) break;
+      }
+      return { ...first!, rows };
+    },
+    [api],
+  );
   useEffect(() => {
     const id = ++sequence.current;
     if (
@@ -677,15 +719,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       return;
     }
     setLoading(true);
-    const input =
-      area === "search"
-        ? { ...executed, offset, limit: 100 }
-        : {
-            ...viewSearch,
-            sorts,
-            offset,
-            limit: 100,
-          };
+    const base = area === "search" ? { ...executed } : { ...viewSearch, sorts },
+      input = continuous ? { ...base, offset: continuousStart, limit: continuousCount } : { ...base, offset, limit: 100 };
     const cacheKey = JSON.stringify(input),
       cached = pageCache.current.get(cacheKey);
     setRequestKey(cacheKey);
@@ -694,8 +729,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       setPage(cached);
       setPageKey(cacheKey);
     }
-    void api
-      .call("search", input)
+    void searchAll(input)
       .then((p) => {
         pageCache.current.delete(cacheKey);
         pageCache.current.set(cacheKey, p);
@@ -726,6 +760,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     tick,
     viewSearch,
     notify,
+    continuous,
+    continuousStart,
+    continuousCount,
+    searchAll,
   ]);
   useEffect(() => {
     // Deleting rows or a changed result set can leave the page beyond the end.
@@ -948,7 +986,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         : (area === "databases" || area === "search") && at >= 0
           ? {
               input: area === "search" ? { ...executed } : { ...viewSearch, sorts },
-              index: offset + at,
+              index: rowsOffset + at,
               total: page.total,
               label: area === "search" ? t("Resultados de la búsqueda") : (detail?.database.name ?? ""),
             }
@@ -1115,6 +1153,148 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     frozenKey = frozenIds.join("|");
   // Dragging a column towards an edge scrolls the table gently.
   useDragEdgeScroll(tableScrollRef, !!dragColumn);
+  // Cells selected as in a spreadsheet (database tables): copy, paste, empty.
+  const cellTable =
+    area === "databases" &&
+    !!detail &&
+    (view === "table" ||
+      (view === "tree" &&
+        !detail.columns.some((c) => c.type === "relation" && c.config.relationTargetDatabaseId === detail.database.id)));
+  const cells = useCellSelection(
+    cellTable ? page.rows.length : 0,
+    cellTable ? shownColumns.length : 0,
+    [databaseId, listKey, view, continuousStart, shownColumns.map((c) => c.id).join("|")].join("·"),
+  );
+  const cellClip = useRef<CellClip | null>(null);
+  const selectedCells = () => {
+    const b = cells.bounds;
+    return b
+      ? { rows: page.rows.slice(b.r0, b.r1 + 1), columns: shownColumns.slice(b.c0, b.c1 + 1) }
+      : { rows: [], columns: [] };
+  };
+  const cellCount = cells.bounds ? (cells.bounds.r1 - cells.bounds.r0 + 1) * (cells.bounds.c1 - cells.bounds.c0 + 1) : 0;
+  const copySelectedCells = (clipboard?: DataTransfer | null) => {
+    const { rows, columns } = selectedCells();
+    if (!rows.length) return;
+    const clip = copyCells(rows, columns);
+    cellClip.current = clip;
+    if (clipboard) clipboard.setData("text/plain", clip.text);
+    else void navigator.clipboard.writeText(clip.text);
+    notify(`${(rows.length * columns.length).toLocaleString(uiLocale())} ${t("celdas copiadas")}`);
+  };
+  const writeCells = (writes: CellWrite[], skipped: number, done: string) => {
+    const note = skipped ? ` · ${skipped.toLocaleString(uiLocale())} ${t("sin cambiar: Imago las calcula o guardan archivos o relaciones")}` : "";
+    if (!writes.length) return notify(t("Nada que cambiar") + note);
+    void perform(async () => {
+      await api.call("setCells", { cells: writes });
+      refresh();
+      notify(`${writes.length.toLocaleString(uiLocale())} ${t(done)}${note}`);
+    });
+  };
+  const pasteSelectedCells = (text: string) => {
+    const b = cells.bounds;
+    if (!b) return;
+    try {
+      const { writes, skipped } = pasteCells(text, cellClip.current, page.rows.slice(b.r0), shownColumns.slice(b.c0), {
+        rows: b.r1 - b.r0 + 1,
+        cols: b.c1 - b.c0 + 1,
+      });
+      writeCells(writes, skipped, "celdas pegadas");
+    } catch (error) {
+      if (!(error instanceof PasteValueError)) throw error;
+      notify(`${t("No se ha pegado nada: un valor no encaja en")} «${error.column}» («${error.value}»). ${error.message}`, true);
+    }
+  };
+  const emptySelectedCells = () => {
+    const { rows, columns } = selectedCells();
+    const { writes, skipped } = clearCells(rows, columns);
+    writeCells(writes, skipped, "celdas vaciadas");
+  };
+  const cellActions = useRef({ copy: copySelectedCells, paste: pasteSelectedCells, empty: emptySelectedCells });
+  useLayoutEffect(() => {
+    cellActions.current = { copy: copySelectedCells, paste: pasteSelectedCells, empty: emptySelectedCells };
+  });
+  const hasCellSelection = !!cells.bounds,
+    clearCellSelection = cells.clear;
+  useEffect(() => {
+    if (!hasCellSelection) return;
+    // Keys reach the table only while nothing else has them: a field, an
+    // editor, a dialog or the record panel.
+    const busyElsewhere = () =>
+      typingElsewhere() || !!document.querySelector("[role='dialog'], [aria-modal='true'], .record-panel");
+    const onCopy = (e: ClipboardEvent) => {
+      if (busyElsewhere() || window.getSelection()?.toString()) return;
+      e.preventDefault();
+      cellActions.current.copy(e.clipboardData);
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData("text/plain");
+      if (busyElsewhere() || !text) return;
+      e.preventDefault();
+      cellActions.current.paste(text);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (busyElsewhere() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") clearCellSelection();
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        cellActions.current.empty();
+      }
+    };
+    // A click outside the table (and its selection bar) lets the cells go.
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (!target?.closest?.(".data-table, .cell-selection-bar, .toast")) clearCellSelection();
+    };
+    window.addEventListener("copy", onCopy);
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("copy", onCopy);
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, [hasCellSelection, clearCellSelection]);
+  // «Carga continua»: when the end of the list comes into sight the next
+  // records load, and when its start does (after scrolling back up) the
+  // earlier ones. Past CONTINUOUS_MAX rows the window slides: rows far above
+  // or below are let go, and the browser keeps the rows in view where they
+  // are (scroll anchoring). One load at a time; the observers are renewed
+  // after each, so a list still too short to scroll keeps growing.
+  const moreRows = useRef<HTMLDivElement>(null),
+    earlierRows = useRef<HTMLDivElement>(null);
+  const slide = useRef((_direction: "down" | "up") => {});
+  useLayoutEffect(() => {
+    slide.current = (direction) => {
+      if (!continuous || loading || pageKey !== requestKey) return;
+      const start = continuousStart,
+        end = start + page.rows.length;
+      if (direction === "down") {
+        if (end >= page.total) return;
+        const count = Math.min(CONTINUOUS_MAX, page.rows.length + CONTINUOUS_STEP);
+        setRowWindow({ key: listKey, start: end + CONTINUOUS_STEP - count, count });
+      } else {
+        if (start <= 0) return;
+        const from = Math.max(0, start - CONTINUOUS_STEP);
+        setRowWindow({ key: listKey, start: from, count: Math.min(CONTINUOUS_MAX, end - from) });
+      }
+    };
+  });
+  const atListEnd = rowsOffset + page.rows.length >= page.total;
+  useEffect(() => {
+    if (!continuous || loading) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries)
+          if (entry.isIntersecting) return slide.current(entry.target === earlierRows.current ? "up" : "down");
+      },
+      { rootMargin: "600px 0px" },
+    );
+    for (const el of [moreRows.current, earlierRows.current]) if (el) observer.observe(el);
+    return () => observer.disconnect();
+  }, [continuous, loading, page.rows.length, page.total, continuousStart, atListEnd]);
   const saveWidths = (next: Record<string, number>) =>
     updatePrefs((p) => ({ ...p, widths: next }));
   // AI properties write into their cells live; the saved value replaces it.
@@ -1968,27 +2148,55 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     <div className={"pagination" + (top ? " is-top" : "")} data-testid={top ? "pagination-top" : undefined}>
       {!["map", "timeline", "stats", "variants", "network", "visualmap"].includes(effectiveView) && (
         <>
-          <Button
-            icon
-            aria-label={t("Anterior")}
-            disabled={!offset}
-            onClick={() => setOffset(Math.max(0, offset - 100))}
-          >
-            <ChevronLeft size={16} />
-          </Button>
-          <span>
-            {page.total ? offset + 1 : 0}–
-            {Math.min(offset + 100, page.total)} {t("de")}{" "}
-            {page.total.toLocaleString()}
-          </span>
-          <Button
-            icon
-            aria-label={t("Siguiente")}
-            disabled={offset + 100 >= page.total}
-            onClick={() => setOffset(offset + 100)}
-          >
-            <ChevronRight size={16} />
-          </Button>
+          {continuous ? (
+            <span data-testid={top ? "continuous-count" : undefined}>
+              {page.total ? rowsOffset + 1 : 0}–{(rowsOffset + page.rows.length).toLocaleString()} {t("de")}{" "}
+              {page.total.toLocaleString()}
+            </span>
+          ) : (
+            <>
+              <Button
+                icon
+                aria-label={t("Anterior")}
+                disabled={!offset}
+                onClick={() => setOffset(Math.max(0, offset - 100))}
+              >
+                <ChevronLeft size={16} />
+              </Button>
+              <span>
+                {page.total ? offset + 1 : 0}–
+                {Math.min(offset + 100, page.total)} {t("de")}{" "}
+                {page.total.toLocaleString()}
+              </span>
+              <Button
+                icon
+                aria-label={t("Siguiente")}
+                disabled={offset + 100 >= page.total}
+                onClick={() => setOffset(offset + 100)}
+              >
+                <ChevronRight size={16} />
+              </Button>
+            </>
+          )}
+          {top && (
+            <Button
+              icon
+              data-testid="continuous-toggle"
+              className={continuous ? "active" : undefined}
+              aria-pressed={continuous}
+              aria-label={t("Carga continua")}
+              data-tooltip={t("Carga continua: los registros siguientes se cargan solos al llegar al final de la lista, sin páginas")}
+              onClick={() => {
+                const next = !continuous;
+                localStorage.setItem(CONTINUOUS_KEY, next ? "1" : "0");
+                setContinuous(next);
+                setOffset(0);
+                setRowWindow({ key: "", start: 0, count: 0 });
+              }}
+            >
+              <InfinityIcon size={16} />
+            </Button>
+          )}
         </>
       )}
       <span className="spacer" />
@@ -3141,6 +3349,16 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                           {t("Automatizaciones")}
                         </Button>
                       )}
+                      {area === "databases" && detail && (
+                        <Button
+                          data-tour="db-decisions"
+                          data-tooltip={t("Los criterios con los que se codifica esta base de datos; la IA conectada por MCP también los sigue")}
+                          onClick={() => setModal("decisions")}
+                        >
+                          <NotebookPen size={14} />
+                          {t("Decisiones")}
+                        </Button>
+                      )}
                       {area === "databases" &&
                         detail &&
                         ["table", "gallery", "tree"].includes(effectiveView) && (
@@ -3417,6 +3635,11 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                     </div>
                   )}
                   {!["map", "timeline", "stats", "variants", "network", "visualmap"].includes(effectiveView) && pager(true)}
+                  {continuous && rowsOffset > 0 && (
+                    <div ref={earlierRows} className="rows-more" data-testid="rows-earlier">
+                      {loading ? t("Cargando más registros…") : ""}
+                    </div>
+                  )}
                   {effectiveView === "timeline" && detail && criteriaContext === criteriaKey ? (
                     <TimelineView
                       key={`timeline:${detail.database.id}`}
@@ -3682,6 +3905,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                     (frozenIds.includes(c.id) ? " frozen" : "") +
                                     (frozenIds.at(-1) === c.id ? " frozen-edge" : "") +
                                     (columnMenu === c.id ? " menu-open" : "") +
+                                    (cells.colSelected(index) ? " col-selected" : "") +
                                     (dragColumn === c.id ? " dragging" : "") +
                                     (dropColumn?.id === c.id
                                       ? " drop-" + dropColumn.side
@@ -3691,6 +3915,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                   tabIndex={0}
                                   aria-label={`${c.name} · ${t("Arrastra para mover la columna o usa Alt + flechas")}`}
                                   aria-haspopup="menu"
+                                  onClick={cellTable ? (e) => cells.headerClick(e, index) : undefined}
                                   onContextMenu={(e) => {
                                     e.preventDefault();
                                     openColumnMenu(c.id, e.currentTarget);
@@ -3818,7 +4043,14 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                 selected.has(row.id) ? "is-selected" : ""
                               }
                             >
-                              <td className={frozenIds.length ? "frozen" : undefined}>
+                              <td
+                                className={
+                                  (frozenIds.length ? "frozen" : "") + (cellTable && cells.rowSelected(rowIndex) ? " row-selected" : "") ||
+                                  undefined
+                                }
+                                onMouseDown={cellTable ? (e) => cells.rowDown(e, rowIndex) : undefined}
+                                onMouseEnter={cellTable ? (e) => cells.cellEnter(e, { row: rowIndex, col: 0 }) : undefined}
+                              >
                                 <input
                                   type="checkbox"
                                   data-tour={rowIndex === 0 ? "row-select" : undefined}
@@ -3868,7 +4100,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                   )}
                                 </>
                               ) : (
-                                shownColumns.map((c) => (
+                                shownColumns.map((c, colIndex) => (
                                   <td
                                     key={c.id}
                                     data-column={c.id}
@@ -3876,8 +4108,11 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                     className={
                                       (frozenIds.includes(c.id) ? "frozen" : "") +
                                       (frozenIds.at(-1) === c.id ? " frozen-edge" : "") +
-                                      (prefs.wrap.includes(c.id) ? " wrap" : "")
+                                      (prefs.wrap.includes(c.id) ? " wrap" : "") +
+                                      (cellTable ? cells.cellClass(rowIndex, colIndex) : "")
                                     }
+                                    onMouseDown={cellTable ? (e) => cells.cellDown(e, { row: rowIndex, col: colIndex }) : undefined}
+                                    onMouseEnter={cellTable ? (e) => cells.cellEnter(e, { row: rowIndex, col: colIndex }) : undefined}
                                   >
                                     {renderCell(row, c)}
                                   </td>
@@ -3969,6 +4204,30 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                     </div>
                     <StickyScrollbar target={tableScrollRef} />
                     </>
+                  )}
+                  {cellTable && cells.bounds && (
+                    <div className="cell-selection-bar" role="toolbar" aria-label={t("Celdas seleccionadas")} data-testid="cell-selection-bar">
+                      <strong>
+                        {cellCount.toLocaleString(uiLocale())} {t(cellCount === 1 ? "celda" : "celdas")}
+                      </strong>
+                      <Button data-testid="cells-copy" data-tooltip="⌘C / Ctrl+C" onClick={() => copySelectedCells()}>
+                        <Copy size={14} />
+                        {t("Copiar")}
+                      </Button>
+                      <Button data-testid="cells-empty" data-tooltip={t("Supr o Retroceso")} onClick={emptySelectedCells}>
+                        <Eraser size={14} />
+                        {t("Vaciar")}
+                      </Button>
+                      <span className="muted">{t("Pegar: ⌘V / Ctrl+V")}</span>
+                      <Button icon aria-label={t("Quitar la selección")} data-tooltip={t("Quitar la selección (Esc)")} onClick={cells.clear}>
+                        <X size={14} />
+                      </Button>
+                    </div>
+                  )}
+                  {continuous && !atListEnd && (
+                    <div ref={moreRows} className="rows-more" data-testid="rows-more">
+                      {loading ? t("Cargando más registros…") : ""}
+                    </div>
                   )}
                   {pager()}
                 </div>
@@ -4704,6 +4963,13 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
             notify(t("{n} valores guardados. Puedes deshacerlo con «Deshacer».").replace("{n}", String(count)));
             refresh();
           }}
+        />
+      )}
+      {modal === "decisions" && detail && (
+        <DecisionsDialog
+          key={`decisions:${detail.database.id}`}
+          detail={detail}
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "automations" && detail && (

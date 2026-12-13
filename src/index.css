@@ -12710,3 +12710,119 @@ tr:hover .ai-cell-button,
 .restore-point > .stack { flex: 1; min-width: 0; gap: 2px; }
 .restore-point strong { overflow-wrap: anywhere; }
 .restore-point small { color: var(--muted); }
+
+/* «Carga continua»: the toggle beside the page controls, and the strip at
+   the end of the list that loads the next records when it comes into sight. */
+.pagination .button.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.rows-more {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Cells selected as in a spreadsheet: a tint, an outline on the edges of the
+   selection, and the row edge or column header of whole rows and columns. */
+.data-table td.cell-selected {
+  --sel-t: 0;
+  --sel-b: 0;
+  --sel-l: 0;
+  --sel-r: 0;
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel));
+  box-shadow:
+    inset 0 calc(var(--sel-t) * 2px) 0 var(--accent),
+    inset 0 calc(var(--sel-b) * -2px) 0 var(--accent),
+    inset calc(var(--sel-l) * 2px) 0 0 var(--accent),
+    inset calc(var(--sel-r) * -2px) 0 0 var(--accent);
+}
+.data-table td.cell-selected.sel-top { --sel-t: 1; }
+.data-table td.cell-selected.sel-bottom { --sel-b: 1; }
+.data-table td.cell-selected.sel-left { --sel-l: 1; }
+.data-table td.cell-selected.sel-right { --sel-r: 1; }
+.data-table tr:hover td.cell-selected,
+.data-table tr.is-selected td.cell-selected {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
+.data-table th.column-header.col-selected,
+.data-table td.row-selected {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  color: var(--accent);
+}
+.data-table th.column-header,
+.data-table tbody td:first-child {
+  cursor: pointer;
+}
+body.cell-selecting,
+body.cell-selecting * {
+  user-select: none !important;
+  cursor: cell !important;
+}
+.cell-selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cell-selection-bar .muted {
+  font-size: 11px;
+}
+
+/* «Decisiones metodológicas»: an outline of decisions beside a document page. */
+.decisions { display: grid; gap: 12px; min-width: 0; }
+.decisions-intro { margin: 0; font-size: 13px; line-height: 1.55; max-width: 80ch; }
+.decisions-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; min-height: 0; }
+.decisions-outline { display: flex; flex-direction: column; gap: 10px; min-width: 0; position: sticky; top: 0; align-self: start; max-height: 62vh; overflow: auto; }
+.decisions-outline .button { justify-content: center; }
+.decisions-outline ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: decision; }
+.decisions-outline li button { width: 100%; text-align: left; padding: 6px 8px 6px 26px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 12.5px; line-height: 1.35; cursor: pointer; position: relative; overflow-wrap: anywhere; }
+.decisions-outline li:not(.top) { counter-increment: decision; }
+.decisions-outline li:not(.top) button::before { content: counter(decision); position: absolute; left: 6px; top: 6px; min-width: 15px; font-size: 10.5px; font-weight: 600; color: var(--accent); }
+.decisions-outline li.top button { padding-left: 8px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.decisions-outline li button:hover { background: var(--hover); }
+.decisions-outline > p { margin: 0; font-size: 12px; line-height: 1.5; }
+.decisions-main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; min-width: 0; }
+.decisions-toolbar { gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); position: sticky; top: 0; z-index: 1; }
+.decisions-toolbar .toolbar-group { display: inline-flex; gap: 2px; padding-right: 6px; border-right: 1px solid var(--line); }
+.decisions-toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 28px; height: 28px; padding: 0 7px; border: 1px solid transparent; background: none; color: var(--muted); }
+.decisions-toolbar button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.decisions-toolbar button:disabled { opacity: .4; cursor: default; }
+.decisions-toolbar button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.decisions-modes { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); }
+.decisions-modes button { height: 24px; font-size: 12px; }
+.decisions-link input { flex: 1; min-width: 0; }
+.decisions-page { min-height: 46vh; max-height: 62vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.decisions-page .markdown-view { border: 0; padding: 22px 28px; min-height: 100%; }
+.decisions-page > .muted { padding: 22px 28px; margin: 0; }
+.decisions-document { min-height: 46vh; padding: 22px 28px; font-size: 14px; line-height: 1.7; max-width: 88ch; }
+.decisions-document h1 { font-size: 22px; margin: .9em 0 .4em; }
+.decisions-document h2 { font-size: 17px; margin: 1.4em 0 .3em; padding-top: .9em; border-top: 1px solid var(--line); }
+.decisions-document h2:first-child, .decisions-document h1 + h2 { border-top: 0; padding-top: 0; }
+.decisions-document h3 { font-size: 14.5px; margin: 1em 0 .2em; }
+.decisions-document > *:first-child { margin-top: 0; }
+.decisions-document hr { border: 0; border-top: 1px dashed var(--line); margin: 1.4em 0; }
+.decisions-document code { padding: 1px 5px; border-radius: 4px; background: var(--surface); font-size: .92em; }
+.decisions-document a { color: var(--accent-ink, var(--accent)); }
+.decisions-document ul[data-type="taskList"] { list-style: none; padding-left: .3rem; }
+.decisions-document ul[data-type="taskList"] li { display: flex; gap: 8px; align-items: baseline; }
+.decisions-document ul[data-type="taskList"] li > div { flex: 1; }
+.decisions-source { width: 100%; min-height: 46vh; height: 100%; padding: 22px 28px; border: 0; resize: none; background: none; color: var(--text); font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; }
+.decisions-footer { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+@media (max-width: 860px) { .decisions-layout { grid-template-columns: minmax(0, 1fr); } .decisions-outline { position: static; max-height: none; } }
+.decisions-toolbar .toolbar-group:nth-last-child(2) { border-right: 0; }

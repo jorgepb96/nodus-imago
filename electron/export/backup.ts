@@ -53,6 +53,7 @@ export const RESTORE_EXTRA_TABLES = [
   "image_annotations",
   "db_statistics",
   "db_views",
+  "db_decisions",
   "visual_maps",
   "compare_boards",
   "then_now_files",

@@ -411,7 +411,7 @@ export function restoreViewCriteria(raw: string | null): ViewCriteria {
               columnId: item.columnId,
               direction: item.direction,
               ...(item.empty === "first" ? { empty: "first" as const } : {}),
-              ...(item.by === "label" || item.by === "count"
+              ...(item.by === "label" || item.by === "position" || item.by === "count"
                 ? { by: item.by }
                 : {}),
             }))
@@ -420,4 +420,13 @@ export function restoreViewCriteria(raw: string | null): ViewCriteria {
   } catch {
     return empty;
   }
+}
+
+/**
+ * The criterion an option sort uses when none was chosen: a status follows
+ * its workflow (the order of its options); a selection sorts by name, as the
+ * values read.
+ */
+export function optionSortBy(sort: Pick<ViewSort, "by">, type: string): "label" | "position" | "count" {
+  return sort.by ?? (type === "status" ? "position" : "label");
 }
