@@ -97,9 +97,17 @@ def run(request):
     messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": request["prompt"]}]}]
     prompt = processor.apply_chat_template(messages, add_generation_prompt=True)
     inputs = processor(text=prompt, images=[Image.open(request["image"]).convert("RGB")], return_tensors="pt").to(request["device"])
+    # Room enough that a description is never cut; an answer that still
+    # reaches the limit is refused rather than saved half written.
+    limit = max(1, min(4096, int(request.get("maxTokens", 4096))))
     with torch.inference_mode():
-        output = model.generate(**inputs, max_new_tokens=min(1536, request.get("maxTokens", 384)), do_sample=False)
-    return processor.batch_decode(output[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)[0].strip()
+        output = model.generate(**inputs, max_new_tokens=limit, do_sample=False)
+    generated = output[:, inputs["input_ids"].shape[1]:]
+    eos = model.generation_config.eos_token_id
+    eos = set(eos if isinstance(eos, (list, tuple)) else [eos]) - {None}
+    if generated.shape[1] >= limit and int(generated[0, -1]) not in eos:
+        raise ValueError("The local model reached its output limit; nothing was saved so the cell is not left cut")
+    return processor.batch_decode(generated, skip_special_tokens=True)[0].strip()
 
 for line in sys.stdin:
     request_id = None

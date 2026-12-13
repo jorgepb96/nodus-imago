@@ -272,11 +272,12 @@ app.whenReady().then(async () => {
           : message.input?.stream === true
             ? providers.completeStream(
                 message.input,
-                (text) =>
+                (text, reset) =>
                   worker.postMessage({
                     event: "completionDelta",
                     completionId: message.completionId,
                     text,
+                    ...(reset ? { reset: true } : {}),
                   }),
                 abort.signal,
               )
@@ -617,6 +618,14 @@ app.whenReady().then(async () => {
       changed: () => window?.webContents.send("imago:changed", "data"),
       calc: (code, json, timeoutMs) =>
         runCalc(sandboxScript(__dirname), code, json, new AbortController().signal, { timeoutMs }),
+      // Administrator tools: keys stay here; the model only learns whether one is saved.
+      ai: {
+        keyStatus: () => providers.keyStatus(),
+        listModels: async (provider) => {
+          const settings = await call("_settings");
+          return providers.list(provider, settings.apiProfiles, settings.remoteEnabled, AbortSignal.timeout(35_000));
+        },
+      },
     },
     onStatus: () => window?.webContents.send("imago:changed", "mcp"),
   });

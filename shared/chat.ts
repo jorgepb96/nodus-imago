@@ -572,7 +572,7 @@ export function sseData(event: string): string | null {
 export function streamDelta(
   provider: "anthropic" | "openai",
   data: string,
-): { text: string; reasoning?: string; done: boolean; error?: string } {
+): { text: string; reasoning?: string; done: boolean; error?: string; stop?: string } {
   if (data === "[DONE]") return { text: "", done: true };
   let json: any;
   try {
@@ -586,14 +586,18 @@ export function streamDelta(
       return { text: String(json.delta.text ?? ""), done: false };
     if (json.type === "content_block_delta" && json.delta?.type === "thinking_delta")
       return { text: "", reasoning: String(json.delta.thinking ?? ""), done: false };
+    if (json.type === "message_delta" && typeof json.delta?.stop_reason === "string")
+      return { text: "", done: false, stop: json.delta.stop_reason };
     return { text: "", done: json.type === "message_stop" };
   }
   const delta = json.choices?.[0]?.delta;
   const content = delta?.content;
   const reasoning = delta?.reasoning ?? delta?.reasoning_content;
+  const stop = json.choices?.[0]?.finish_reason;
   return {
     text: typeof content === "string" ? content : "",
     ...(typeof reasoning === "string" && reasoning ? { reasoning } : {}),
+    ...(typeof stop === "string" && stop ? { stop } : {}),
     done: false,
   };
 }

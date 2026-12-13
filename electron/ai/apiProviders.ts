@@ -182,32 +182,61 @@ export class ApiProviders {
     }
     throw new ApiFailure("El proveedor no está disponible.");
   }
-  /** A vision completion streamed piece by piece (AI properties). */
-  completeStream(
+  /** What a provider's catalogue says a model can return at most (Infinity when unknown). */
+  private outputLimit(provider: ApiProvider, base: string, model: string) {
+    const catalogue = this.visionCache?.catalogues.get(provider);
+    const capability = catalogue?.base === base ? catalogue.models.find((entry) => entry.id === model) : undefined;
+    return capability?.maxOutputTokens ?? Infinity;
+  }
+  /**
+   * A vision completion streamed piece by piece (AI properties). An answer is
+   * never kept cut: when the model stops at the output limit (a reasoning
+   * model can spend most of it thinking) it is asked again with a larger
+   * budget, and the preview starts over (`onText(…, true)`); if even the
+   * largest budget is not enough, the cell fails instead of saving half a text.
+   */
+  async completeStream(
     input: CompletionRequest,
-    onText: (text: string) => void,
+    onText: (text: string, reset?: boolean) => void,
     signal: AbortSignal,
   ) {
-    const anthropic = input.choice.provider === "anthropic";
-    return this.chatStream(
-      {
-        choice: input.choice,
-        profiles: input.profiles,
-        remoteEnabled: input.remoteEnabled,
-        system: input.system,
-        messages: [
+    const provider = input.choice.provider as ApiProvider;
+    const anthropic = provider === "anthropic";
+    const base = provider === ("local" as string) ? "" : providerBase(provider, input.profiles);
+    const budgets = textOutputBudgets(base ? this.outputLimit(provider, base, input.choice.model) : Infinity, input.maxTokens);
+    for (const [attempt, maxTokens] of budgets.entries()) {
+      let stop: string | null = null;
+      if (attempt) onText("", true);
+      let text: string;
+      try {
+        text = await this.chatStream(
           {
-            role: "user",
-            content: anthropic
-              ? anthropicVisionContent(input.prompt, input.images)
-              : openAiVisionContent(input.prompt, input.images),
+            choice: input.choice,
+            profiles: input.profiles,
+            remoteEnabled: input.remoteEnabled,
+            system: input.system,
+            messages: [
+              {
+                role: "user",
+                content: anthropic
+                  ? anthropicVisionContent(input.prompt, input.images)
+                  : openAiVisionContent(input.prompt, input.images),
+              },
+            ],
+            maxTokens,
+            onStop: (reason) => (stop = reason),
           },
-        ],
-        maxTokens: 1200,
-      },
-      onText,
-      signal,
-    );
+          (piece) => onText(piece),
+          signal,
+        );
+      } catch (error) {
+        // A larger budget the provider refuses: the answer stays unsaved, not cut.
+        if (attempt && !signal.aborted) throw new Error(TRUNCATED_ANSWER);
+        throw error;
+      }
+      if (!isOutputLimit(stop)) return text;
+    }
+    throw new Error(TRUNCATED_ANSWER);
   }
   async complete(input: CompletionRequest, signal: AbortSignal) {
     if (input.choice.provider === "local")
@@ -226,8 +255,8 @@ export class ApiProviders {
     const options = structured
       ? structuredVisionOptions(provider, model, capability, !!PROVIDERS[provider].baseUrl && base === providerBase(provider, {}), !!input.heritage)
       : {};
-    const outputLimit = capability?.maxOutputTokens ?? Infinity;
-    const maxTokens = structured ? Math.min(6144, outputLimit) : input.maxTokens ?? 1000;
+    const outputLimit = structured ? (capability?.maxOutputTokens ?? Infinity) : this.outputLimit(provider, base, model);
+    const maxTokens = structured ? Math.min(6144, outputLimit) : textOutputBudgets(outputLimit, input.maxTokens)[0];
     const retryTokens = Math.min(12288, outputLimit);
     const user = {
       role: "user",
@@ -252,6 +281,16 @@ export class ApiProviders {
       );
     };
     let result = await request(maxTokens);
+    // Free text is never kept cut: ask again with more room, as often as the model allows.
+    if (!structured)
+      for (const budget of textOutputBudgets(outputLimit, input.maxTokens).slice(1)) {
+        if (!hitOutputLimit(result, anthropic)) break;
+        result = await request(budget).catch((error) => {
+          if (signal.aborted) throw error;
+          throw new Error(TRUNCATED_ANSWER);
+        });
+      }
+    if (!structured && hitOutputLimit(result, anthropic)) throw new Error(TRUNCATED_ANSWER);
     if (structured && hitOutputLimit(result, anthropic)) {
       if (retryTokens > maxTokens) result = await request(retryTokens);
       if (hitOutputLimit(result, anthropic))
@@ -303,6 +342,8 @@ export class ApiProviders {
       maxTokens?: number;
       /** Provider fields merged into the request: the thinking level. */
       extra?: Record<string, unknown>;
+      /** Why the answer ended («stop», «length», «max_tokens»…), when the provider says. */
+      onStop?: (reason: string) => void;
     },
     onText: (text: string) => void,
     signal: AbortSignal,
@@ -361,6 +402,8 @@ export class ApiProviders {
         : result.choices?.[0]?.message?.content;
       if (typeof answer !== "string")
         throw new Error("El proveedor no devolvió una respuesta de texto.");
+      const reason = anthropic ? result.stop_reason : result.choices?.[0]?.finish_reason;
+      if (typeof reason === "string") input.onStop?.(reason);
       const thought = anthropic
         ? result.content?.filter((p: any) => p.type === "thinking").map((p: any) => p.thinking).join("\n")
         : (result.choices?.[0]?.message?.reasoning ?? result.choices?.[0]?.message?.reasoning_content);
@@ -383,6 +426,7 @@ export class ApiProviders {
           if (data == null) continue;
           const delta = streamDelta(anthropic ? "anthropic" : "openai", data);
           if (delta.error) throw new ApiFailure(`${PROVIDERS[provider].label}: ${delta.error}`);
+          if (delta.stop) input.onStop?.(delta.stop);
           if (delta.reasoning) onReasoning?.(delta.reasoning);
           if (delta.text) {
             text += delta.text;
@@ -823,9 +867,23 @@ const outputLimitOf = (...values: unknown[]) =>
   values.find((v): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0);
 
 function hitOutputLimit(result: any, anthropic: boolean) {
-  const reason = anthropic ? result.stop_reason : result.choices?.[0]?.finish_reason;
-  return reason === "length" || (typeof reason === "string" && reason.toLowerCase() === "max_tokens");
+  return isOutputLimit(anthropic ? result.stop_reason : result.choices?.[0]?.finish_reason);
 }
+/** A stop reason that means the model ran out of room, not that it finished. */
+export function isOutputLimit(reason: unknown) {
+  return typeof reason === "string" && ["length", "max_tokens", "max_output_tokens"].includes(reason.toLowerCase());
+}
+/**
+ * Output budgets for a free-text answer (AI properties), in order: generous
+ * from the first try, because a reasoning model spends part of the budget
+ * thinking, then larger on each retry; never above what the model can return.
+ */
+export function textOutputBudgets(outputLimit = Infinity, first?: number) {
+  const steps = [Math.max(first ?? 0, 4096), 8192, 16384, 32768].map((n) => Math.min(n, outputLimit));
+  return steps.filter((n, i) => i === 0 || n > steps[i - 1]);
+}
+export const TRUNCATED_ANSWER =
+  "El modelo se quedó sin espacio de respuesta (su razonamiento consumió el límite) incluso con el máximo que admite. No se ha guardado nada para no dejar la celda cortada: prueba otro modelo o un nivel de razonamiento menor.";
 
 function structuredVisionOptions(provider: ApiProvider, model: string, capability: ProviderModel | undefined, official: boolean, heritage: boolean) {
   const nativeGemini = official && provider === "gemini" && /^gemini-(?:2\.0|2\.5|[3-9])(?:[.-]|$)/i.test(model);

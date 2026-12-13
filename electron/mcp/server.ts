@@ -1,7 +1,8 @@
 // The local MCP server, adapted from Nodus Research: Streamable HTTP on
 // 127.0.0.1 only, a bearer token, Host/Origin checks against DNS rebinding,
 // one in-memory session per client, idle sessions closed. Off until the user
-// turns it on; read only until the user grants write access. Its settings
+// turns it on; read only until the user grants write access, and Imago's own
+// machinery (administrator) only after a code typed on screen. Its settings
 // live beside the collection, not in it, so backups never carry the token.
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +12,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import {
+  asMcpAccess,
   MCP_DEFAULT_CONFIG,
   MCP_PATH,
   mcpEndpoint,
@@ -32,6 +34,7 @@ const INSTRUCTIONS = [
   "For figures use imago_summarize_property, imago_compute_statistic, imago_count_values and imago_timeline; for anything else imago_run_calculation runs JavaScript over every record in an isolated process.",
   "Semantic search only finds what Imago has indexed. When a result reports a warning that nothing is indexed, an empty result says nothing about the collection: relay the warning instead of reporting absence.",
   "Access is set by the user in Imago. Read only by default; with write access, tools can create and change databases, properties, records, options and annotations, through Imago's own rules. Each call that changes values is one step of Imago's history (imago_undo reverts it). Deleting records, properties or databases cannot be undone: ask the user first.",
+  "Administrator tools (marked [Administrator]) are always listed so you know they exist: they change a property's type, queue AI analyses, manage the task queue, queue indexing of images or texts, list the AI providers and their models, show the user's favourite models and choose the models Imago uses. They only run when the user turns on administrator mode in Imago → Ajustes → Servidor MCP, which asks for a code shown on screen. Without it they refuse: tell the user what you would do and that it needs administrator mode; never ask the user for the code.",
   "All data stays on this computer. Do not claim a value, image or relation that an Imago tool did not return.",
 ].join("\n");
 
@@ -85,7 +88,7 @@ export class McpHost {
       enabled: stored.enabled === true,
       port,
       // Anything but an explicit grant reads as read only.
-      access: stored.access === "write" ? "write" : "read",
+      access: asMcpAccess(stored.access),
       token: typeof stored.token === "string" && stored.token.length >= 32 ? stored.token : "",
     };
   }
@@ -287,7 +290,7 @@ export class McpHost {
           this.options.onStatus?.();
         },
       },
-      { write: this.config.access === "write" },
+      { access: this.config.access },
     );
     return server;
   }

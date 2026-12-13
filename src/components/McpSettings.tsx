@@ -1,9 +1,10 @@
 // The local MCP server, as Nodus offers it: off until turned on, read only
-// until the user grants write access in a confirmation window, the address
+// until the user grants write access in a confirmation window, administrator
+// (Imago's own machinery) only after typing a code shown on screen, the address
 // and token to copy into a client, and the last calls a client made.
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Lock, Pencil, Plug, RefreshCw, ShieldAlert } from "lucide-react";
-import { MCP_DEFAULT_PORT, mcpEndpoint, type McpAccess, type McpConfig, type McpStatus } from "../../shared/mcp";
+import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Pencil, Plug, RefreshCw, ShieldAlert } from "lucide-react";
+import { MCP_DEFAULT_PORT, mcpAdminCode, mcpEndpoint, type McpAccess, type McpConfig, type McpStatus } from "../../shared/mcp";
 import type { Perform } from "./Properties";
 import { Button, Modal } from "./ui";
 import { useT } from "../i18n";
@@ -19,7 +20,10 @@ export function McpSettings({ perform }: { perform: Perform }) {
     [copied, setCopied] = useState<string | null>(null),
     [tab, setTab] = useState<ClientTab>("claude"),
     [confirmWrite, setConfirmWrite] = useState(false),
-    [understood, setUnderstood] = useState(false);
+    [understood, setUnderstood] = useState(false),
+    [adminCode, setAdminCode] = useState<string | null>(null),
+    [adminEntry, setAdminEntry] = useState(""),
+    [adminError, setAdminError] = useState(false);
   const load = useCallback(async () => {
     const next = await window.imago.call("mcpStatus");
     setStatus(next);
@@ -44,10 +48,25 @@ export function McpSettings({ perform }: { perform: Perform }) {
     });
   };
   const chooseAccess = (access: McpAccess) => {
-    if (access === "write" && status?.config.access !== "write") {
+    const current = status?.config.access;
+    if (access === current) return;
+    if (access === "admin") {
+      // A fresh code each time the window opens, as Nodus asks before deleting a vault.
+      setAdminCode(mcpAdminCode(() => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32));
+      setAdminEntry("");
+      setAdminError(false);
+    } else if (access === "write" && current === "read") {
       setUnderstood(false);
       setConfirmWrite(true);
-    } else if (access === "read") configure({ access: "read" });
+    } else configure({ access });
+  };
+  const confirmAdmin = () => {
+    if (adminEntry !== adminCode) {
+      setAdminError(true);
+      return;
+    }
+    setAdminCode(null);
+    configure({ access: "admin" });
   };
   const copy = async (key: string, value: string) => {
     await navigator.clipboard.writeText(value);
@@ -140,6 +159,22 @@ export function McpSettings({ perform }: { perform: Perform }) {
           <span>
             <strong>{t("Lectura y escritura")}</strong>
             <small>{t("Además crea y modifica bases de datos, propiedades, registros, opciones y anotaciones.")}</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          data-testid="mcp-access-admin"
+          aria-checked={config.access === "admin"}
+          className={config.access === "admin" ? "active admin" : ""}
+          onClick={() => chooseAccess("admin")}
+        >
+          <KeyRound size={17} />
+          <span>
+            <strong>{t("Administrador")}</strong>
+            <small>
+              {t("Además cambia tipos de propiedad, gestiona la cola, indexa, consulta proveedores y elige modelos. En los otros modos la IA ve estas herramientas pero no puede usarlas.")}
+            </small>
           </span>
         </button>
       </div>
@@ -245,7 +280,11 @@ export function McpSettings({ perform }: { perform: Perform }) {
             <li key={`${entry.at}-${i}`}>
               <time>{new Date(entry.at).toLocaleTimeString()}</time>
               <code>{entry.tool}</code>
-              {entry.write && <span className="badge running">{t("escritura")}</span>}
+              {entry.admin ? (
+                <span className="badge failed">{t("administrador")}</span>
+              ) : (
+                entry.write && <span className="badge running">{t("escritura")}</span>
+              )}
               <span className={`badge ${entry.ok ? "completed" : "failed"}`} title={entry.error}>
                 {entry.ok ? t("correcto") : t("error")}
               </span>
@@ -262,9 +301,9 @@ export function McpSettings({ perform }: { perform: Perform }) {
             <p>{t("Cualquier programa que tenga el token podrá cambiar tus datos de Imago sin preguntarte en cada paso. Podrá:")}</p>
             <ul className="mcp-write-list">
               <li>{t("crear, renombrar y eliminar bases de datos;")}</li>
-              <li>{t("añadir, configurar, convertir y eliminar propiedades de cualquier tipo;")}</li>
+              <li>{t("añadir, configurar y eliminar propiedades de cualquier tipo;")}</li>
               <li>{t("crear, editar y eliminar registros y sus valores;")}</li>
-              <li>{t("importar imágenes de este ordenador, anotarlas y lanzar los análisis de IA configurados (pueden usar una API de pago).")}</li>
+              <li>{t("importar imágenes de este ordenador y anotarlas.")}</li>
             </ul>
             <p className="hint">
               {t("Los cambios de valores quedan en el historial y se pueden deshacer. Antes de eliminar registros, propiedades o bases de datos se guarda un punto de restauración, al que puedes volver en Ajustes › Almacenamiento y copias. Puedes volver a solo lectura en cualquier momento.")}
@@ -286,6 +325,55 @@ export function McpSettings({ perform }: { perform: Perform }) {
               }}
             >
               {t("Permitir escritura")}
+            </Button>
+          </footer>
+        </Modal>
+      )}
+      {adminCode && (
+        <Modal title={t("Activar el modo administrador")} icon={ShieldAlert} onClose={() => setAdminCode(null)}>
+          <div className="modal-body stack" data-testid="mcp-admin-confirm">
+            <p>{t("Además de leer y escribir, cualquier programa que tenga el token podrá cambiar cómo funciona Imago sin preguntarte en cada paso. Podrá:")}</p>
+            <ul className="mcp-write-list">
+              <li>{t("cambiar el tipo de una propiedad (puede perder valores que el nuevo tipo no admite);")}</li>
+              <li>{t("encolar análisis de IA y pausar, reanudar o cancelar tareas de la cola;")}</li>
+              <li>{t("encolar la indexación de imágenes o textos;")}</li>
+              <li>{t("consultar los proveedores de IA, cargar sus modelos y ver tus favoritos (nunca las claves);")}</li>
+              <li>{t("elegir los modelos que usa Imago. Los análisis pueden usar una API de pago.")}</li>
+            </ul>
+            <p>
+              {t("Escribe estas cuatro cifras para confirmar:")}{" "}
+              <strong className="mcp-admin-code" data-testid="mcp-admin-code">
+                {adminCode}
+              </strong>
+            </p>
+            <input
+              className="mcp-admin-entry"
+              data-testid="mcp-admin-entry"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={4}
+              autoFocus
+              aria-label={t("Código de confirmación")}
+              value={adminEntry}
+              onChange={(e) => {
+                setAdminEntry(e.target.value.replace(/\D/g, "").slice(0, 4));
+                setAdminError(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && adminEntry.length === 4) confirmAdmin();
+              }}
+            />
+            {adminError && (
+              <p className="mcp-admin-error" role="alert">
+                {t("Código incorrecto.")}
+              </p>
+            )}
+            <p className="hint">{t("Puedes volver a otro modo en cualquier momento. Al cambiar de modo, los clientes conectados vuelven a pedir la lista de herramientas.")}</p>
+          </div>
+          <footer>
+            <Button onClick={() => setAdminCode(null)}>{t("Cancelar")}</Button>
+            <Button primary data-testid="mcp-admin-allow" disabled={adminEntry.length !== 4} onClick={confirmAdmin}>
+              {t("Activar administrador")}
             </Button>
           </footer>
         </Modal>

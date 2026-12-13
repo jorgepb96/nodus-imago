@@ -3,7 +3,7 @@ import { version as APP_VERSION } from "../../package.json";
 import { BackupSettings } from "./BackupSettings";
 import { ModelPreparation } from "./ModelPreparation";
 import { UpscaleModelCard } from "./UpscaleModelCard";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ArrowRight,
   Download,
@@ -34,6 +34,13 @@ import type { Status, Settings as SettingsType, Job } from "../../shared/imago";
 import type { DatabaseDetail } from "../../shared/databases";
 import { Button, Modal } from "./ui";
 import { embeddingThreads } from "../../shared/embeddingBackends";
+import {
+  API_PARALLEL_DEFAULT,
+  API_PARALLEL_MAX,
+  API_PARALLEL_MIN,
+  API_PARALLEL_PRESETS,
+  parseApiParallel,
+} from "../../shared/apiParallel";
 import type { Perform } from "./Properties";
 import { THEMES } from "../theme/themes.mjs";
 import { switchTheme } from "../theme/apply";
@@ -890,23 +897,15 @@ export function Settings({
                 <strong>{t("Peticiones simultáneas a la API")}</strong>
                 <p className="hint">
                   {t(
-                    "Celdas de IA que se envían a la vez a un proveedor externo. Los modelos locales trabajan de una en una. Si el proveedor limita las peticiones, baja este número.",
+                    "Celdas de IA que se envían a la vez a un proveedor externo. Elige una cifra o escribe la tuya (de 1 a 200). Los modelos locales trabajan de una en una. Si el proveedor limita las peticiones, baja este número.",
                   )}
                 </p>
               </span>
-              <select
-                aria-label={t("Peticiones simultáneas a la API")}
-                value={s.apiParallel ?? 10}
-                onChange={(e) =>
-                  update({ apiParallel: Number(e.target.value) })
-                }
-              >
-                {[1, 5, 10, 15, 20, 25, 30, 40, 50].map((n) => (
-                  <option value={n} key={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
+              <ApiParallelInput
+                label={t("Peticiones simultáneas a la API")}
+                value={s.apiParallel ?? API_PARALLEL_DEFAULT}
+                onChange={(apiParallel) => update({ apiParallel })}
+              />
             </label>
             <label className="setting-row">
               <strong>{t("Dimensiones")}</strong>
@@ -998,5 +997,67 @@ export function Settings({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Simultaneous API requests: any whole number from 1 to 200, with the usual
+ * figures offered as suggestions. Saved when the field is left or on Enter.
+ */
+function ApiParallelInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  // The last value saved: the settings reach this field a moment after a save.
+  const saved = useRef(value);
+  useEffect(() => {
+    saved.current = value;
+    setText(String(value));
+  }, [value]);
+  const commit = () => {
+    const next = parseApiParallel(text);
+    if (next == null) setText(String(saved.current));
+    else {
+      setText(String(next));
+      if (next !== saved.current) {
+        saved.current = next;
+        onChange(next);
+      }
+    }
+  };
+  return (
+    <>
+      <input
+        type="number"
+        className="api-parallel-input"
+        aria-label={label}
+        data-testid="api-parallel"
+        min={API_PARALLEL_MIN}
+        max={API_PARALLEL_MAX}
+        step={1}
+        list="api-parallel-presets"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            setText(String(saved.current));
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      <datalist id="api-parallel-presets">
+        {API_PARALLEL_PRESETS.map((n) => (
+          <option value={n} key={n} />
+        ))}
+      </datalist>
+    </>
   );
 }
