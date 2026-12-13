@@ -34,6 +34,33 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.14.0",
+    date: "2026-12-13",
+    highlights: [
+      {
+        scope: "ai",
+        category: "new",
+        es: "El servidor MCP tiene un tercer modo, Administrador, que se activa escribiendo un código de cuatro cifras que Imago muestra en pantalla. En este modo la IA conectada puede cambiar el tipo de una propiedad, lanzar análisis de IA, gestionar la cola, encolar la indexación de imágenes o textos, consultar los proveedores y sus modelos, ver tus favoritos y elegir modelos. En los demás modos ve estas herramientas, pero no puede usarlas. Cambiar el tipo de una propiedad y lanzar análisis de IA ya no están en «Lectura y escritura»: necesitan este modo.",
+        en: "The MCP server has a third mode, Administrator, turned on by typing a four-digit code that Imago shows on screen. In this mode the connected AI can change a property's type, run AI analyses, manage the queue, queue image or text indexing, look up providers and their models, see your favourites and choose models. In the other modes it sees these tools but cannot use them. Changing a property's type and running AI analyses are no longer part of «Read and write»: they need this mode.",
+        fr: "Le serveur MCP a un troisième mode, Administrateur, qui s'active en saisissant un code à quatre chiffres affiché par Imago. Dans ce mode, l'IA connectée peut changer le type d'une propriété, lancer des analyses d'IA, gérer la file, mettre en file l'indexation des images ou des textes, consulter les fournisseurs et leurs modèles, voir vos favoris et choisir des modèles. Dans les autres modes, elle voit ces outils mais ne peut pas les utiliser. Changer le type d'une propriété et lancer des analyses d'IA ne font plus partie de « Lecture et écriture » : ils exigent ce mode.",
+      },
+      {
+        scope: "ai",
+        category: "enhancement",
+        es: "«Peticiones simultáneas a la API» admite cualquier valor de 1 a 200: escríbelo o elige uno de la lista.",
+        en: "«Simultaneous API requests» accepts any value from 1 to 200: type it or pick one from the list.",
+        fr: "« Requêtes simultanées à l'API » accepte n'importe quelle valeur de 1 à 200 : saisissez-la ou choisissez-en une dans la liste.",
+      },
+      {
+        scope: "ai",
+        category: "fix",
+        es: "Las descripciones y propuestas de la IA ya no salen cortadas, aunque el modelo razone antes de responder: Imago deja mucho más margen y, si una respuesta llega a medias, la vuelve a pedir con más espacio. Si aun así no cabe, la celda avisa del error y no guarda nada.",
+        en: "AI descriptions and proposals no longer come out cut short, even when the model reasons before answering: Imago leaves much more room and, if an answer arrives unfinished, asks for it again with more space. If it still does not fit, the cell reports the error and saves nothing.",
+        fr: "Les descriptions et propositions de l'IA ne sont plus coupées, même quand le modèle raisonne avant de répondre : Imago laisse beaucoup plus de place et, si une réponse arrive inachevée, la redemande avec plus d'espace. Si elle ne tient toujours pas, la cellule signale l'erreur et n'enregistre rien.",
+      },
+    ],
+  },
+  {
     version: "0.13.2",
     date: "2026-12-07",
     highlights: [
