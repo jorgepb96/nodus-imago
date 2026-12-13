@@ -440,7 +440,7 @@ export function propertyChoices(
   });
   const rows = db
     .prepare(
-      `SELECT value,label,count(*) count FROM (${parts.join(" UNION ALL ")}) WHERE value IS NOT NULL AND length(value) BETWEEN 1 AND 10000 AND length(label)<=10000 AND imago_fold(label) LIKE ? ESCAPE '\\' GROUP BY value,label ORDER BY count DESC,imago_sort_text(label),value LIMIT 51 OFFSET ?`,
+      `SELECT value,label,count(*) count FROM (${parts.join(" UNION ALL ")}) WHERE value IS NOT NULL AND length(value) BETWEEN 1 AND 10000 AND length(label)<=10000 AND imago_fold(label) LIKE ? ESCAPE '\\' GROUP BY value,label ORDER BY imago_sort_text(label),value,label LIMIT 51 OFFSET ?`,
     )
     .all("%" + escapeLike(fold(query)) + "%", offset) as {
     value: string;

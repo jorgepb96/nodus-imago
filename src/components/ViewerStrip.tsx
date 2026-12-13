@@ -4,15 +4,22 @@
 // researcher moves along it, so a long working session goes through the whole
 // filter; records without images are passed over.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Filter, Loader2 } from "lucide-react";
+import { decodeMultiSelect } from "../../shared/databases";
 import type { RecordRow, SearchInput } from "../../shared/imago";
 import { useT } from "../i18n";
+import { CriteriaPopover } from "./CriteriaSelect";
 import { Thumbnail } from "./ui";
 
 /** The list a record was opened from, and where it is in it. */
-export type BrowseList = { input: SearchInput; index: number; total: number; label: string };
+export type BrowseList = { input: SearchInput; index: number; total: number; label: string; revision?: number };
 export type BrowseItem = { row: RecordRow; index: number; imageIndex?: number };
-export type PendingBrowse = { databaseId: string; dictionaryId: string | null; revision: number };
+export type StripFilters = { tags: boolean; heritage: boolean };
+type PendingBrowse = {
+  databaseId: string;
+  tags: { dictionaryId: string | null; revision: number } | null;
+  heritage: { columnId: string | null } | null;
+};
 const BATCH = 100;
 const inDirection = (item: BrowseItem, from: number, direction: 1 | -1, imageIndex?: number) =>
   (item.index - from) * direction > 0 || (item.index === from &&
@@ -24,7 +31,7 @@ const inDirection = (item: BrowseItem, from: number, direction: 1 | -1, imageInd
  * needed.
  */
 export function useBrowse(browse: BrowseList | null | undefined, scope: PendingBrowse | null) {
-  const key = browse ? JSON.stringify([browse.input, scope]) : "";
+  const key = browse ? JSON.stringify([browse.input, scope, scope?.heritage ? browse.revision : null]) : "";
   type Page = BrowseItem[] | null;
   const requests = useMemo(() => {
     return { key, running: new Map<number, Promise<Page>>() };
@@ -52,15 +59,19 @@ export function useBrowse(browse: BrowseList | null | undefined, scope: PendingB
       const request = window.imago
         .call("search", { ...browse.input, offset: n * BATCH, limit: BATCH })
         .then(async (page) => {
-          const pendingIds = scope && page.rows.length ? new Set(await window.imago.call("visualTagPending", {
-            databaseId: scope.databaseId, dictionaryId: scope.dictionaryId, rowIds: page.rows.map((row) => row.id),
-          })) : null;
-          const items = page.rows.flatMap((row, i): BrowseItem[] => {
-            const index = n * BATCH + i;
-            if (!scope) return row.images.length ? [{ row, index }] : [];
-            return row.images.flatMap((asset, imageIndex) => pendingIds?.has(asset.id) ? [{ row, index, imageIndex }] : []);
+          const candidates = page.rows.flatMap((row, i): BrowseItem[] => {
+            if (!row.images.length || (scope && row.databaseId !== scope.databaseId)) return [];
+            const columnId = scope?.heritage?.columnId;
+            if (columnId && decodeMultiSelect(row.cells[columnId] ?? null).length) return [];
+            return [{ row, index: n * BATCH + i }];
           });
-          return remember(items);
+          if (!scope || !candidates.length) return remember(candidates);
+          const pendingIds = scope.tags ? new Set(await window.imago.call("visualTagPending", {
+            databaseId: scope.databaseId, dictionaryId: scope.tags.dictionaryId, rowIds: candidates.map(({ row }) => row.id),
+          })) : null;
+          return remember(candidates.flatMap(({ row, index }) => row.images.flatMap((asset, imageIndex) =>
+            !pendingIds || pendingIds.has(asset.id) ? [{ row, index, imageIndex }] : [],
+          )));
         })
         .catch(() => scope ? remember(null) : null)
         .finally(() => requests.running.delete(n));
@@ -95,13 +106,16 @@ export function useBrowse(browse: BrowseList | null | undefined, scope: PendingB
     [browse, batch, requests],
   );
   // Everything read so far, in list order: the strip draws it.
-  const items: BrowseItem[] = [];
   const current = Math.floor(index / BATCH);
   const ready = !!pages.get(current);
   let first = current, last = current;
   while (pages.get(first - 1)) first--;
   while (pages.get(last + 1)) last++;
-  for (let n = first; n <= last; n++) items.push(...(pages.get(n) ?? []));
+  const items = useMemo(() => {
+    const shown: BrowseItem[] = [];
+    for (let n = first; n <= last; n++) shown.push(...(pages.get(n) ?? []));
+    return shown;
+  }, [first, last, pages]);
   const before = ready && first > 0;
   const after = ready && !!browse && (last + 1) * BATCH < browse.total;
   const more = (direction: 1 | -1) => void batch(direction === 1 ? last + 1 : first - 1);
@@ -111,7 +125,7 @@ export function useBrowse(browse: BrowseList | null | undefined, scope: PendingB
   const retry = failedBatches.length ? () => {
     for (const n of failedBatches) void batch(n, true);
   } : undefined;
-  return { items, step, more, before, after, ready, canStep, retry };
+  return { key, items, step, more, before, after, ready, canStep, retry };
 }
 
 export function ViewerStrip({
@@ -120,8 +134,8 @@ export function ViewerStrip({
   currentRowId,
   currentAssetId,
   queued,
-  pendingOnly,
-  onPendingChange,
+  filters,
+  onFilterChange,
   before,
   after,
   ready,
@@ -137,8 +151,8 @@ export function ViewerStrip({
   currentAssetId: string | undefined;
   /** Images waiting in an AI tag queue or being analysed. */
   queued?: ReadonlySet<string>;
-  pendingOnly: boolean;
-  onPendingChange: (enabled: boolean) => void;
+  filters: StripFilters;
+  onFilterChange: (filter: keyof StripFilters, enabled: boolean) => void;
   before: boolean;
   after: boolean;
   ready: boolean;
@@ -150,25 +164,35 @@ export function ViewerStrip({
   /** Read the next (1) or previous (-1) batch: the strip reached an end. */
   onMore: (direction: 1 | -1) => void;
 }) {
-  const t = useT(),
-    list = useRef<HTMLOListElement>(null);
+  const t = useT();
+  const list = useRef<HTMLOListElement>(null);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const firstFilter = useRef<HTMLInputElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = Number(filters.tags) + Number(filters.heritage);
+  const filtered = filterCount > 0;
+  const activePosition = items.findIndex((item) => item.imageIndex === undefined
+    ? item.row.id === currentRowId : item.row.images[item.imageIndex]?.id === currentAssetId);
+  useEffect(() => {
+    if (filtersOpen) firstFilter.current?.focus();
+  }, [filtersOpen]);
   // The record on screen stays in view, centred.
   useLayoutEffect(() => {
     const node = list.current?.querySelector<HTMLElement>(".viewer-strip-item.is-current");
-    node?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    node?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
   }, [currentRowId, currentAssetId, items.length]);
   useEffect(() => {
-    if (!pendingOnly || !ready || items.length >= 8) return;
+    if (!filtered || !ready || items.length >= 8) return;
     if (before) onMore(-1);
     if (after) onMore(1);
-  }, [pendingOnly, ready, items.length, before, after, onMore]);
+  }, [filtered, ready, items.length, before, after, onMore]);
   return (
     <nav className="viewer-strip" aria-label={browse.label} data-testid="viewer-strip">
       <div className="viewer-strip-head">
         <div className="viewer-strip-position">
           <span className="viewer-strip-label">{browse.label}</span>
           <span className="viewer-strip-count" data-testid="viewer-strip-count">
-            {pendingOnly ? items.length === 1 ? t("1 foto sin revisar") : t("{n} fotos sin revisar").replace("{n}", items.length.toLocaleString())
+            {filtered ? items.length === 1 ? t("1 foto pendiente") : t("{n} fotos pendientes").replace("{n}", items.length.toLocaleString())
               : <>{(browse.index + 1).toLocaleString()} / {browse.total.toLocaleString()}</>}
           </span>
         </div>
@@ -178,7 +202,7 @@ export function ViewerStrip({
             aria-label={t("Foto anterior")}
             aria-keyshortcuts="ArrowLeft"
             data-tooltip={t("Foto anterior (←)")}
-            disabled={pendingOnly ? !canStep(-1) : browse.index <= 0}
+            disabled={filtered ? !canStep(-1) : browse.index <= 0}
             onClick={() => onStep(-1)}
           >
             <ArrowLeft size={15} aria-hidden="true" />
@@ -192,16 +216,38 @@ export function ViewerStrip({
             aria-keyshortcuts="ArrowRight"
             data-tooltip={t("Foto siguiente (→)")}
             data-testid="viewer-strip-next"
-            disabled={pendingOnly ? !canStep(1) : browse.index >= browse.total - 1}
+            disabled={filtered ? !canStep(1) : browse.index >= browse.total - 1}
             onClick={() => onStep(1)}
           >
             <ArrowRight size={15} aria-hidden="true" />
           </button>
         </div>
-        <label className="viewer-strip-pending" data-tooltip={t("Muestra las fotos que no tienen etiquetas validadas ni se han marcado como revisadas. Se aplica al diccionario activo.")}>
-          <input type="checkbox" role="switch" checked={pendingOnly} onChange={(event) => onPendingChange(event.target.checked)} />
-          {t("Solo fotos sin revisar en Etiquetas")}
-        </label>
+        <button
+          type="button"
+          ref={filterTrigger}
+          className={`viewer-strip-filter${filtered ? " is-on" : ""}`}
+          aria-haspopup="dialog"
+          aria-expanded={filtersOpen}
+          data-testid="viewer-strip-filters"
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          <Filter size={13} aria-hidden="true" />
+          {t("Filtros")}
+          {filtered && <span className="viewer-side-tab-count">{filterCount}</span>}
+        </button>
+        {filtersOpen && (
+          <CriteriaPopover anchor={filterTrigger} onClose={() => setFiltersOpen(false)} width={300}
+            label={t("Filtros de las fotos")} className="viewer-strip-filter-menu">
+            <label className="viewer-strip-pending" data-tooltip={t("Muestra las fotos que no tienen etiquetas validadas ni se han marcado como revisadas. Se aplica al diccionario activo.")}>
+              <input ref={firstFilter} type="checkbox" role="switch" checked={filters.tags} onChange={(event) => onFilterChange("tags", event.target.checked)} />
+              {t("Solo fotos sin revisar en Etiquetas")}
+            </label>
+            <label className="viewer-strip-pending" data-tooltip={t("Muestra las fotos cuya ficha está vacía en la propiedad de patrimonio seleccionada.")}>
+              <input type="checkbox" role="switch" checked={filters.heritage} onChange={(event) => onFilterChange("heritage", event.target.checked)} />
+              {t("Solo fotos sin patrimonio")}
+            </label>
+          </CriteriaPopover>
+        )}
       </div>
       <ol
         ref={list}
@@ -213,14 +259,14 @@ export function ViewerStrip({
           if (el.scrollLeft < 400 && before) onMore(-1);
         }}
       >
-        {pendingOnly && (onRetry || items.length === 0) && (
+        {filtered && (onRetry || items.length === 0) && (
           <li className="viewer-strip-empty">
-            <span role="status">{t(onRetry ? "No se pudieron cargar las fotos sin revisar." : !ready || before || after
-              ? "Buscando fotos sin revisar…" : "No quedan fotos sin revisar en esta lista.")}</span>
+            <span role="status">{t(onRetry ? "No se pudieron cargar las fotos pendientes." : !ready || before || after
+              ? "Buscando fotos pendientes…" : "No quedan fotos pendientes en esta lista.")}</span>
             {onRetry && <button type="button" onClick={onRetry}>{t("Reintentar")}</button>}
           </li>
         )}
-        {items.map((item) => {
+        {items.map((item, position) => {
           const asset = item.row.images[item.imageIndex ?? 0];
           const active = item.imageIndex === undefined ? item.row.id === currentRowId : asset?.id === currentAssetId;
           const name = item.imageIndex === undefined || item.row.images.length === 1
@@ -239,7 +285,8 @@ export function ViewerStrip({
                 data-testid="viewer-strip-item"
                 onClick={() => onOpen(item)}
               >
-                <Thumbnail id={asset?.id} revision={asset?.revision} alt={name} />
+                <Thumbnail id={asset?.id} revision={asset?.revision} alt={name}
+                  eager={activePosition >= 0 && Math.abs(position - activePosition) <= 8} fetchPriority="low" />
                 {waiting && <i className="viewer-strip-queued" aria-hidden="true"><Loader2 size={18} className="spin" /></i>}
                 <span>{name}</span>
               </button>

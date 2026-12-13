@@ -619,7 +619,12 @@ export function resolveTowns(entries: { id: string; town: string | null; found: 
   return out;
 }
 
-export type HeritageCandidate = { link: AuthorityLink; confidence: "high" | "medium" | "low"; score: number };
+export type HeritageCandidate = {
+  link: AuthorityLink;
+  confidence: "high" | "medium" | "low";
+  score: number;
+  location?: string[];
+};
 
 /**
  * Candidates for an element, best first. A candidate is trusted when its

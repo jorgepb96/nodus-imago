@@ -133,7 +133,7 @@ import { PlatesDialog } from "./components/PlatesDialog";
 import { DecisionsDialog } from "./components/DecisionsDialog";
 import { MethodologyDialog } from "./components/MethodologyDialog";
 import { VisualTagsCell } from "./components/VisualTagsCell";
-import { Toast } from "./components/Toast";
+import { Toast, type ToastAction } from "./components/Toast";
 import type { BrowseList } from "./components/ViewerStrip";
 import { isVisualTagsColumn } from "../shared/visualTags";
 import { IiifDialog } from "./components/IiifDialog";
@@ -174,6 +174,8 @@ import {
   readColumnPrefs,
   useColumnPrefs,
   visibleColumns,
+  writeColumnPrefs,
+  type ColumnPrefs,
   type DatabaseViewId,
 } from "./columnPrefs";
 import { decodeDatabaseDate } from "../shared/databaseProperties";
@@ -245,7 +247,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     // The queue and status alone: job progress, without reloading the views.
     [statusTick, setStatusTick] = useState(0),
     [busy, setBusy] = useState(0),
-    [toast, setToast] = useState<{ message: string; error: boolean } | null>(
+    [toast, setToast] = useState<{ message: string; error: boolean; action?: ToastAction } | null>(
       null,
     );
   const [collapsed, setCollapsed] = useState(false),
@@ -346,6 +348,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         return false;
       }
     });
+  const viewerBrowse = useMemo(() => recordBrowse && { ...recordBrowse, revision: tick }, [recordBrowse, tick]);
   const fillRecordPanel = (on: boolean) => {
     setRecordFullscreen(on);
     try {
@@ -498,10 +501,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     window.addEventListener("imago:index-quality", ask);
     return () => window.removeEventListener("imago:index-quality", ask);
   }, []);
-  const notify = useCallback((message: string, error = false) => {
-    setToast({ message, error });
+  const notify = useCallback((message: string, error = false, action?: ToastAction) => {
+    setToast({ message, error, action });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), error ? 14000 : 6000);
+    toastTimer.current = setTimeout(() => setToast(null), error ? 14000 : action ? 10000 : 6000);
   }, []);
   const perform: Perform = useCallback(
     async (work, message) => {
@@ -1030,18 +1033,18 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       if (plan) setImagePlan(plan);
     });
   };
-  const attachImage = (row: RecordRow) => {
+  const attachImage = (row: RecordRow, columnId?: string) => {
     const target =
       allDetails.find((entry) => entry.database.id === row.databaseId) ??
       (detail?.database.id === row.databaseId ? detail : undefined);
     if (!target) return;
-    const imageColumn = target.columns.find(
+    const targetColumn = columnId ?? target.columns.find(
       (column) => column.type === "attachment" || column.type === "files",
-    );
+    )?.id;
     void perform(async () => {
       const plan = await api.call("imagePreview", {
         databaseId: target.database.id,
-        columnId: imageColumn?.id,
+        columnId: targetColumn,
         source: "files",
       });
       if (!plan) return;
@@ -1053,7 +1056,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         token: plan.token,
         storage: "copy",
         createUnmatched: true,
-        columnId: imageColumn?.id,
+        columnId: targetColumn,
         assignments: plan.matches.map((match) => ({
           pathToken: match.pathToken,
           rowId: row.id,
@@ -1163,7 +1166,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const cells = useCellSelection(
     cellTable ? page.rows.length : 0,
     cellTable ? shownColumns.length : 0,
-    [databaseId, listKey, view, continuousStart, shownColumns.map((c) => c.id).join("|")].join("·"),
+    [databaseId, listKey, view, rowsOffset, shownColumns.map((c) => c.id).join("|")].join("·"),
+    tableScrollRef,
   );
   const cellClip = useRef<CellClip | null>(null);
   const selectedCells = () => {
@@ -1182,13 +1186,14 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     else void navigator.clipboard.writeText(clip.text);
     notify(`${(rows.length * columns.length).toLocaleString(uiLocale())} ${t("celdas copiadas")}`);
   };
-  const writeCells = (writes: CellWrite[], skipped: number, done: string) => {
-    const note = skipped ? ` · ${skipped.toLocaleString(uiLocale())} ${t("sin cambiar: Imago las calcula o guardan archivos o relaciones")}` : "";
+  const skippedCells = (skipped: number) => skipped ? ` · ${skipped.toLocaleString(uiLocale())} ${t("sin cambiar: Imago las calcula o guardan archivos o relaciones")}` : "";
+  const writeCells = (writes: CellWrite[], skipped: number) => {
+    const note = skippedCells(skipped);
     if (!writes.length) return notify(t("Nada que cambiar") + note);
     void perform(async () => {
       await api.call("setCells", { cells: writes });
       refresh();
-      notify(`${writes.length.toLocaleString(uiLocale())} ${t(done)}${note}`);
+      notify(`${writes.length.toLocaleString(uiLocale())} ${t("celdas pegadas")}${note}`);
     });
   };
   const pasteSelectedCells = (text: string) => {
@@ -1199,16 +1204,52 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         rows: b.r1 - b.r0 + 1,
         cols: b.c1 - b.c0 + 1,
       });
-      writeCells(writes, skipped, "celdas pegadas");
+      writeCells(writes, skipped);
     } catch (error) {
       if (!(error instanceof PasteValueError)) throw error;
       notify(`${t("No se ha pegado nada: un valor no encaja en")} «${error.column}» («${error.value}»). ${error.message}`, true);
     }
   };
+  const clearHistoryBusy = useRef(false);
+  const showClearNotice = (message: string, databaseId: string, batchId: string, next: "undo" | "redo") => {
+    notify(message, false, {
+      label: next === "undo" ? "Deshacer" : "Rehacer",
+      onClick: () => {
+        if (clearHistoryBusy.current) return;
+        clearHistoryBusy.current = true;
+        void perform(async () => {
+          const changes = await api.call(next, { scope: "all", databaseId, batchId });
+          refresh();
+          const result = t(next === "undo" ? "cambios deshechos" : "cambios rehechos");
+          showClearNotice(`${changes.toLocaleString(uiLocale())} ${result}`, databaseId, batchId, next === "undo" ? "redo" : "undo");
+        }).finally(() => { clearHistoryBusy.current = false; });
+      },
+    });
+  };
   const emptySelectedCells = () => {
+    if (!detail || clearHistoryBusy.current) return;
+    const id = detail.database.id;
     const { rows, columns } = selectedCells();
     const { writes, skipped } = clearCells(rows, columns);
-    writeCells(writes, skipped, "celdas vaciadas");
+    const note = skippedCells(skipped);
+    if (!writes.length) {
+      if (!toast?.action) notify(t("Nada que cambiar") + note);
+      return;
+    }
+    clearHistoryBusy.current = true;
+    void perform(async () => {
+      const { batchId, changes } = await api.call("clearTableCells", {
+        databaseId: id,
+        cells: writes.map(({ rowId, columnId }) => ({ rowId, columnId })),
+      });
+      if (!batchId) {
+        if (!toast?.action) notify(t("Nada que cambiar") + note);
+        return;
+      }
+      refresh();
+      const message = changes === 1 ? t("1 celda vaciada") : `${changes.toLocaleString(uiLocale())} ${t("celdas vaciadas")}`;
+      showClearNotice(message + note, id, batchId, "undo");
+    }).finally(() => { clearHistoryBusy.current = false; });
   };
   const cellActions = useRef({ copy: copySelectedCells, paste: pasteSelectedCells, empty: emptySelectedCells });
   useLayoutEffect(() => {
@@ -1565,12 +1606,20 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   // The filters and sort the database had before a saved view was opened:
   // they come back when another tab is chosen.
   const baseCriteria = useRef<{ filters: PropertyFilter[]; groups: PropertyFilterGroup[]; logic: "and" | "or"; sorts: ViewSort[] } | null>(null);
-  const savedDatabaseId = area === "databases" ? (detail?.database.id ?? null) : null;
+  const prefsDatabaseId = detail?.database.id ?? null;
+  const savedDatabaseId = area === "databases" ? prefsDatabaseId : null;
+  const viewContext = useRef({ savedDatabaseId, prefsDatabaseId });
+  const viewsRequest = useRef(0);
+  useLayoutEffect(() => {
+    viewContext.current = { savedDatabaseId, prefsDatabaseId };
+  }, [savedDatabaseId, prefsDatabaseId]);
   const loadSavedViews = useCallback(() => {
     if (!api || !savedDatabaseId) return;
+    const request = ++viewsRequest.current;
     void api
       .call("savedViewsList", { databaseId: savedDatabaseId })
       .then((list) => {
+        if (viewContext.current.savedDatabaseId !== savedDatabaseId || request !== viewsRequest.current) return;
         setSavedViews(list);
         setSavedViewsFor(savedDatabaseId);
       })
@@ -1691,6 +1740,41 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     inDatabase
       ? orderViewKeys(prefs.viewOrder, [...offeredViews(), ...savedViews.map((v) => savedViewKey(v.id))])
       : offeredViews();
+  const duplicateView = async (target: SavedView | DatabaseViewId) => {
+    if (!savedDatabaseId) return;
+    const original = typeof target === "string" ? null : target;
+    const kind = typeof target === "string" ? target : target.view;
+    const key = original ? savedViewKey(original.id) : kind;
+    const color = prefs.viewColors?.[key];
+    const keys = tabKeys();
+    const base = baseCriteria.current;
+    const builtIn: SavedView["criteria"] = activeSaved
+      ? { filters: base?.filters ?? [], filterLogic: base?.logic ?? "and", filterGroups: base?.groups ?? [], sorts: base?.sorts ?? [] }
+      : currentCriteria();
+    const source = kind === "table" ? null : savedViews.find((saved) => savedViewKey(saved.id) === prefs.dataSource);
+    const copy = await api.call("savedViewSave", {
+      databaseId: savedDatabaseId,
+      name: original?.name ?? t(VIEW_INFO[kind].label),
+      view: kind,
+      criteria: original?.criteria ?? { ...combineCriteria(source?.criteria, builtIn), sorts: builtIn.sorts },
+      copy: t("(copia)").replace(/[()]/g, ""),
+    });
+    const copyKey = savedViewKey(copy.id);
+    const placeCopy = (current: ColumnPrefs): ColumnPrefs => ({
+      ...current,
+      viewOrder: moveViewKey(
+        current.viewOrder,
+        [...new Set([...keys, ...(current.viewOrder ?? []), copyKey])],
+        copyKey,
+        key,
+        "after",
+      ),
+      ...(color ? { viewColors: { ...current.viewColors, [copyKey]: color } } : {}),
+    });
+    if (viewContext.current.prefsDatabaseId === savedDatabaseId) updatePrefs(placeCopy);
+    else writeColumnPrefs(savedDatabaseId, placeCopy(readColumnPrefs(savedDatabaseId)));
+    if (viewContext.current.savedDatabaseId === savedDatabaseId) loadSavedViews();
+  };
   const visibleViewCount = () => tabKeys().filter((key) => shownView(key)).length;
   /** After hiding the view on screen: the first tab still shown. */
   const leaveToFirstShown = (hiddenKey: string) => {
@@ -3520,6 +3604,20 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                       )}
                     </span>
                     <div className="row result-actions">
+                      {area === "databases" && detail && (
+                        <HistoryButtons
+                          key={detail.database.id}
+                          scope="all"
+                          databaseId={detail.database.id}
+                          tick={tick}
+                          perform={perform}
+                          onDone={(message, direction, step) => {
+                            refresh();
+                            if (step.kind === "clear") showClearNotice(message, detail.database.id, step.id, direction === "undo" ? "redo" : "undo");
+                            else notify(message);
+                          }}
+                        />
+                      )}
                       <ViewControls
                         openRequest={filterRequest}
                         sortRequest={sortRequest}
@@ -3639,15 +3737,12 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                         <Trash2 size={14} />
                         {t("Eliminar")}
                       </Button>
-                      <HistoryButtons
-                        scope="all"
-                        tick={tick}
-                        perform={perform}
-                        onDone={(message) => {
+                      {area === "search" && (
+                        <HistoryButtons scope="all" tick={tick} perform={perform} onDone={(message) => {
                           notify(message);
                           refresh();
-                        }}
-                      />
+                        }} />
+                      )}
                       <span className="spacer" />
                       <Button
                         icon
@@ -4404,7 +4499,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
           }}
         />
       )}
-      {toast && <Toast message={toast.message} error={toast.error} onClose={() => setToast(null)} />}
+      {toast && <Toast message={toast.message} error={toast.error} action={toast.action} onClose={() => setToast(null)} />}
       {modal === "bulkAdd" && detail && (
         <Modal icon={Plus} title={t("Añadir registros")} onClose={() => setModal(null)}>
           <form
@@ -4674,11 +4769,26 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                 <span>{t("Editar vista")}</span>
               </button>
             )}
+            {(viewMenuSaved || (DATABASE_VIEWS as readonly string[]).includes(viewMenu)) && (
+              <button
+                type="button"
+                role="menuitem"
+                className="column-menu-item"
+                autoFocus={!viewMenuSaved}
+                data-testid="view-duplicate"
+                onClick={() => {
+                  setViewMenuAt(null);
+                  void perform(() => duplicateView(viewMenuSaved ?? (viewMenu as DatabaseViewId)), t("Vista duplicada"));
+                }}
+              >
+                <Copy size={15} />
+                <span>{t("Duplicar vista")}</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
               className="column-menu-item"
-              autoFocus={!viewMenuSaved}
               data-testid="view-feature"
               onClick={() => {
                 const next = featuredView === viewMenuKey ? null : (viewMenuKey as DatabaseViewId | `saved:${string}`);
@@ -5288,9 +5398,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
           viewerOnly={viewerOnly}
           onChanged={refresh}
           onOptionsChanged={() => void perform(() => reloadDetail(recordDetail.database.id))}
+          onAttachImage={(columnId) => attachImage(openRow, columnId)}
           onSimilar={similar}
           strip={recordStrip}
-          browse={recordBrowse}
+          browse={viewerBrowse}
           onBrowse={({ row, index }) => {
             if (recordBrowse) void open(row, { ...recordBrowse, index })
               .catch((error) => notify(error instanceof Error ? error.message : String(error), true));

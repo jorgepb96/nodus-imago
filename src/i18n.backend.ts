@@ -59,6 +59,7 @@ export const backendEn: Record<string, string> = {
   "No hay propiedades vacías compatibles en los registros seleccionados.": "There are no compatible empty properties in the selected records.",
   "El original cambió.": "The original changed.",
   "Una imagen de origen ha cambiado. Vuelve a importarla.": "A source image has changed. Import it again.",
+  "La versión de la imagen ha cambiado.": "The image version has changed.",
   "El modelo no ha devuelto texto.": "The model returned no text.",
   "Preparación de Harrier cancelada.": "Harrier preparation cancelled.",
   "Harrier no está listo; revisa el runtime y la memoria disponible.": "Harrier is not ready; check the runtime and available memory.",

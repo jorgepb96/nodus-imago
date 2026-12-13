@@ -6,6 +6,7 @@ import type { PropertyFilter, PropertyFilterGroup, ViewSort } from "./imago";
 /** The views of a database, in tab order. */
 export const DATABASE_VIEWS = ["table", "gallery", "map", "tree", "timeline", "stats", "variants", "network", "visualmap"] as const;
 export type DatabaseViewId = (typeof DATABASE_VIEWS)[number];
+export const SAVED_VIEW_NAME_LIMIT = 300;
 
 export type SavedViewCriteria = {
   filters: PropertyFilter[];

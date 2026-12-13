@@ -77,6 +77,9 @@ try {
       options: [
         { label: "Árbol", color: "#118866" },
         { label: "Patrimonio", color: "#9955aa" },
+        { label: "LV110", color: "#9955aa" },
+        { label: "LV98", color: "#118866" },
+        { label: "LV099", color: "#9955aa" },
       ],
     });
     const options = (
@@ -101,6 +104,12 @@ try {
         ],
       ])
         await api.call("setCell", { rowId: rows[i], columnId, value });
+    for (let i = 0; i < 10; i++)
+      await api.call("addColumn", {
+        databaseId: d.database.id,
+        name: `Campo ${i + 1}`,
+        type: "text",
+      });
     const other = await api.call("createDatabase", {
       name: "Otra base sin criterios",
     });
@@ -113,6 +122,52 @@ try {
     .filter({ hasText: fixture.database.name })
     .click();
   await page.getByRole("button", { name: "Tabla", exact: true }).click();
+  const table = page.locator(".data-table");
+  const firstCell = table.locator("tbody tr").first().locator("td").nth(1);
+  const selection = page.getByTestId("cell-selection-bar");
+  const resetTableScroll = () => table.evaluate((element) => {
+    element.scrollLeft = 0;
+    element.closest(".workspace").scrollTop = 0;
+  });
+  const startDrag = async () => {
+    await firstCell.scrollIntoViewIfNeeded();
+    const box = await firstCell.boundingBox();
+    const start = { x: box.x + 5, y: box.y + box.height / 2 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    return start;
+  };
+  const bar = await page.locator(".sticky-scrollbar").boundingBox();
+  const startVertical = await startDrag();
+  await page.mouse.move(startVertical.x, bar.y - 5, { steps: 6 });
+  await poll(async () =>
+    await table.evaluate((element) => element.closest(".workspace").scrollTop > 350) &&
+    (await table.locator("tbody tr:has(.cell-selected)").count()) > 10,
+  );
+  await page.mouse.up();
+  await selection.waitFor();
+  await page.keyboard.press("Escape");
+  await selection.waitFor({ state: "hidden" });
+  await resetTableScroll();
+
+  const actions = await table.locator("thead .add-property-col").boundingBox();
+  const startHorizontal = await startDrag();
+  const initiallyVisible = await table.evaluate((element, right) =>
+    [...element.querySelectorAll("thead .column-header")].filter(
+      (header) => header.getBoundingClientRect().left < right,
+    ).length, actions.x,
+  );
+  await page.mouse.move(actions.x - 3, startHorizontal.y, { steps: 6 });
+  await poll(async () =>
+    await table.evaluate((element) => element.scrollLeft > 250) &&
+    (await table.locator("tbody tr").first().locator(".cell-selected").count()) > initiallyVisible,
+  );
+  await page.mouse.up();
+  await selection.waitFor();
+  await page.keyboard.press("Escape");
+  await selection.waitFor({ state: "hidden" });
+  await resetTableScroll();
+  checks.push("Holding a cell drag at each scroll edge selects rows and columns that were outside the viewport");
   const controls = page.locator(".view-controls-panel");
   await page
     .getByRole("button", { name: "Filtrar y ordenar", exact: true })
@@ -125,6 +180,17 @@ try {
     name: "Buscar opciones",
     exact: true,
   });
+  assert.deepEqual(await row.locator(".choice-label").allTextContents(), [
+    "Árbol", "LV98", "LV099", "LV110", "Patrimonio",
+  ]);
+  await row.getByRole("checkbox", { name: /^Árbol/ }).click();
+  await row.getByRole("checkbox", { name: /^LV110/ }).click();
+  await row.getByText("LV98", { exact: true }).click({ modifiers: ["Shift"] });
+  assert.deepEqual(
+    await row.locator(".choice-item:has(input:checked) .choice-label").allTextContents(),
+    ["Árbol", "LV98", "LV099", "LV110"],
+  );
+  await row.getByRole("button", { name: "Limpiar selección", exact: true }).click();
   await search.fill("arbol");
   await search.press("Enter");
   await row.locator(".choice-chip").filter({ hasText: "Árbol" }).waitFor();

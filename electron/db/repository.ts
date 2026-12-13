@@ -29,6 +29,7 @@ import type {
 } from "../../shared/databases";
 import { DATABASE_TEMPLATES, LINK_FIELDS, cleanLinkDetails, relationHasPlace } from "../../shared/databases";
 import { databaseCellStorage } from "../../shared/databaseCellStorage";
+import { cellIsWritable } from "../../shared/cellClipboard";
 import { exportCellText, linkSearchText } from "../../shared/databaseExport";
 import {
   splitMultiValue,
@@ -87,6 +88,15 @@ import {
 export const now = () => new Date().toISOString();
 const marks = (xs: unknown[]) => xs.map(() => "?").join(",");
 const parse = (value: string | null) => (value ? JSON.parse(value) : {});
+
+type HistoryTarget = { databaseId?: string; batchId?: string };
+// Clear batches can also record the other side of a relation. Their source is the database where the selection was cleared.
+const HISTORY_DATABASE = `AND (@databaseId IS NULL OR CASE WHEN h.kind='clear' THEN json_extract(h.source,'$.databaseId')=@databaseId ELSE
+  EXISTS (SELECT 1 FROM db_rows r WHERE r.id=h.row_id AND r.database_id=@databaseId)
+  AND NOT EXISTS (
+    SELECT 1 FROM history other LEFT JOIN db_rows r ON r.id=other.row_id
+    WHERE other.batch_id=h.batch_id AND r.database_id IS NOT @databaseId
+  ) END)`;
 export class Repository {
   db: Database.Database;
   constructor(public root: string) {
@@ -667,17 +677,20 @@ export class Repository {
     })();
     return next;
   }
-  /** Keeps the twin of a two-way relation in step with a change on one side. */
-  private mirrorRelation(rowId: string, column: DatabaseColumn, before: string[], after: string[]) {
+  private relationTwin(column: DatabaseColumn) {
     const twinId = column.config.relationInverseColumnId as string | undefined;
     if (!twinId) return;
-    let twin: DatabaseColumn;
     try {
-      twin = this.column(twinId);
+      const twin = this.column(twinId);
+      if (twin.type === "relation" && twin.config.relationInverseColumnId === column.id) return twin;
     } catch {
       return;
     }
-    if (twin.type !== "relation" || twin.config.relationInverseColumnId !== column.id) return;
+  }
+  /** Keeps the twin of a two-way relation in step with a change on one side. */
+  private mirrorRelation(rowId: string, column: DatabaseColumn, before: string[], after: string[]) {
+    const twin = this.relationTwin(column);
+    if (!twin) return;
     for (const t of before.filter((x) => !after.includes(x))) {
       if (!this.db.prepare("SELECT 1 FROM db_rows WHERE id=?").get(t)) continue;
       const ids = this.relationIds(t, twin.id);
@@ -1341,6 +1354,8 @@ export class Repository {
     batch?: string,
     /** Who wrote it, when not the researcher: an AI property's model and instructions. */
     origin?: { kind: HistoryKind; source?: string },
+    /** A table clear records the original values and the affected inverse cells explicitly. */
+    replayClear = false,
   ) {
     const c = this.column(columnId),
       row = this.getRow(rowId);
@@ -1362,7 +1377,7 @@ export class Repository {
       );
     if (c.config.visualTags)
       throw new Error("Las etiquetas visuales se asignan dibujando regiones sobre la imagen.");
-    const value = normalizeCellValue(c.type, raw);
+    const value = replayClear ? raw : normalizeCellValue(c.type, raw);
     const optionIds =
       c.type === "multi_select"
         ? decodeMultiSelect(value)
@@ -1411,7 +1426,7 @@ export class Repository {
             ),
         );
       }
-      const linkedBefore = c.type === "relation" ? this.relationIds(rowId, columnId) : [];
+      const linkedBefore = c.type === "relation" && !replayClear ? this.relationIds(rowId, columnId) : [];
       if (history && (row.cells[columnId] ?? null) !== value)
         this.db
           .prepare(
@@ -1438,7 +1453,56 @@ export class Repository {
       this.indexRow(rowId);
       // A two-way relation: the records on the other side follow. Undo and
       // redo come through here too, so both sides go back together.
-      if (c.type === "relation") this.mirrorRelation(rowId, c, linkedBefore, this.relationIds(rowId, columnId));
+      if (c.type === "relation" && !replayClear) this.mirrorRelation(rowId, c, linkedBefore, this.relationIds(rowId, columnId));
+    })();
+  }
+  clearTableCells({ databaseId, cells }: { databaseId: string; cells: { rowId: string; columnId: string }[] }) {
+    return this.db.transaction(() => {
+      const batchId = uuid();
+      const selected = new Set<string>();
+      const snapshots = new Map<string, { rowId: string; columnId: string; before: string | null }>();
+      const importedPages = new Map<string, string>();
+      const readCell = this.db.prepare("SELECT value_text FROM db_cells WHERE row_id=? AND column_id=?").pluck();
+      const readImportedPage = this.db.prepare("SELECT imported_markdown FROM page_documents WHERE row_id=? AND column_id=?").pluck();
+      const rowDatabase = this.db.prepare("SELECT database_id FROM db_rows WHERE id=?").pluck();
+      const snapshot = (rowId: string, columnId: string) => {
+        const key = JSON.stringify([rowId, columnId]);
+        if (!snapshots.has(key)) {
+          const before = (readCell.get(rowId, columnId) as string | undefined) ?? null;
+          snapshots.set(key, { rowId, columnId, before });
+        }
+        return key;
+      };
+      for (const { rowId, columnId } of cells) {
+        const column = this.column(columnId);
+        if (column.databaseId !== databaseId || rowDatabase.get(rowId) !== databaseId || !cellIsWritable(column))
+          throw new Error("Hay celdas que no se pueden vaciar en esta base de datos.");
+        const key = snapshot(rowId, columnId);
+        selected.add(key);
+        if (column.type === "rich_text") {
+          const importedMarkdown = readImportedPage.get(rowId, columnId);
+          if (typeof importedMarkdown === "string") importedPages.set(key, importedMarkdown);
+        }
+        if (column.type !== "relation") continue;
+        const twin = this.relationTwin(column);
+        if (twin) for (const target of this.relationIds(rowId, columnId)) snapshot(target, twin.id);
+      }
+      for (const key of selected) {
+        const { rowId, columnId, before } = snapshots.get(key)!;
+        if (before !== null) this.setCell(rowId, columnId, null, false);
+      }
+      const insert = this.db.prepare(
+        "INSERT INTO history(batch_id,row_id,column_id,before_value,after_value,created_at,kind,source) VALUES(?,?,?,?,?,?,'clear',?)",
+      );
+      const at = now();
+      let changes = 0;
+      for (const [key, { rowId, columnId, before }] of snapshots) {
+        const after = (readCell.get(rowId, columnId) as string | undefined) ?? null;
+        if (after === before) continue;
+        insert.run(batchId, rowId, columnId, before, after, at, JSON.stringify({ databaseId, importedMarkdown: importedPages.get(key) }));
+        if (selected.has(key)) changes++;
+      }
+      return { batchId: changes ? batchId : null, changes };
     })();
   }
   pageDocument(rowId: string, columnId: string): PageDocument {
@@ -2226,13 +2290,13 @@ export class Repository {
     })();
   }
   /** The most recent batch Undo would revert in this scope. */
-  private undoBatch(scope: HistoryScope) {
+  private undoBatch(scope: HistoryScope, databaseId?: string) {
     return (
       this.db
         .prepare(
-          `SELECT batch_id FROM history WHERE undone=0${scope === "proposals" ? " AND kind='proposals'" : ""} ORDER BY id DESC LIMIT 1`,
+          `SELECT batch_id FROM history h WHERE undone=0${scope === "proposals" ? " AND kind='proposals'" : ""} ${HISTORY_DATABASE} ORDER BY id DESC LIMIT 1`,
         )
-        .get() as { batch_id: string } | undefined
+        .get({ databaseId: databaseId ?? null }) as { batch_id: string } | undefined
     )?.batch_id;
   }
   /**
@@ -2241,18 +2305,20 @@ export class Repository {
    * (its options were restored, not kept), and it also stops older batches
    * from being redone over it.
    */
-  private redoBatch(scope: HistoryScope) {
+  private redoBatch(scope: HistoryScope, databaseId?: string) {
     const last = this.db
       .prepare(
-        `SELECT batch_id,kind,undo_mark FROM history WHERE undone=1 AND undone_seq IS NOT NULL${scope === "proposals" ? " AND kind='proposals'" : ""} ORDER BY undone_seq DESC, id DESC LIMIT 1`,
+        `SELECT batch_id,kind,undo_mark FROM history h WHERE undone=1 AND undone_seq IS NOT NULL${scope === "proposals" ? " AND kind='proposals'" : ""} ${HISTORY_DATABASE} ORDER BY undone_seq DESC, id DESC LIMIT 1`,
       )
-      .get() as
+      .get({ databaseId: databaseId ?? null }) as
       | { batch_id: string; kind: HistoryKind; undo_mark: number }
       | undefined;
     if (!last || last.kind === "cleanup") return undefined;
     const changedSince = this.db
-      .prepare("SELECT 1 FROM history WHERE id>? AND undone=0 LIMIT 1")
-      .get(last.undo_mark);
+      .prepare(`SELECT 1 FROM history h WHERE id>@mark AND undone=0 AND (@databaseId IS NULL
+        OR (CASE WHEN h.kind='clear' THEN json_extract(h.source,'$.databaseId') END)=@databaseId
+        OR EXISTS (SELECT 1 FROM db_rows r WHERE r.id=h.row_id AND r.database_id=@databaseId)) LIMIT 1`)
+      .get({ mark: last.undo_mark, databaseId: databaseId ?? null });
     return changedSince ? undefined : last.batch_id;
   }
   private historyStep(batch: string | undefined): HistoryStep | null {
@@ -2269,22 +2335,23 @@ export class Repository {
         )
         .all(batch) as { name: string }[]
     ).map((c) => c.name);
-    return { ...summary, columns };
+    return { id: batch, ...summary, columns };
   }
   /** What Undo and Redo would change in a scope, shown before they run. */
-  historyState(scope: HistoryScope = "all") {
+  historyState(scope: HistoryScope = "all", databaseId?: string) {
     return {
-      undo: this.historyStep(this.undoBatch(scope)),
-      redo: this.historyStep(this.redoBatch(scope)),
+      undo: this.historyStep(this.undoBatch(scope, databaseId)),
+      redo: this.historyStep(this.redoBatch(scope, databaseId)),
     };
   }
   /**
    * Reverts the last change batch. The proposals dialog passes the
    * "proposals" scope, so it never reverts a bulk edit made elsewhere.
    */
-  undo(scope: HistoryScope = "all") {
+  undo(scope: HistoryScope = "all", target: HistoryTarget = {}) {
     return this.db.transaction(() => {
-      const batch = this.undoBatch(scope);
+      const batch = this.undoBatch(scope, target.databaseId);
+      if (target.batchId && target.batchId !== batch) throw new Error("El historial ha cambiado. No se ha aplicado esta acción.");
       if (!batch) return 0;
       const changes = this.db
         .prepare(
@@ -2331,7 +2398,12 @@ export class Repository {
         .get() as { seq: number; mark: number };
       for (const c of changes) {
         if (c.kind === "link") this.replayLink(c.row_id, c.column_id, c.before_value);
-        else this.setCell(c.row_id, c.column_id, c.before_value, false);
+        else this.setCell(c.row_id, c.column_id, c.before_value, false, undefined, undefined, c.kind === "clear");
+        if (c.kind === "clear") {
+          const { importedMarkdown } = JSON.parse(c.source) as { importedMarkdown?: string };
+          if (importedMarkdown !== undefined) this.statement("UPDATE page_documents SET imported_markdown=? WHERE row_id=? AND column_id=?")
+            .run(importedMarkdown, c.row_id, c.column_id);
+        }
         this.db
           .prepare(
             `UPDATE history SET undone=1,undone_seq=?,undo_mark=?${restores.length ? ",kind='cleanup'" : ""} WHERE id=?`,
@@ -2434,9 +2506,10 @@ export class Repository {
     this.setLinkDetails(rowId, columnId, target, details, false);
   }
   /** Re-applies the last undone batch in a scope (see redoBatch). */
-  redo(scope: HistoryScope = "all") {
+  redo(scope: HistoryScope = "all", target: HistoryTarget = {}) {
     return this.db.transaction(() => {
-      const batch = this.redoBatch(scope);
+      const batch = this.redoBatch(scope, target.databaseId);
+      if (target.batchId && target.batchId !== batch) throw new Error("El historial ha cambiado. No se ha aplicado esta acción.");
       if (!batch) return 0;
       const changes = this.db
         .prepare(
@@ -2454,7 +2527,7 @@ export class Repository {
           );
       for (const c of changes) {
         if (c.kind === "link") this.replayLink(c.row_id, c.column_id, c.after_value);
-        else this.setCell(c.row_id, c.column_id, c.after_value, false);
+        else this.setCell(c.row_id, c.column_id, c.after_value, false, undefined, undefined, c.kind === "clear");
         this.db
           .prepare(
             "UPDATE history SET undone=0,undone_seq=NULL,undo_mark=NULL WHERE id=?",

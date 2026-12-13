@@ -39,6 +39,13 @@ test("saved views keep their filters and sort, are edited and go with their data
     assert.equal(rows(), before);
     views.delete(b.id);
     assert.deepEqual(views.list(d.database.id).map((v) => v.name), ["Granada (tabla)"]);
+    const copy = views.save({ databaseId: d.database.id, name: edited.name, view: edited.view, criteria: edited.criteria, copy: "copia" });
+    const nextCopy = views.save({ databaseId: d.database.id, name: edited.name, view: edited.view, criteria: edited.criteria, copy: "copia" });
+    assert.equal(copy.name, "Granada (tabla) (copia)");
+    assert.equal(nextCopy.name, "Granada (tabla) (copia 2)");
+    assert.notEqual(copy.id, edited.id);
+    assert.deepEqual(copy.criteria, edited.criteria);
+    assert.equal(rows(), before);
     // They go with their database.
     repo.db.prepare("DELETE FROM db_databases WHERE id=?").run(d.database.id);
     assert.equal((repo.db.prepare("SELECT count(*) n FROM db_views").get() as { n: number }).n, 0);
