@@ -525,7 +525,7 @@ test("figures: summaries, statistics, counts, timeline and an isolated calculati
     const escape = await callTool(client, "imago_run_calculation", { databases: [photos], code: "return require('fs').readdirSync('/')" });
     assert.equal(escape.isError, true, "the calculation has no modules");
     const saved = await ok(client, "imago_list_saved", { database: photos });
-    assert.deepEqual(saved, { views: [], statistics: [] });
+    assert.deepEqual(saved, { views: [], statistics: [], agreements: [] });
     const search = await ok(client, "imago_search", { query: "Muelle", mode: "literal" });
     assert.deepEqual(search.records.map((r: { title: string }) => r.title), ["Muelle"]);
     // Semantic search needs a model; without one it either answers with its coverage or says why not.
