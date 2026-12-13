@@ -223,6 +223,8 @@ const WORKSHOP_AREAS: string[] = ["workshop", "restorations", "colorize", "upsca
 /** «Carga continua» is remembered, and adds this many records each time the end of the list shows. */
 const CONTINUOUS_KEY = "imago.continuousRows";
 const CONTINUOUS_STEP = 100;
+/** The most rows kept on screen at once with «Carga continua»: beyond them the window slides. */
+const CONTINUOUS_MAX = 500;
 function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const t = useT(),
     api = window.imago;
@@ -275,7 +277,9 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     [offset, setOffset] = useState(0),
     // «Carga continua»: the list grows as it is scrolled instead of in pages.
     [continuous, setContinuous] = useState(() => localStorage.getItem(CONTINUOUS_KEY) === "1"),
-    [grown, setGrown] = useState({ key: "", count: 0 }),
+    // The rows on screen with «Carga continua»: a window that slides along
+    // the list, so a long one never keeps more than CONTINUOUS_MAX rows.
+    [rowWindow, setRowWindow] = useState({ key: "", start: 0, count: 0 }),
     [sorts, setSorts] = useState<ViewSort[]>([]),
     [executed, setExecuted] = useState<SearchInput>({}),
     [filters, setFilters] = useState<PropertyFilter[]>([]),
@@ -663,19 +667,28 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   // comparison table, say) shows its rows at once while they are refreshed,
   // instead of an empty table until the query answers.
   const pageCache = useRef(new Map<string, typeof page>());
-  // With «Carga continua» the rows loaded so far stay as the list is scrolled;
-  // a new query, filter or order starts again from the first ones.
+  // With «Carga continua» the window of rows follows the scroll; a new
+  // query, filter or order starts again from the first ones.
   const listKey = JSON.stringify(area === "search" ? executed : { ...viewSearch, sorts }),
-    continuousCount = grown.key === listKey ? grown.count : CONTINUOUS_STEP;
-  // A search answers at most 200 records: longer lists are read in parts.
+    sameList = rowWindow.key === listKey,
+    continuousStart = sameList ? rowWindow.start : 0,
+    continuousCount = sameList ? rowWindow.count : CONTINUOUS_STEP,
+    // Where the rows on screen begin in the whole list.
+    rowsOffset = continuous ? continuousStart : offset;
+  // A search answers at most 200 records: a longer window is read in parts,
+  // one after another, so a refresh never floods the database.
   const searchAll = useCallback(
     async (input: SearchInput & { offset: number; limit: number }): Promise<Page> => {
       if (input.limit <= 200) return api.call("search", input);
-      const parts = Array.from({ length: Math.ceil(input.limit / 200) }, (_, i) =>
-        api.call("search", { ...input, offset: input.offset + i * 200, limit: Math.min(200, input.limit - i * 200) }),
-      );
-      const pages = await Promise.all(parts);
-      return { ...pages[0], rows: pages.flatMap((p) => p.rows) };
+      let first: Page | null = null;
+      const rows: RecordRow[] = [];
+      for (let at = 0; at < input.limit; at += 200) {
+        const part: Page = await api.call("search", { ...input, offset: input.offset + at, limit: Math.min(200, input.limit - at) });
+        first ??= part;
+        rows.push(...part.rows);
+        if (part.rows.length < Math.min(200, input.limit - at)) break;
+      }
+      return { ...first!, rows };
     },
     [api],
   );
@@ -704,7 +717,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     }
     setLoading(true);
     const base = area === "search" ? { ...executed } : { ...viewSearch, sorts },
-      input = continuous ? { ...base, offset: 0, limit: continuousCount } : { ...base, offset, limit: 100 };
+      input = continuous ? { ...base, offset: continuousStart, limit: continuousCount } : { ...base, offset, limit: 100 };
     const cacheKey = JSON.stringify(input),
       cached = pageCache.current.get(cacheKey);
     setRequestKey(cacheKey);
@@ -745,6 +758,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     viewSearch,
     notify,
     continuous,
+    continuousStart,
     continuousCount,
     searchAll,
   ]);
@@ -969,7 +983,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         : (area === "databases" || area === "search") && at >= 0
           ? {
               input: area === "search" ? { ...executed } : { ...viewSearch, sorts },
-              index: offset + at,
+              index: rowsOffset + at,
               total: page.total,
               label: area === "search" ? t("Resultados de la búsqueda") : (detail?.database.name ?? ""),
             }
@@ -1146,7 +1160,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const cells = useCellSelection(
     cellTable ? page.rows.length : 0,
     cellTable ? shownColumns.length : 0,
-    [databaseId, listKey, view, shownColumns.map((c) => c.id).join("|")].join("·"),
+    [databaseId, listKey, view, continuousStart, shownColumns.map((c) => c.id).join("|")].join("·"),
   );
   const cellClip = useRef<CellClip | null>(null);
   const selectedCells = () => {
@@ -1240,26 +1254,44 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       window.removeEventListener("mousedown", onDown);
     };
   }, [hasCellSelection, clearCellSelection]);
-  // «Carga continua»: when the end of the list comes into sight, the next
-  // records load; the observer is renewed after each load, so a list still
-  // too short to scroll keeps growing until it fills the window.
-  const moreRows = useRef<HTMLDivElement>(null);
-  const loadMore = useRef(() => {});
+  // «Carga continua»: when the end of the list comes into sight the next
+  // records load, and when its start does (after scrolling back up) the
+  // earlier ones. Past CONTINUOUS_MAX rows the window slides: rows far above
+  // or below are let go, and the browser keeps the rows in view where they
+  // are (scroll anchoring). One load at a time; the observers are renewed
+  // after each, so a list still too short to scroll keeps growing.
+  const moreRows = useRef<HTMLDivElement>(null),
+    earlierRows = useRef<HTMLDivElement>(null);
+  const slide = useRef((_direction: "down" | "up") => {});
   useLayoutEffect(() => {
-    loadMore.current = () => {
-      if (!continuous || loading || pageKey !== requestKey || page.rows.length >= page.total) return;
-      setGrown({ key: listKey, count: page.rows.length + CONTINUOUS_STEP });
+    slide.current = (direction) => {
+      if (!continuous || loading || pageKey !== requestKey) return;
+      const start = continuousStart,
+        end = start + page.rows.length;
+      if (direction === "down") {
+        if (end >= page.total) return;
+        const count = Math.min(CONTINUOUS_MAX, page.rows.length + CONTINUOUS_STEP);
+        setRowWindow({ key: listKey, start: end + CONTINUOUS_STEP - count, count });
+      } else {
+        if (start <= 0) return;
+        const from = Math.max(0, start - CONTINUOUS_STEP);
+        setRowWindow({ key: listKey, start: from, count: Math.min(CONTINUOUS_MAX, end - from) });
+      }
     };
   });
+  const atListEnd = rowsOffset + page.rows.length >= page.total;
   useEffect(() => {
-    const el = moreRows.current;
-    if (!el || loading) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadMore.current();
-    }, { rootMargin: "600px 0px" });
-    observer.observe(el);
+    if (!continuous || loading) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries)
+          if (entry.isIntersecting) return slide.current(entry.target === earlierRows.current ? "up" : "down");
+      },
+      { rootMargin: "600px 0px" },
+    );
+    for (const el of [moreRows.current, earlierRows.current]) if (el) observer.observe(el);
     return () => observer.disconnect();
-  }, [continuous, loading, page.rows.length, page.total]);
+  }, [continuous, loading, page.rows.length, page.total, continuousStart, atListEnd]);
   const saveWidths = (next: Record<string, number>) =>
     updatePrefs((p) => ({ ...p, widths: next }));
   // AI properties write into their cells live; the saved value replaces it.
@@ -2115,7 +2147,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         <>
           {continuous ? (
             <span data-testid={top ? "continuous-count" : undefined}>
-              {page.rows.length.toLocaleString()} {t("de")} {page.total.toLocaleString()}
+              {page.total ? rowsOffset + 1 : 0}–{(rowsOffset + page.rows.length).toLocaleString()} {t("de")}{" "}
+              {page.total.toLocaleString()}
             </span>
           ) : (
             <>
@@ -2155,7 +2188,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                 localStorage.setItem(CONTINUOUS_KEY, next ? "1" : "0");
                 setContinuous(next);
                 setOffset(0);
-                setGrown({ key: "", count: 0 });
+                setRowWindow({ key: "", start: 0, count: 0 });
               }}
             >
               <InfinityIcon size={16} />
@@ -3589,6 +3622,11 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                     </div>
                   )}
                   {!["map", "timeline", "stats", "variants", "network", "visualmap"].includes(effectiveView) && pager(true)}
+                  {continuous && rowsOffset > 0 && (
+                    <div ref={earlierRows} className="rows-more" data-testid="rows-earlier">
+                      {loading ? t("Cargando más registros…") : ""}
+                    </div>
+                  )}
                   {effectiveView === "timeline" && detail && criteriaContext === criteriaKey ? (
                     <TimelineView
                       key={`timeline:${detail.database.id}`}
@@ -4173,7 +4211,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                       </Button>
                     </div>
                   )}
-                  {continuous && page.rows.length < page.total && (
+                  {continuous && !atListEnd && (
                     <div ref={moreRows} className="rows-more" data-testid="rows-more">
                       {loading ? t("Cargando más registros…") : ""}
                     </div>
