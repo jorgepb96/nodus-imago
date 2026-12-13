@@ -204,7 +204,7 @@ const WRITE_TOOLS = [
   "imago_create_database", "imago_update_database", "imago_delete_database", "imago_add_property", "imago_update_property",
   "imago_delete_property", "imago_reorder_properties", "imago_create_records", "imago_update_records",
   "imago_delete_records", "imago_import_images", "imago_annotate_image", "imago_delete_annotation",
-  "imago_set_link_details", "imago_undo", "imago_redo",
+  "imago_set_link_details", "imago_create_view", "imago_update_view", "imago_delete_view", "imago_undo", "imago_redo",
 ];
 /** Listed in every mode; they run only in administrator mode. */
 const ADMIN_TOOLS = [
