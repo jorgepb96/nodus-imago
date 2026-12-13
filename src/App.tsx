@@ -73,6 +73,7 @@ import {
   BookmarkPlus,
   EyeOff,
   Pencil,
+  NotebookPen,
 } from "lucide-react";
 import type {
   DatabaseColumn,
@@ -129,6 +130,7 @@ import { UpscaleView } from "./components/UpscaleView";
 import { WorkshopView } from "./components/WorkshopView";
 import { SuggestDialog } from "./components/SuggestDialog";
 import { PlatesDialog } from "./components/PlatesDialog";
+import { DecisionsDialog } from "./components/DecisionsDialog";
 import { MethodologyDialog } from "./components/MethodologyDialog";
 import { VisualTagsCell } from "./components/VisualTagsCell";
 import { Toast } from "./components/Toast";
@@ -295,6 +297,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       | "properties"
       | "agreement"
       | "automations"
+      | "decisions"
       | "suggest"
       | "plates"
       | "methodology"
@@ -3346,6 +3349,16 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                           {t("Automatizaciones")}
                         </Button>
                       )}
+                      {area === "databases" && detail && (
+                        <Button
+                          data-tour="db-decisions"
+                          data-tooltip={t("Los criterios con los que se codifica esta base de datos; la IA conectada por MCP también los sigue")}
+                          onClick={() => setModal("decisions")}
+                        >
+                          <NotebookPen size={14} />
+                          {t("Decisiones")}
+                        </Button>
+                      )}
                       {area === "databases" &&
                         detail &&
                         ["table", "gallery", "tree"].includes(effectiveView) && (
@@ -4950,6 +4963,13 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
             notify(t("{n} valores guardados. Puedes deshacerlo con «Deshacer».").replace("{n}", String(count)));
             refresh();
           }}
+        />
+      )}
+      {modal === "decisions" && detail && (
+        <DecisionsDialog
+          key={`decisions:${detail.database.id}`}
+          detail={detail}
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "automations" && detail && (

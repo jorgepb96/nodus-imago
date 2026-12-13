@@ -516,6 +516,13 @@ export class Service {
         return this.research.run(input);
       case "agreementList":
         return this.research.list(input.databaseId);
+      case "decisionsGet":
+        return this.repo.decisions(input.databaseId);
+      case "decisionsSave": {
+        const result = this.repo.saveDecisions(input.databaseId, input.markdown);
+        this.changed();
+        return result;
+      }
       case "agreementSave":
         return this.research.save(input.token, input.name);
       case "agreementLoad":

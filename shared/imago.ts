@@ -426,6 +426,15 @@ export type Commands = {
     input: { databaseId: string };
     result: AgreementExperiment[];
   };
+  /** The methodological decisions written down for a database, in Markdown. */
+  decisionsGet: {
+    input: { databaseId: string };
+    result: { markdown: string; updatedAt: string | null };
+  };
+  decisionsSave: {
+    input: { databaseId: string; markdown: string };
+    result: { updatedAt: string | null };
+  };
   agreementSave: {
     input: { token: string; name: string };
     result: AgreementExperiment;

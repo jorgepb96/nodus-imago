@@ -445,7 +445,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     "imago_list_databases",
     {
       title: "List databases",
-      description: "Every database in Imago with its id, short id, name, kind, number of records and number of properties.",
+      description: "Every database in Imago with its id, short id, name, kind, number of records and number of properties, and whether the user wrote down methodological decisions for it (read them with imago_get_database).",
       inputSchema: {},
       annotations: READ,
     },
@@ -453,7 +453,8 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
       const list = await listDatabases();
       const out = [];
       for (const d of list) {
-        const detail = await detailOf(d.id, true);
+        const detail = await detailOf(d.id, true),
+          decisions: { updatedAt: string | null } = await run("decisionsGet", { databaseId: d.id });
         out.push({
           id: d.id,
           shortId: d.shortId,
@@ -462,6 +463,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
           icon: d.icon,
           records: d.rowCount,
           properties: detail.columns.length,
+          methodologicalDecisions: !!decisions.updatedAt,
           createdAt: d.createdAt,
           updatedAt: d.updatedAt,
         });
@@ -475,19 +477,24 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Database schema",
       description:
-        "One database's properties: id, name, type, options (for select, status and multi-select), configuration, whether a model can write it, and the filter operators it accepts.",
+        "One database's properties: id, name, type, options (for select, status and multi-select), configuration, whether a model can write it, and the filter operators it accepts. Also the methodological decisions the user wrote down for it (Markdown): the criteria used to code and describe its records. Follow them whenever you read, code or describe this database.",
       inputSchema: { database: databaseRef },
       annotations: READ,
     },
     handler("imago_get_database", "read", async ({ database }: { database: string }) => {
       const detail = await resolveDatabase(database),
-        list = await listDatabases();
+        list = await listDatabases(),
+        decisions: { markdown: string; updatedAt: string | null } = await run("decisionsGet", { databaseId: detail.database.id });
       return {
         id: detail.database.id,
         shortId: detail.database.shortId,
         name: detail.database.name,
         kind: detail.database.kind ?? null,
         records: detail.database.rowCount,
+        // First, so a model reads the criteria before the properties.
+        methodologicalDecisions: decisions.updatedAt
+          ? { markdown: decisions.markdown, updatedAt: decisions.updatedAt, note: "Criteria the user set for this database: follow them." }
+          : null,
         properties: detail.columns.map((c) => describeColumn(c, list)),
       };
     }),
@@ -538,8 +545,16 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         };
         const page: Page = await run("search", input);
         const only = args.properties?.length ? new Set(args.properties.map((p) => resolveProperty(detail, p).id)) : undefined;
+        // The user's criteria come with the first page, so a model that starts
+        // reading records straight away still sees them.
+        const decisions: { markdown: string; updatedAt: string | null } | null = input.offset
+          ? null
+          : await run("decisionsGet", { databaseId: detail.database.id });
         return {
           database: { id: detail.database.id, name: detail.database.name },
+          ...(decisions?.updatedAt
+            ? { methodologicalDecisions: { markdown: decisions.markdown, note: "Criteria the user set for this database: follow them." } }
+            : {}),
           total: page.total,
           offset: input.offset,
           returned: page.rows.length,

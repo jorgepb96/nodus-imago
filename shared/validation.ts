@@ -513,6 +513,8 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     })
     .strict(),
   agreementList: z.object({ databaseId: id }).strict(),
+  decisionsGet: z.object({ databaseId: id }).strict(),
+  decisionsSave: z.object({ databaseId: id, markdown: z.string().max(1_000_000) }).strict(),
   agreementSave: z.object({ token: id, name }).strict(),
   agreementLoad: z.object({ id }).strict(),
   agreementDelete: z.object({ id }).strict(),
