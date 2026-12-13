@@ -156,6 +156,23 @@ export class Service {
   csvPlans = new Map<string, ReturnType<typeof buildCsvImportPlan>>();
   queryImages = new Map<string, string>();
   private derivedImages = new Map<string, Promise<string>>();
+  // Thumbnails and previews made at once. A map or a gallery opening asks for
+  // a hundred at a time; decoding a hundred large scans together exhausted
+  // memory and some failed, leaving their markers blank.
+  private derivedSlots = 0;
+  private derivedWaiting: (() => void)[] = [];
+  private async derivedSlot<T>(work: () => Promise<T>): Promise<T> {
+    if (this.derivedSlots >= 3)
+      await new Promise<void>((resolve) => this.derivedWaiting.push(resolve));
+    else this.derivedSlots++;
+    try {
+      return await work();
+    } finally {
+      const next = this.derivedWaiting.shift();
+      if (next) next();
+      else this.derivedSlots--;
+    }
+  }
   /** Every record a view selects: its filters and its search box. */
   private selected(search: SearchInput) {
     return this.engine.matchIds({
@@ -1144,17 +1161,19 @@ export class Service {
             try {
               await fs.access(target);
             } catch {
-              const image = await orientedImage(a.original_path, view);
-              await writeAtomicImage(
-                image
-                  .resize(
-                    input.variant === "thumb" ? 480 : 2200,
-                    input.variant === "thumb" ? 480 : 2200,
-                    { fit: "inside", withoutEnlargement: true },
-                  )
-                  .webp(),
-                target,
-              );
+              await this.derivedSlot(async () => {
+                const image = await orientedImage(a.original_path, view);
+                await writeAtomicImage(
+                  image
+                    .resize(
+                      input.variant === "thumb" ? 480 : 2200,
+                      input.variant === "thumb" ? 480 : 2200,
+                      { fit: "inside", withoutEnlargement: true },
+                    )
+                    .webp(),
+                  target,
+                );
+              });
             }
             return target;
           })();

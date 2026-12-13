@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type ReactNode,
   type ButtonHTMLAttributes,
 } from "react";
@@ -133,13 +134,20 @@ export function Thumbnail({
   alt?: string;
 }) {
   const ref = useRef<HTMLImageElement>(null),
+    retry = useRef<ReturnType<typeof setTimeout>>(),
     t = useT();
+  // A failed image is asked for again a few times (Imago may have been busy
+  // preparing it) before it shows as unavailable.
+  const [attempt, setAttempt] = useState({ key: "", n: 0 }),
+    key = `${id}|${revision}`,
+    tries = attempt.key === key ? attempt.n : 0;
   useEffect(() => {
     if (ref.current) {
       ref.current.hidden = false;
       ref.current.parentElement?.classList.remove("unavailable");
     }
   }, [id, revision]);
+  useEffect(() => () => clearTimeout(retry.current), []);
   return (
     <div className={`image-frame ${large ? "large" : ""}`}>
       {id ? (
@@ -147,9 +155,14 @@ export function Thumbnail({
           <img
             ref={ref}
             loading={large ? "eager" : "lazy"}
-            src={`imago://asset/${id}/${large ? "preview" : "thumb"}${revision ? "?v=" + encodeURIComponent(revision) : ""}`}
+            src={`imago://asset/${id}/${large ? "preview" : "thumb"}${revision ? "?v=" + encodeURIComponent(revision) : ""}${tries ? `${revision ? "&" : "?"}retry=${tries}` : ""}`}
             alt={alt}
             onError={(e) => {
+              if (tries < 4) {
+                clearTimeout(retry.current);
+                retry.current = setTimeout(() => setAttempt({ key, n: tries + 1 }), 600 * 2 ** (tries + 1));
+                return;
+              }
               e.currentTarget.hidden = true;
               e.currentTarget.parentElement?.classList.add("unavailable");
             }}
