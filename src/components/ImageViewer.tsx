@@ -31,6 +31,7 @@ import {
   MousePointer2,
   Tag,
   Tags,
+  List,
   Undo2,
   Redo2,
   SlidersHorizontal,
@@ -50,14 +51,15 @@ import { DEFAULT_OPTION_COLOR } from "./OptionEditMenu";
 import { optionIconValue } from "../../shared/databaseIcons";
 import { importedOptionColor } from "../../shared/databaseCsv";
 import type { VisualTagChoice, VisualTagRegion } from "../../shared/visualTags";
-import { useBrowse, ViewerStrip, type BrowseItem, type BrowseList } from "./ViewerStrip";
-import type { Commands, ImageAnnotation, ImageAsset, RecordRow } from "../../shared/imago";
+import { useBrowse, ViewerStrip, type BrowseItem, type BrowseList, type StripFilters } from "./ViewerStrip";
+import type { Commands, ImageAnnotation, ImageAsset, PropertyFilter, PropertyFilterGroup, RecordRow } from "../../shared/imago";
 import { recipeOps, type RecipeId, type WorkshopOp } from "../../shared/workshop";
 import { useT } from "../i18n";
+import { assetUrl as src } from "../assetUrl";
 import { DetailSearchPanel, type DetailQuery } from "./DetailSearchPanel";
 import { Button, Spinner } from "./ui";
 import { MIN_CROP, assetView, shownCrop, validCrop, type FlipAxis, type Region } from "../../shared/imageRotation";
-import { decodeMultiSelect, type DatabaseColumn } from "../../shared/databases";
+import { decodeMultiSelect, type DatabaseColumn, type DatabaseDetail } from "../../shared/databases";
 import { heritageDictionaryOptions, heritageScheme, isHeritageColumn, isHeritageDictionarySource, typology } from "../../shared/heritage";
 import { useHeritage } from "../heritageStore";
 import { HeritageIcon } from "./HeritageIcon";
@@ -66,6 +68,9 @@ import { HeritageSuggestPanel } from "./HeritageSuggestPanel";
 import { HeritagePropagatePanel } from "./HeritagePropagatePanel";
 import { VisualTagSuggestions } from "./VisualTagSuggestions";
 import { useVisionModels } from "./VisionModelPicker";
+import { RecordFacts } from "./RecordFacts";
+import type { Perform } from "./Properties";
+import { thumbnailFrame, useWarmViewerPreviews } from "./viewerImages";
 
 type View = { scale: number; x: number; y: number };
 type Draft = { id?: string; x: number; y: number; w: number; h: number; note: string; tags: string[] };
@@ -74,10 +79,19 @@ type TagAppearance = { key: string; label: string; color: string; icon: string |
 type TagPreview = { draft: TagDraft; tags: TagAppearance[] };
 /** An image's tags as the viewer reads them. */
 type TagSelection = Commands["visualTagsList"]["result"];
+
+function hasEmptyHeritageFilter(column: DatabaseColumn, filters: PropertyFilter[] = [], groups: PropertyFilterGroup[] = []): boolean {
+  return filters.some((filter) => !filter.disabled && filter.op === "empty" &&
+    (!filter.databaseId || filter.databaseId === column.databaseId) &&
+    (filter.columnIds ?? [filter.columnId]).includes(column.id)) ||
+    groups.some((group) => hasEmptyHeritageFilter(column, group.filters, group.groups));
+}
+
 const VIEWER_SIDE_TABS = [
   { id: "annotations", label: "Anotaciones", icon: StickyNote },
   { id: "tags", label: "Etiquetas", icon: Tags },
   { id: "heritage", label: "Patrimonio", icon: Landmark },
+  { id: "properties", label: "Propiedades", icon: List },
 ] as const;
 type ViewerSideTab = (typeof VIEWER_SIDE_TABS)[number]["id"];
 /**
@@ -156,8 +170,7 @@ const SETTLE_MS = 250;
 const TAGS_AHEAD = 10,
   TAGS_BEHIND = 4;
 const COLORS = ["#f59e0b", "#22c55e", "#3b82f6", "#ec4899", "#8b5cf6", "#ef4444"];
-const src = (id: string, revision?: string, variant: "thumb" | "preview" | "full" = "preview") =>
-  `imago://asset/${id}/${variant}${revision ? "?v=" + encodeURIComponent(revision) : ""}`;
+type ImageLoad = { source?: string; frame?: { w: number; h: number }; detailed?: boolean; failed?: boolean };
 /** Which part of the crop frame a drag moves. */
 type Grip = "move" | "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se" | "new";
 const GRIPS: Grip[] = ["n", "s", "e", "w", "nw", "ne", "sw", "se"];
@@ -224,35 +237,41 @@ const LENS_SIZE = { min: 80, max: 640, step: 10, initial: 260 };
 
 export function ImageViewer({
   row,
+  detail,
+  perform,
   initialIndex = 0,
   initialCrop = false,
   onClose,
   onChanged,
+  onOptionsChanged,
+  onAttachImage,
   onOpenRecord,
   onCompare,
   onWorkshop,
-  columns,
   browse,
   onBrowse,
 }: {
   row: RecordRow;
+  detail: DatabaseDetail;
+  perform: Perform;
   /** The list the record was opened from: its photographs fill the strip under the image. */
   browse?: BrowseList | null;
   /** Opens another record of that list in the viewer. */
   onBrowse?: (item: BrowseItem) => void;
-  /** The database's properties: heritage ones can be marked on the image. */
-  columns?: DatabaseColumn[];
   initialIndex?: number;
   /** Open straight into the crop editor. */
   initialCrop?: boolean;
   onClose: () => void;
   onChanged: () => void;
+  onOptionsChanged?: () => void;
+  onAttachImage?: (columnId: string) => void;
   onOpenRecord?: (rowId: string) => void;
   onCompare?: (assetIds: string[]) => void;
   /** Opens the image workshop with the image shown. */
   onWorkshop?: (assetId: string) => void;
 }) {
   const t = useT();
+  const { columns } = detail;
   const viewerUsesCommand = /^Mac/i.test(navigator.platform);
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -280,7 +299,7 @@ export function ImageViewer({
       return true;
     }
   });
-  const [pendingOnly, setPendingOnly] = useState(false);
+  const [stripFilters, setStripFilters] = useState<StripFilters>({ tags: false, heritage: false });
   const [pendingRevision, setPendingRevision] = useState(0);
   const toggleStrip = () => {
     setStripShown((on) => {
@@ -292,7 +311,6 @@ export function ImageViewer({
       return !on;
     });
   };
-  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const [annotating, setAnnotating] = useState(false);
   const [sideTabOrder, setSideTabOrder] = useState(() => ({ databaseId: row.databaseId, order: readSideTabOrder(row.databaseId) }));
@@ -333,9 +351,9 @@ export function ImageViewer({
   const [heritagePanel, setHeritagePanel] = useState<{ optionId: string; markId?: string } | null>(null);
   const [aiZones, setAiZones] = useState<{ x: number; y: number; w: number; h: number }[]>([]);
   const [drawingZone, setDrawingZone] = useState(false);
-  const heritageColumns = (columns ?? []).filter((c) => isHeritageColumn(c));
+  const heritageColumns = columns.filter((c) => isHeritageColumn(c));
   /** Select properties that can serve as the tags' dictionary. */
-  const dictionaryChoices = (columns ?? []).filter(isHeritageDictionarySource);
+  const dictionaryChoices = columns.filter(isHeritageDictionarySource);
   const [selectedHeritage, setSelectedHeritage] = useState<DatabaseColumn | null>(null);
   const [heritageDictionaryBusy, setHeritageDictionaryBusy] = useState(false);
   const heritageRequest = useRef(false);
@@ -343,7 +361,7 @@ export function ImageViewer({
   // The vision model of «Sugerir con IA», the same for tags and heritage and
   // kept for the next time: the last one the user chose.
   const [visionModel, setVisionModelState] = useState(() => localStorage.getItem("imago.visionModel") ?? "");
-  const tagCatalogue = useVisionModels(!!image && sideTab === "tags" && !searching, visionModel);
+  const visionCatalogue = useVisionModels(!!image && !searching && (sideTab === "tags" || sideTab === "heritage"), visionModel);
   const setVisionModel = (model: string) => {
     setVisionModelState(model);
     if (model) localStorage.setItem("imago.visionModel", model);
@@ -354,7 +372,7 @@ export function ImageViewer({
   const currentHeritage = selectedHeritage?.databaseId === row.databaseId ? selectedHeritage : null;
   const heritageId = currentHeritage?.id ?? localStorage.getItem(heritageKey);
   const heritageColumn = heritageColumns.find((c) => c.id === heritageId) ?? currentHeritage ?? heritageColumns[0] ?? null;
-  const heritageDictionary = heritageColumn ? heritageDictionaryOptions(heritageColumn, columns ?? []) : [];
+  const heritageDictionary = heritageColumn ? heritageDictionaryOptions(heritageColumn, columns) : [];
   const heritageElements = useHeritage(heritageColumn?.id);
   const inCell = heritageColumn ? decodeMultiSelect(row.cells[heritageColumn.id] ?? null) : [];
   const heritageOptions = new Set(heritageColumn?.options.map((o) => o.id) ?? []);
@@ -368,10 +386,15 @@ export function ImageViewer({
   const [loadedTagDictionary, setTagDictionary] = useState<DatabaseColumn | null>(null);
   const tagDictionary = loadedTagDictionary?.databaseId === row.databaseId ? loadedTagDictionary : null;
   const dictionaryId = tagDictionary?.id ?? null;
-  const strip = useBrowse(browse, pendingOnly ? { databaseId: row.databaseId, dictionaryId, revision: pendingRevision } : null);
+  const stripFiltered = stripFilters.tags || stripFilters.heritage;
+  const strip = useBrowse(browse, stripFiltered ? {
+    databaseId: row.databaseId,
+    tags: stripFilters.tags ? { dictionaryId, revision: pendingRevision } : null,
+    heritage: stripFilters.heritage ? { columnId: heritageColumn?.id ?? null } : null,
+  } : null);
   const stripItems = strip.items;
   const browseRequest = useRef(0);
-  useLayoutEffect(() => () => { ++browseRequest.current; }, [browse?.input, row.databaseId, dictionaryId, pendingOnly, pendingRevision, index]);
+  useLayoutEffect(() => () => { ++browseRequest.current; }, [strip.key, browse?.index, index]);
   const openBrowseItem = (item: BrowseItem, direction: 1 | -1 = 1) => {
     ++browseRequest.current;
     if (item.row.id === row.id) setIndex(item.imageIndex ?? 0);
@@ -384,7 +407,7 @@ export function ImageViewer({
   const stepRecord = async (direction: 1 | -1) => {
     if (!browse || !onBrowse) return false;
     const request = ++browseRequest.current;
-    const next = await strip.step(browse.index, direction, pendingOnly ? index : undefined);
+    const next = await strip.step(browse.index, direction, stripFiltered ? index : undefined);
     if (!next || request !== browseRequest.current) return false;
     openBrowseItem(next, direction);
     return true;
@@ -502,8 +525,6 @@ export function ImageViewer({
   const cropDrag = useRef<{ grip: Grip; start: Region; from: { x: number; y: number } } | null>(null);
   // Drawn over the whole image as shown, mirrored like it.
   const savedCrop = image ? shownCrop(assetView(image.metadata)) : null;
-  /** The shown image could not be loaded (its original moved, say). */
-  const [loadFailed, setLoadFailed] = useState(false);
   /** A crop being saved: the bar waits instead of taking more clicks. */
   const [applying, setApplying] = useState(false);
   const activateSideTab = (tab: ViewerSideTab) => {
@@ -548,10 +569,10 @@ export function ImageViewer({
     }
   }, [row.databaseId, heritageKey, onChanged]);
   useEffect(() => {
-    if (sideTab !== "heritage" || !columns || heritageColumn || autoCreatedHeritage.current === row.databaseId) return;
+    if (sideTab !== "heritage" || heritageColumn || autoCreatedHeritage.current === row.databaseId) return;
     autoCreatedHeritage.current = row.databaseId;
     void chooseHeritageDictionary(null);
-  }, [sideTab, columns, heritageColumn, row.databaseId, chooseHeritageDictionary]);
+  }, [sideTab, heritageColumn, row.databaseId, chooseHeritageDictionary]);
   const startCrop = () => {
     setAnnotating(false);
     setTagging(false);
@@ -562,8 +583,6 @@ export function ImageViewer({
     setMarkDraft(null);
     setDraft(null);
     setSelected(null);
-    setNatural(null);
-    setLoadFailed(false);
     setCropping(savedCrop ?? { x: 0, y: 0, w: 1, h: 1 });
   };
   const [cropOnOpen, setCropOnOpen] = useState(initialCrop);
@@ -580,8 +599,6 @@ export function ImageViewer({
     closeRef.current = isCropping
       ? () => {
           setCropping(null);
-          setNatural(null);
-          setLoadFailed(false);
         }
       : tagFocus
         ? () => {
@@ -705,7 +722,6 @@ export function ImageViewer({
   const [shown, setShown] = useState(imageId);
   if (shown !== imageId) {
     setShown(imageId);
-    setNatural(null);
     setDraft(null);
     setDrawing(null);
     setAnnotations([]);
@@ -719,7 +735,6 @@ export function ImageViewer({
     setPresetTerm(null);
     setSuggestionsUndo(0);
     setCropping(null);
-    setLoadFailed(false);
     if (searching?.drawn) setSearching(null);
   }
   useEffect(() => {
@@ -730,11 +745,37 @@ export function ImageViewer({
     const timer = window.setTimeout(() => void load(), SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [imageId, load]);
-  // The crop editor shows the whole image, a file of its own prepared on
-  // demand: ask for it in the background so «Recortar» opens at once
-  // instead of waiting behind imports or indexing.
+  // The crop editor needs a separate file only when the displayed view is already cropped.
   const imageRevision = image?.revision;
-  const imageSrc = imageId ? src(imageId, imageRevision, cropping ? "full" : "preview") : undefined;
+  const needsFullImage = !!cropping && !!savedCrop;
+  const imageSrc = imageId ? src(imageId, imageRevision, needsFullImage ? "full" : "preview") : undefined;
+  const thumbSrc = imageId && !needsFullImage ? src(imageId, imageRevision, "thumb") : undefined;
+  const [imageLoad, setImageLoad] = useState<ImageLoad>({ source: imageSrc });
+  if (imageLoad.source !== imageSrc) setImageLoad({ source: imageSrc });
+  const currentLoad = imageLoad.source === imageSrc ? imageLoad : null;
+  const natural = currentLoad?.frame;
+  const frameReady = !!natural;
+  const detailed = currentLoad?.detailed;
+  const loadFailed = currentLoad?.failed;
+  const imageElement = useRef<HTMLImageElement>(null);
+  const thumbnailElement = useRef<HTMLImageElement>(null);
+  const acceptImage = useCallback((element: HTMLImageElement, isDetailed: boolean) => {
+    const { naturalWidth, naturalHeight } = element;
+    if (!naturalWidth || !naturalHeight) return;
+    setImageLoad((current) => {
+      if (current.source !== imageSrc || current.detailed || (current.frame && !isDetailed)) return current;
+      // Both versions use the first frame. Zoom, panning and marks stay put when the sharper pixels arrive.
+      const frame = current.frame ?? (isDetailed ? { w: naturalWidth, h: naturalHeight }
+        : thumbnailFrame(image?.width ?? 0, image?.height ?? 0, naturalWidth, naturalHeight));
+      return { ...current, frame, detailed: isDetailed, failed: !isDetailed && current.failed };
+    });
+  }, [imageSrc, image?.width, image?.height]);
+  useLayoutEffect(() => {
+    const element = imageElement.current;
+    const thumb = thumbnailElement.current;
+    if (element?.complete && element.naturalWidth) acceptImage(element, true);
+    else if (thumb?.complete && thumb.naturalWidth) acceptImage(thumb, false);
+  }, [acceptImage]);
   // The modes that need the workshop's engine are drawn over the image, the same size.
   const inspectKey = imageId && (INSPECT_OPS[inspect] || INSPECT_RECIPES[inspect]) ? `${imageId}|${imageRevision}|${inspect}` : null;
   useEffect(() => {
@@ -817,26 +858,31 @@ export function ImageViewer({
       stageElement.removeEventListener("pointerleave", leave);
     };
   }, [lens, stageElement, placeLens]);
-  const thumbSrc = imageId && !cropping ? src(imageId, imageRevision, "thumb") : undefined;
-  const [loadedThumb, setLoadedThumb] = useState<string>();
-  const imageElement = useRef<HTMLImageElement>(null);
-  useLayoutEffect(() => {
-    const element = imageElement.current;
-    if (element?.complete && element.naturalWidth) {
-      setLoadFailed(false);
-      setNatural({ w: element.naturalWidth, h: element.naturalHeight });
-    }
-  }, [imageSrc]);
   const stripIndex = browse?.index ?? -1;
-  const previousImages = stripItems.filter((item) => item.index < stripIndex).at(-1)?.row.images;
-  const previousImage = row.images[index - 1] ?? previousImages?.at(-1);
-  const nextImage = row.images[index + 1] ?? stripItems.find((item) => item.index > stripIndex)?.row.images[0];
-  const previousSrc = previousImage && src(previousImage.id, previousImage.revision);
-  const nextSrc = nextImage && src(nextImage.id, nextImage.revision);
+  const neighbours = useMemo(() => {
+    const ahead = stripFiltered ? [] : row.images.slice(index + 1, index + 1 + TAGS_AHEAD);
+    const behind = stripFiltered ? [] : row.images.slice(Math.max(0, index - TAGS_BEHIND), index).reverse();
+    const photos = (item: BrowseItem) => item.imageIndex === undefined
+      ? item.row.images : item.row.images.slice(item.imageIndex, item.imageIndex + 1);
+    for (const item of stripItems) {
+      if (ahead.length >= TAGS_AHEAD) break;
+      if (item.index > stripIndex || (item.index === stripIndex && (item.imageIndex ?? -1) > index))
+        ahead.push(...photos(item).slice(0, TAGS_AHEAD - ahead.length));
+    }
+    for (let i = stripItems.length - 1; i >= 0 && behind.length < TAGS_BEHIND; i--) {
+      const item = stripItems[i];
+      if (item.index < stripIndex || (item.index === stripIndex && item.imageIndex !== undefined && item.imageIndex < index))
+        behind.push(...photos(item).slice(-(TAGS_BEHIND - behind.length)).reverse());
+    }
+    return { ahead, behind };
+  }, [row.images, index, stripItems, stripIndex, stripFiltered]);
+  useWarmViewerPreviews(cropping ? "" : [...neighbours.ahead.slice(0, 4), ...neighbours.behind.slice(0, 2)]
+    .map((asset) => src(asset.id, asset.revision)).join(" "));
   // Read ahead what the images either side have drawn, once this one shows.
-  const previousId = previousImage?.id,
-    nextId = nextImage?.id;
+  const previousId = neighbours.behind[0]?.id,
+    nextId = neighbours.ahead[0]?.id;
   useEffect(() => {
+    if (!frameReady) return;
     const ahead = [nextId, previousId].filter((id): id is string => !!id);
     if (!ahead.length) return;
     const timer = window.setTimeout(() => {
@@ -850,59 +896,30 @@ export function ImageViewer({
       }
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [previousId, nextId]);
-  // The tags of the images ahead (and a few behind) are read in one call,
-  // without waiting for the researcher to stop, so passing quickly finds
-  // them already known.
-  const tagsAhead = useMemo(() => {
-    const ahead = row.images.slice(index + 1).map((i) => i.id);
-    const behind = row.images.slice(0, index).map((i) => i.id).reverse();
-    const ids = (item: BrowseItem) => item.imageIndex !== undefined
-      ? item.row.images[item.imageIndex] ? [item.row.images[item.imageIndex].id] : []
-      : item.row.images.map((i) => i.id);
-    for (const item of stripItems) if (item.index > stripIndex && ahead.length < TAGS_AHEAD) ahead.push(...ids(item));
-    for (let i = stripItems.length - 1; i >= 0 && behind.length < TAGS_BEHIND; i--)
-      if (stripItems[i].index < stripIndex) behind.push(...ids(stripItems[i]).reverse());
-    return [...ahead.slice(0, TAGS_AHEAD), ...behind.slice(0, TAGS_BEHIND)].join(" ");
-  }, [row.images, index, stripItems, stripIndex]);
+  }, [frameReady, previousId, nextId]);
+  // Read neighbouring tags together once the current image has a frame, so
+  // these speculative queries don't compete with its load during a quick pass.
+  const tagsAhead = [...neighbours.ahead, ...neighbours.behind].map((asset) => asset.id).join(" ");
   const tagsReading = useRef(new Set<string>());
   useEffect(() => {
-    const reading = tagsReading.current;
-    const missing = tagsAhead.split(" ").filter((id) => id && id !== imageId && !tagCache.current.has(id) && !reading.has(id));
-    if (!missing.length) return;
-    const version = tagScopeVersion.current;
-    for (const id of missing) reading.add(id);
-    void window.imago
-      .call("visualTagsListMany", { assetIds: missing })
-      .then((found) => {
-        if (version !== tagScopeVersion.current) return;
-        for (const id of missing) if (found[id] && !tagCache.current.has(id)) remember(tagCache.current, id, found[id]);
-      })
-      .catch(() => {})
-      .finally(() => { for (const id of missing) reading.delete(id); });
-  }, [tagsAhead, imageId]);
-  const warmPreviews = useRef(new Map<string, HTMLImageElement>());
-  useEffect(() => {
-    const urls = [previousSrc, imageSrc, nextSrc];
-    const cache = warmPreviews.current;
-    for (const url of cache.keys()) if (!urls.includes(url)) cache.delete(url);
-    for (const url of [previousSrc, nextSrc]) {
-      if (!url || cache.has(url)) continue;
-      const preload = new Image();
-      preload.fetchPriority = "low";
-      preload.src = url;
-      cache.set(url, preload);
-      void preload.decode().catch(() => {});
-    }
-  }, [previousSrc, imageSrc, nextSrc]);
-  useEffect(() => {
-    if (!imageId) return;
+    if (!frameReady || !tagsAhead) return;
     const timer = window.setTimeout(() => {
-      const preload = new Image();
-      preload.src = src(imageId, imageRevision, "full");
-    }, 300);
+      const reading = tagsReading.current;
+      const missing = tagsAhead.split(" ").filter((id) => id !== imageId && !tagCache.current.has(id) && !reading.has(id));
+      if (!missing.length) return;
+      const version = tagScopeVersion.current;
+      for (const id of missing) reading.add(id);
+      void window.imago
+        .call("visualTagsListMany", { assetIds: missing })
+        .then((found) => {
+          if (version !== tagScopeVersion.current) return;
+          for (const id of missing) if (found[id] && !tagCache.current.has(id)) remember(tagCache.current, id, found[id]);
+        })
+        .catch(() => {})
+        .finally(() => { for (const id of missing) reading.delete(id); });
+    }, 100);
     return () => window.clearTimeout(timer);
-  }, [imageId, imageRevision]);
+  }, [frameReady, tagsAhead, imageId]);
   useEffect(() => {
     void window.imago.call("annotationTags", { databaseId: row.databaseId }).then(setKnown).catch(() => {});
   }, [row.databaseId]);
@@ -930,7 +947,7 @@ export function ImageViewer({
     const scale = Math.min((box.width - 48) / natural.w, (box.height - 48) / natural.h, 4);
     setView({ scale, x: (box.width - natural.w * scale) / 2, y: (box.height - natural.h * scale) / 2 });
   }, [natural]);
-  useLayoutEffect(() => fit(), [fit]);
+  useLayoutEffect(() => fit(), [fit, isCropping]);
   useEffect(() => {
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
@@ -1335,6 +1352,15 @@ export function ImageViewer({
     await load();
     onChanged();
   };
+  const removePropertyImage = (assetId: string) => {
+    if (!window.confirm(t("¿Quitar esta imagen del registro? El original no se elimina."))) return;
+    const activeId = image?.id;
+    void perform(async () => {
+      await window.imago.call("deleteImage", { id: assetId });
+      if (activeImage.current === activeId) setIndex(0);
+      onChanged();
+    });
+  };
   /** Crop as edited, or the whole image again with `null`. */
   const applyCrop = async (crop: Region | null) => {
     if (!image || applying) return;
@@ -1343,8 +1369,6 @@ export function ImageViewer({
     try {
       await window.imago.call("cropImage", { id: image.id, crop: crop && validCrop(crop) });
       setCropping(null);
-      setNatural(null);
-      setLoadFailed(false);
       await load();
       onChanged();
     } catch (e) {
@@ -1355,8 +1379,6 @@ export function ImageViewer({
   };
   const cancelCrop = () => {
     setCropping(null);
-    setNatural(null);
-    setLoadFailed(false);
   };
   /** A quarter turn kept with the image; its annotations turn with it. */
   const rotate = async (direction: "left" | "right") => {
@@ -1448,7 +1470,7 @@ export function ImageViewer({
       if (!stripArrow && !checkboxUndo && target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
       // Keys typed in a window opened over the viewer (a result of «Buscar») are its own.
       const within = target?.closest('dialog,[role="dialog"]');
-      if (within && within !== dialog.current) return;
+      if (!stripArrow && within && within !== dialog.current) return;
       if (cropping) {
         if (event.key === "Enter" && natural) void applyCrop(cropping);
         return;
@@ -1540,12 +1562,12 @@ export function ImageViewer({
       // The arrows go through the record's images, then on to the next or previous photograph of the list.
       if (event.key === "ArrowRight") {
         if (stripArrow) event.preventDefault();
-        if (!pendingOnly && index < row.images.length - 1) setIndex(index + 1);
+        if (!stripFiltered && index < row.images.length - 1) setIndex(index + 1);
         else void stepRecord(1);
       }
       if (event.key === "ArrowLeft") {
         if (stripArrow) event.preventDefault();
-        if (!pendingOnly && index > 0) setIndex(index - 1);
+        if (!stripFiltered && index > 0) setIndex(index - 1);
         else void stepRecord(-1);
       }
     };
@@ -1554,6 +1576,10 @@ export function ImageViewer({
   });
 
   const ratio = natural ? natural.w / natural.h : image?.width && image.height ? image.width / image.height : 1;
+  const imageStyle = natural ? {
+    width: natural.w * view.scale, height: natural.h * view.scale,
+    transform: `translate(${view.x}px, ${view.y}px)`, filter: inspectFilter,
+  } : undefined;
   const box = (a: { x: number; y: number; w: number; h: number }) =>
     natural
       ? {
@@ -1593,6 +1619,7 @@ export function ImageViewer({
     annotations: notes.length,
     tags: image ? (tagsReady ? tagRegions.length : image.validatedTagRegions ?? 0) : null,
     heritage: inCell.length,
+    properties: null,
   };
   const showTagDraft = !searching && sideTab === "tags" && tagDraft;
   const canShowStrip = !!(browse && onBrowse);
@@ -1621,15 +1648,15 @@ export function ImageViewer({
         </div>
         {row.images.length > 1 && (
           <div className="viewer-group">
-            <button type="button" aria-label={t("Imagen anterior")} data-tooltip={t("Imagen anterior")} disabled={pendingOnly ? !strip.canStep(-1, index) : !index}
-              onClick={() => pendingOnly ? void stepRecord(-1) : setIndex(index - 1)}>
+            <button type="button" aria-label={t("Imagen anterior")} data-tooltip={t("Imagen anterior")} disabled={stripFiltered ? !strip.canStep(-1, index) : !index}
+              onClick={() => stripFiltered ? void stepRecord(-1) : setIndex(index - 1)}>
               <ChevronLeft size={17} />
             </button>
             <span className="viewer-count">
               {index + 1} / {row.images.length}
             </span>
-            <button type="button" aria-label={t("Imagen siguiente")} data-tooltip={t("Imagen siguiente")} disabled={pendingOnly ? !strip.canStep(1, index) : index >= row.images.length - 1}
-              onClick={() => pendingOnly ? void stepRecord(1) : setIndex(index + 1)}>
+            <button type="button" aria-label={t("Imagen siguiente")} data-tooltip={t("Imagen siguiente")} disabled={stripFiltered ? !strip.canStep(1, index) : index >= row.images.length - 1}
+              onClick={() => stripFiltered ? void stepRecord(1) : setIndex(index + 1)}>
               <ChevronRight size={17} />
             </button>
           </div>
@@ -1968,6 +1995,7 @@ export function ImageViewer({
           <div
             ref={attachStage}
             data-tour="viewer-stage"
+            aria-busy={!!image && !natural && !loadFailed}
             className={`viewer-stage ${annotating || marking || drawingZone || searchMode || tagging ? "is-annotating" : ""} ${cropping ? "is-cropping" : ""}${tagging ? ` is-tag-${tagMode}` : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -1982,16 +2010,23 @@ export function ImageViewer({
                 src={imageSrc}
                 alt={row.title}
                 draggable={false}
-                onLoad={(event) => {
-                  setLoadFailed(false);
-                  setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight });
-                }}
-                onError={() => setLoadFailed(true)}
-                style={
-                  natural
-                    ? { width: natural.w * view.scale, height: natural.h * view.scale, transform: `translate(${view.x}px, ${view.y}px)`, filter: inspectFilter }
-                    : { visibility: "hidden" }
-                }
+                fetchPriority="high"
+                onLoad={(event) => acceptImage(event.currentTarget, true)}
+                onError={() => setImageLoad((current) => current.source === imageSrc ? { ...current, failed: true } : current)}
+                style={detailed ? imageStyle : { visibility: "hidden" }}
+              />
+            )}
+            {!detailed && thumbSrc && (
+              <img
+                key={thumbSrc}
+                ref={thumbnailElement}
+                className="viewer-image-placeholder"
+                src={thumbSrc}
+                alt={row.title}
+                draggable={false}
+                fetchPriority="high"
+                onLoad={(event) => acceptImage(event.currentTarget, false)}
+                style={imageStyle ?? { visibility: "hidden" }}
               />
             )}
             {image && natural && inspectLayerSrc && (
@@ -2019,17 +2054,7 @@ export function ImageViewer({
                 style={{ width: lensSize, height: lensSize }}
               />
             )}
-            {!natural && !loadFailed && thumbSrc && (
-              <img
-                key={thumbSrc}
-                className="viewer-image-placeholder"
-                src={thumbSrc}
-                alt=""
-                draggable={false}
-                onLoad={() => setLoadedThumb(thumbSrc)}
-              />
-            )}
-            {image && !natural && (loadFailed || !thumbSrc || loadedThumb !== thumbSrc) && (
+            {image && !natural && (
               <div className="viewer-loading" role="status" data-testid="viewer-loading">
                 {loadFailed ? (
                   <>
@@ -2048,6 +2073,15 @@ export function ImageViewer({
                   </>
                 )}
               </div>
+            )}
+            {natural && !detailed && (
+              <div className="viewer-preview-status" role="status" data-testid="viewer-preview-status">
+                {!loadFailed && <Spinner />}
+                {t(loadFailed ? "No se ha podido cargar la versión nítida." : "Cargando la versión nítida…")}
+              </div>
+            )}
+            {natural && tagging && !tagsReady && (
+              <p className="viewer-hint" role="status">{t("Cargando las etiquetas de esta foto…")}</p>
             )}
             {cropping && natural && (
               <div className="crop-frame" style={box(cropping)} data-grip="move" data-testid="viewer-crop-frame">
@@ -2246,8 +2280,8 @@ export function ImageViewer({
             currentRowId={row.id}
             currentAssetId={imageId}
             queued={queuedTags}
-            pendingOnly={pendingOnly}
-            onPendingChange={setPendingOnly}
+            filters={stripFilters}
+            onFilterChange={(filter, enabled) => setStripFilters((current) => ({ ...current, [filter]: enabled }))}
             before={strip.before}
             after={strip.after}
             ready={strip.ready}
@@ -2544,7 +2578,7 @@ export function ImageViewer({
                     key={JSON.stringify([image.id, image.revision, dictionaryId])}
                     assetId={image.id}
                     dictionary={tagDictionary}
-                    catalogue={tagCatalogue}
+                    catalogue={visionCatalogue}
                     onModelChange={setVisionModel}
                     onApplied={async () => {
                       setPendingRevision((revision) => revision + 1);
@@ -2590,7 +2624,7 @@ export function ImageViewer({
                   onChange={(event) => void chooseHeritageDictionary(event.target.value || null)}>
                   {!heritageColumn && <option value="">{t("Crear propiedad de patrimonio")}</option>}
                   {heritageColumns.map((column) => (
-                    <option key={column.id} value={column.id}>{column.name} ({heritageDictionaryOptions(column, columns ?? []).length})</option>
+                    <option key={column.id} value={column.id}>{column.name} ({heritageDictionaryOptions(column, columns).length})</option>
                   ))}
                   {currentHeritage && !heritageColumns.some((column) => column.id === currentHeritage.id) && (
                     <option value={currentHeritage.id}>{currentHeritage.name} ({heritageDictionary.length})</option>
@@ -2606,6 +2640,12 @@ export function ImageViewer({
                 <Button type="button" onClick={() => void chooseHeritageDictionary(null)}>{t("Crear propiedad de patrimonio")}</Button>
               )}
             </section>
+            {heritageColumn && browse && hasEmptyHeritageFilter(heritageColumn, browse.input.filters, browse.input.filterGroups) && (
+              <p className="viewer-empty">
+                {t("Al guardar patrimonio, la ficha puede salir de esta vista por el filtro «{column} está vacío». Quita ese filtro en la tabla para ver las fichas con patrimonio.")
+                  .replace("{column}", () => heritageColumn.name)}
+              </p>
+            )}
             {heritageColumn && image && heritagePanel ? (
               <HeritagePropagatePanel
                 column={heritageColumn}
@@ -2663,7 +2703,7 @@ export function ImageViewer({
                     inCell={inCell}
                     marks={heritageMarks}
                     active={!searching && sideTab === "heritage"}
-                    model={visionModel}
+                    catalogue={visionCatalogue}
                     onModelChange={setVisionModel}
                     allowNew={allowNewHeritage}
                     onAllowNewChange={setAllowNewHeritage}
@@ -2696,6 +2736,50 @@ export function ImageViewer({
               </>
             )}
             {error && <p className="error">{t(error)}</p>}
+          </section>
+          <section
+            id={`${sideId}-panel-properties`}
+            className="viewer-side-panel viewer-properties"
+            role="tabpanel"
+            aria-labelledby={`${sideId}-tab-properties`}
+            tabIndex={0}
+            hidden={!!searching || sideTab !== "properties"}
+          >
+            {!searching && sideTab === "properties" && (
+              <>
+                {image && (
+                  <div className="viewer-property-image-info">
+                    <div className="image-meta">
+                      <strong>{image.fileName}</strong>
+                      <span>{image.width} × {image.height} px · {(image.bytes / 1e6).toFixed(2)} MB</span>
+                    </div>
+                    {image.description && <p className="viewer-empty">{image.description}</p>}
+                  </div>
+                )}
+                <RecordFacts
+                  key={row.id}
+                  row={row}
+                  detail={detail}
+                  image={image}
+                  perform={perform}
+                  onChanged={onChanged}
+                  onOptionsChanged={onOptionsChanged}
+                  onOpenRecord={onOpenRecord && ((id) => {
+                    onClose();
+                    onOpenRecord(id);
+                  })}
+                  imageActions={{
+                    open: (id) => {
+                      const next = row.images.findIndex((asset) => asset.id === id);
+                      if (next >= 0) setIndex(next);
+                    },
+                    attach: onAttachImage,
+                    remove: removePropertyImage,
+                  }}
+                  onEditVisualTags={image ? () => toggleViewerTool("tags") : undefined}
+                />
+              </>
+            )}
           </section>
           <div
             id={`${sideId}-panel-annotations`}

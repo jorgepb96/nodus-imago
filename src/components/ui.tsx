@@ -7,6 +7,7 @@ import {
 } from "react";
 import { X, Loader2, Image as ImageIcon, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
+import { assetUrl } from "../assetUrl";
 export function Button({
   children,
   primary = false,
@@ -127,11 +128,15 @@ export function Thumbnail({
   revision,
   large = false,
   alt = "",
+  eager = false,
+  fetchPriority,
 }: {
   id?: string;
   revision?: string;
   large?: boolean;
   alt?: string;
+  eager?: boolean;
+  fetchPriority?: "auto" | "high" | "low";
 }) {
   const ref = useRef<HTMLImageElement>(null),
     retry = useRef<ReturnType<typeof setTimeout>>(),
@@ -154,8 +159,9 @@ export function Thumbnail({
         <>
           <img
             ref={ref}
-            loading={large ? "eager" : "lazy"}
-            src={`imago://asset/${id}/${large ? "preview" : "thumb"}${revision ? "?v=" + encodeURIComponent(revision) : ""}${tries ? `${revision ? "&" : "?"}retry=${tries}` : ""}`}
+            loading={large || eager ? "eager" : "lazy"}
+            fetchPriority={fetchPriority}
+            src={`${assetUrl(id, revision, large ? "preview" : "thumb")}${tries ? `&retry=${tries}` : ""}`}
             alt={alt}
             onError={(e) => {
               if (tries < 4) {

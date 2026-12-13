@@ -81,6 +81,15 @@ export function readColumnPrefs(databaseId: string): ColumnPrefs {
   }
 }
 
+export function writeColumnPrefs(databaseId: string, prefs: ColumnPrefs) {
+  try {
+    localStorage.setItem(key(databaseId), JSON.stringify(prefs));
+    localStorage.removeItem(legacyWidths(databaseId));
+  } catch {
+    /* Storage may be unavailable; the change still applies to an open view. */
+  }
+}
+
 export function useColumnPrefs(databaseId: string | null) {
   const [prefs, setPrefs] = useState<ColumnPrefs>(EMPTY_PREFS);
   useEffect(() => {
@@ -91,13 +100,7 @@ export function useColumnPrefs(databaseId: string | null) {
     (change: (current: ColumnPrefs) => ColumnPrefs, persist = true) => {
       setPrefs((current) => {
         const next = change(current);
-        if (persist && databaseId)
-          try {
-            localStorage.setItem(key(databaseId), JSON.stringify(next));
-            localStorage.removeItem(legacyWidths(databaseId));
-          } catch {
-            /* Storage may be unavailable; the change still applies now. */
-          }
+        if (persist && databaseId) writeColumnPrefs(databaseId, next);
         return next;
       });
     },

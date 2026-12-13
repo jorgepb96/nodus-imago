@@ -37,7 +37,7 @@ import {
   SORT_META,
   optionSortBy,
 } from "../../shared/viewCriteria";
-import { useT } from "../i18n";
+import { useLanguage, useT } from "../i18n";
 import {
   CriteriaPopover,
   CriteriaSelect,
@@ -173,6 +173,7 @@ function ChoiceChecklist({
   custom?: boolean;
 }) {
   const t = useT();
+  const anchor = useRef<string | null>(null);
   const known = new Map(
     [...selected, ...items].map((item) => [item.value, item]),
   );
@@ -182,6 +183,28 @@ function ChoiceChecklist({
         ? values.filter((item) => item !== value)
         : [...values, value].slice(0, 1000),
     );
+  const selectItem = (index: number, extend: boolean) => {
+    const item = items[index];
+    if (item.disabled) return;
+    const start =
+      extend && anchor.current !== null
+        ? items.findIndex((option) => option.value === anchor.current)
+        : -1;
+    if (start < 0) {
+      anchor.current = item.value;
+      toggle(item.value);
+      return;
+    }
+    const range = items
+      .slice(Math.min(start, index), Math.max(start, index) + 1)
+      .filter((option) => !option.disabled)
+      .map((option) => option.value);
+    onChange([...new Set([...values, ...range])].slice(0, 1000));
+  };
+  const changeQuery = (next: string) => {
+    anchor.current = null;
+    onQueryChange(next);
+  };
   const trimmed = query.trim();
   const canAdd =
     custom && !!trimmed && !items.some((item) => item.value === trimmed);
@@ -194,21 +217,21 @@ function ChoiceChecklist({
           placeholder={t("Buscar opciones…")}
           value={query}
           maxLength={300}
-          onChange={(event) => onQueryChange(event.target.value)}
+          onChange={(event) => changeQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
             event.preventDefault();
             if (canAdd) {
               toggle(trimmed);
-              onQueryChange("");
-            } else if (items[0] && !items[0].disabled) toggle(items[0].value);
+              changeQuery("");
+            } else if (items.length) selectItem(0, false);
           }}
         />
         {query && (
           <button
             type="button"
             aria-label={t("Limpiar búsqueda")}
-            onClick={() => onQueryChange("")}
+            onClick={() => changeQuery("")}
           >
             <X size={12} />
           </button>
@@ -240,16 +263,25 @@ function ChoiceChecklist({
         </div>
       )}
       <div className="choice-list" role="group" aria-label={t("Valores del filtro")}>
-        {items.map((item) => (
+        {items.map((item, index) => (
           <label
             key={item.value}
             className={`choice-item ${values.includes(item.value) ? "checked" : ""}`}
+            onClick={(event) => {
+              if (!event.shiftKey || event.target === event.currentTarget.control)
+                return;
+              event.preventDefault();
+              event.currentTarget.control?.focus();
+              selectItem(index, true);
+            }}
           >
             <input
               type="checkbox"
               checked={values.includes(item.value)}
               disabled={item.disabled}
-              onChange={() => toggle(item.value)}
+              onChange={(event) =>
+                selectItem(index, (event.nativeEvent as MouseEvent).shiftKey === true)
+              }
             />
             {item.color && (
               <i
@@ -274,7 +306,7 @@ function ChoiceChecklist({
             className="choice-add"
             onClick={() => {
               toggle(trimmed);
-              onQueryChange("");
+              changeQuery("");
             }}
           >
             <Plus size={12} />
@@ -327,7 +359,10 @@ function ChoiceChecklist({
         <button
           type="button"
           disabled={!values.length}
-          onClick={() => onChange([])}
+          onClick={() => {
+            anchor.current = null;
+            onChange([]);
+          }}
         >
           {t("Limpiar selección")}
         </button>
@@ -345,6 +380,7 @@ function Operand({
   onChange: (value: string | string[]) => void;
 }) {
   const t = useT(),
+    language = useLanguage(),
     column = columns[0],
     kind = filterKind(column),
     [query, setQuery] = useState("");
@@ -369,9 +405,15 @@ function Operand({
     label: item.label,
     count: item.count,
   });
-  useEffect(() => {
+  const changeQuery = (next: string) => {
+    if (next === query) return;
     setOffset(0);
-  }, [query, ids]);
+    setChoices([]);
+    setMore(false);
+    setQuery(next);
+  };
+  const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
+  const byLabel = (a: ChoiceItem, b: ChoiceItem) => collator.compare(a.label, b.label);
   // Option properties list every option locally; one lookup adds how many
   // records currently use each one.
   useEffect(() => {
@@ -404,7 +446,6 @@ function Operand({
     let cancelled = false;
     setLoading(true);
     setError(false);
-    if (!offset) setChoices([]);
     const timer = setTimeout(() => {
       void window.imago
         .call("propertyChoices", {
@@ -468,7 +509,9 @@ function Operand({
         : filter.op === "heritage_type"
           ? scheme.groups.flatMap((g) => g.types.map((x) => ({ value: `${g.key}/${x.key}`, label: t(x.label), description: t(g.label) })))
           : column.options.map((o) => ({ value: o.id, label: o.label, color: o.color }))
-    ).filter((item) => item.label.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase().includes(needle));
+    )
+      .filter((item) => item.label.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase().includes(needle))
+      .sort(byLabel);
     return (
       <div className="criteria-operand">
         <ChoiceChecklist
@@ -477,7 +520,7 @@ function Operand({
           values={values}
           onChange={onChange}
           query={query}
-          onQueryChange={setQuery}
+          onQueryChange={changeQuery}
           loading={false}
           more={false}
           onMore={() => {}}
@@ -513,6 +556,7 @@ function Operand({
               })),
             )
             .filter((option) => fold(option.label).includes(fold(query)))
+            .sort(byLabel)
         : choices;
     return (
       <div className="criteria-operand">
@@ -522,7 +566,7 @@ function Operand({
           values={values}
           onChange={onChange}
           query={query}
-          onQueryChange={setQuery}
+          onQueryChange={changeQuery}
           loading={kind !== "options" && loading}
           more={kind !== "options" && more}
           onMore={() => setOffset((n) => n + 50)}
@@ -820,7 +864,7 @@ function FilterEditor({
                   }}
                 />
                 <Operand
-                  key={`${filter.columnId}:${filter.op}`}
+                  key={`${selected.map((source) => source.id).join("|")}:${filter.op}`}
                   filter={filter}
                   columns={selected}
                   onChange={(value) => update(index, { value })}

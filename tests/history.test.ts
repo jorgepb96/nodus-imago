@@ -112,6 +112,54 @@ test("a new change after Undo ends Redo, and Redo refuses values changed since",
   }
 });
 
+test("table clear restores the selected cells, the imported text and the exact order of inverse links", () => {
+  const f = fixture();
+  try {
+    const first = f.rows[0], second = f.rows[1], databaseId = first.databaseId;
+    const other = f.repo.create("Libros"), target = f.repo.createRow(other.database.id);
+    const relation = f.repo.addColumn(databaseId, "Libro", "relation", {
+      relationTargetDatabaseId: other.database.id,
+      relationInverseName: "Fotos",
+    });
+    const inverse = f.repo.column(relation.config.relationInverseColumnId!);
+    const rich = f.repo.addColumn(databaseId, "Ficha", "rich_text");
+    f.repo.setCell(first.id, rich.id, "# Texto editado");
+    f.repo.db.prepare("UPDATE page_documents SET imported_markdown=? WHERE row_id=? AND column_id=?")
+      .run("# Original", first.id, rich.id);
+    for (const row of [first, second]) f.repo.setCell(row.id, relation.id, JSON.stringify([target.id]));
+
+    const { batchId, changes } = f.repo.clearTableCells({ databaseId, cells: [
+      { rowId: first.id, columnId: rich.id },
+      { rowId: first.id, columnId: relation.id },
+    ] });
+    assert.ok(batchId);
+    assert.equal(changes, 2);
+    assert.equal(f.cell(first.id, rich.id), null);
+    assert.equal(f.cell(target.id, inverse.id), JSON.stringify([second.id]));
+
+    f.repo.setCell(target.id, other.columns[0].id, "Edición en Libros");
+    assert.equal(f.repo.historyState("all", databaseId).undo?.id, batchId);
+    assert.notEqual(f.repo.historyState("all", other.database.id).undo?.id, batchId);
+    assert.equal(f.repo.undo("all", { databaseId, batchId }), 3);
+    assert.equal(f.cell(target.id, inverse.id), JSON.stringify([first.id, second.id]));
+    assert.equal(f.cell(first.id, rich.id), "# Texto editado");
+    assert.equal(f.repo.pageDocument(first.id, rich.id).importedMarkdown, "# Original");
+
+    f.repo.setCell(target.id, other.columns[0].id, "Otro cambio en Libros");
+    assert.equal(f.repo.redo("all", { databaseId, batchId }), 3);
+    assert.equal(f.cell(first.id, rich.id), null);
+    assert.equal(f.cell(target.id, inverse.id), JSON.stringify([second.id]));
+    assert.equal(f.cell(target.id, other.columns[0].id), "Otro cambio en Libros");
+
+    f.repo.setCell(first.id, f.note.id, "Edición posterior");
+    assert.throws(() => f.repo.undo("all", { databaseId, batchId }), /El historial ha cambiado/);
+    assert.equal(f.cell(first.id, rich.id), null);
+    assert.equal(f.cell(first.id, f.note.id), "Edición posterior");
+  } finally {
+    f.close();
+  }
+});
+
 test("collections made before Redo gain the history columns and keep old undos out of Redo", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "imago-history-old-"));
   try {

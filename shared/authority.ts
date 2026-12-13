@@ -97,6 +97,40 @@ const HUMAN = "Q5";
 const claim = (entity: any, property: string) => entity?.claims?.[property]?.[0]?.mainsnak?.datavalue?.value;
 const text = (entity: any, field: "labels" | "descriptions", language: string) =>
   entity?.[field]?.[language]?.value ?? entity?.[field]?.es?.value ?? entity?.[field]?.en?.value ?? null;
+export type WikidataGeography = {
+  label: string | null;
+  address: string | null;
+  places: string[];
+  countries: string[];
+};
+
+/** Place references for display, using Wikidata's preferred non-deprecated claims. */
+export function parseWikidataGeography(json: any, ids: string[], language: string): Map<string, WikidataGeography> {
+  const places = new Map<string, WikidataGeography>();
+  for (const id of ids) {
+    const entity = json?.entities?.[id];
+    if (!entity || entity.missing !== undefined) continue;
+    const values = (property: string): any[] => {
+      const current = ((entity.claims?.[property] ?? []) as any[]).filter((entry) => entry?.rank !== "deprecated");
+      const preferred = current.filter((entry) => entry?.rank === "preferred");
+      return (preferred.length ? preferred : current).map((entry) => entry?.mainsnak?.datavalue?.value);
+    };
+    const references = (property: string) => [...new Set(values(property)
+      .map((value) => value?.id)
+      .filter((qid): qid is string => typeof qid === "string" && /^Q\d+$/.test(qid) && qid !== id))]
+      .slice(0, 3);
+    const addresses = values("P6375").filter((value) => typeof value?.text === "string" && value.text.trim());
+    const address = [language, "es", "en"].map((lang) => addresses.find((value) => value.language === lang))
+      .find(Boolean) ?? addresses[0];
+    places.set(id, {
+      label: text(entity, "labels", language),
+      address: address?.text.trim() ?? null,
+      places: [...new Set(["P276", "P669", "P131"].flatMap(references))],
+      countries: references("P17"),
+    });
+  }
+  return places;
+}
 const year = (value: any) => {
   const m = /^([+-])(\d{1,4})-/.exec(String(value?.time ?? ""));
   return m ? Number(m[2]) * (m[1] === "-" ? -1 : 1) : null;

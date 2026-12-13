@@ -83,6 +83,12 @@ try {
     const { images } = await call("getRow", { id: row.id });
     await call("visualTagReview", { assetId: images[0].id, reviewed: true, dictionaryId: null });
   }
+  const heritageColumn = await call("heritageSelectDictionary", { databaseId: db.database.id, sourceId: null });
+  const heritageOption = await call("heritageAddElement", { columnId: heritageColumn.id, label: "Catedral - Toledo", link: null });
+  for (const n of [10, 160]) {
+    const row = rows.find((r) => r.title === title(n));
+    await call("setCell", { rowId: row.id, columnId: heritageColumn.id, value: JSON.stringify([heritageOption]) });
+  }
   await page.reload();
   await page.locator(".sidebar-databases>button").filter({ hasText: "Postales" }).click();
   await page.locator("tbody tr").getByRole("button", { name: "Abrir registro", exact: true }).first().click();
@@ -96,6 +102,8 @@ try {
   await poll(async () => (await strip.getByTestId("viewer-strip-item").count()) === withImages.length - 1, "first batch in the strip");
   assert.equal(await strip.getByTestId("viewer-strip-count").innerText(), `1 / ${TOTAL}`);
   assert.equal(await current(viewer), title(1));
+  assert.equal(await viewer.locator(".viewer-image").getAttribute("fetchpriority"), "high");
+  assert.equal(await strip.getByTestId("viewer-strip-item").filter({ hasText: title(4) }).locator("img").getAttribute("loading"), "eager");
   checks.push(`The strip shows the table's photographs (first batch: ${withImages.length - 1}) and «1 / ${TOTAL}»`);
 
   // → passes over the record without a photograph.
@@ -111,12 +119,15 @@ try {
     const handler = ipcMain._invokeHandlers.get("imago:call");
     let release;
     const hold = new Promise((resolve) => { release = resolve; });
+    const backgroundReads = [];
     ipcMain.removeHandler("imago:call");
     ipcMain.handle("imago:call", async (event, command, ...args) => {
+      if (["imageVariants", "workshopVersions", "linkedRecords", "provenance"].includes(command)) backgroundReads.push(command);
       if (command === "getRow" && args[0]?.id === rowId) await hold;
       return handler(event, command, ...args);
     });
     globalThis.releaseStripRefresh = release;
+    globalThis.stripBackgroundReads = backgroundReads;
   }, target.id);
   await strip.getByTestId("viewer-strip-item").filter({ hasText: title(12) }).click();
   await poll(async () => (await current(viewer)) === title(12), "strip click to Postal 012");
@@ -131,7 +142,8 @@ try {
   await strip.getByTestId("viewer-strip-item").filter({ hasText: title(12) }).click();
   await poll(async () => (await current(viewer)) === title(12), "return to Postal 012");
   assert.equal(await strip.getByTestId("viewer-strip-count").innerText(), `12 / ${TOTAL}`);
-  checks.push("A click on the strip switches the displayed photo before the record refresh returns");
+  assert.deepEqual(await app.evaluate(() => globalThis.stripBackgroundReads), []);
+  checks.push("The strip switches photographs while the refresh waits, without loading the details of the covered record");
 
   // At the end of what was read, → reads the next batch of the list.
   await page.keyboard.press("ArrowRight");
@@ -142,19 +154,35 @@ try {
   await poll(async () => (await current(viewer)) === title(12), "← back to Postal 012");
   checks.push("→ past the last photograph read loads the next batch (Postal 160 of 230) and ← comes back");
 
-  const pendingOnly = strip.getByRole("switch", { name: "Solo fotos sin revisar en Etiquetas" });
+  const stripFilters = strip.getByTestId("viewer-strip-filters");
+  await stripFilters.click();
+  const filters = strip.getByRole("dialog", { name: "Filtros de las fotos" });
+  const pendingOnly = filters.getByRole("switch", { name: "Solo fotos sin revisar en Etiquetas" });
+  const noHeritage = filters.getByRole("switch", { name: "Solo fotos sin patrimonio" });
   await pendingOnly.check();
-  const hiddenReviewed = (n) => strip.getByTestId("viewer-strip-item").filter({ hasText: title(n) });
+  const stripPhoto = (n) => strip.getByTestId("viewer-strip-item").filter({ hasText: title(n) });
   await poll(async () => (await current(viewer)) === title(12), "pending strip loaded");
-  assert.equal(await hiddenReviewed(11).count(), 0);
-  assert.equal(await hiddenReviewed(160).count(), 0);
+  assert.equal(await stripPhoto(11).count(), 0);
+  assert.equal(await stripPhoto(160).count(), 0);
   await pendingOnly.press("ArrowLeft");
   await poll(async () => (await current(viewer)) === title(10), "filtered arrow skips reviewed Postal 011");
   await pendingOnly.press("ArrowRight");
   await poll(async () => (await current(viewer)) === title(12), "filtered arrow returns to Postal 012");
+  await noHeritage.check();
+  await stripPhoto(12).waitFor();
+  assert.equal(await stripPhoto(10).count(), 0);
+  assert.equal(await stripPhoto(11).count(), 0);
+  await noHeritage.press("ArrowLeft");
+  await poll(async () => (await current(viewer)) === title(9), "both filters skip Postal 010 and Postal 011");
   await pendingOnly.uncheck();
-  await hiddenReviewed(11).waitFor();
-  checks.push("The unreviewed-photos switch hides photos already reviewed in Tags and lets the arrows skip them");
+  await stripPhoto(11).waitFor();
+  assert.equal(await stripPhoto(10).count(), 0);
+  await noHeritage.uncheck();
+  await stripPhoto(10).waitFor();
+  await noHeritage.press("Escape");
+  await filters.waitFor({ state: "hidden" });
+  assert.equal(await stripFilters.getAttribute("aria-expanded"), "false");
+  checks.push("The strip popover filters by Tags and Heritage independently or together, including arrow navigation");
 
   await page.waitForTimeout(400);
   await page.screenshot({ path: "test-results/viewer-strip.png" });

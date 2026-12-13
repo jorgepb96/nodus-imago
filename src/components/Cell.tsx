@@ -18,6 +18,7 @@ import { OptionIcon } from "./DatabaseIcon";
 import { optionIconValue } from "../../shared/databaseIcons";
 import { heritageScheme, isHeritageColumn, typology } from "../../shared/heritage";
 import { useHeritage } from "../heritageStore";
+import { optionSearch } from "../optionSearch";
 import { HeritageAddFooter, HeritageOptionMeta } from "./HeritageCellParts";
 import { DEFAULT_OPTION_COLOR, OptionEditMenu, sortOptions, type OptionSort } from "./OptionEditMenu";
 import { Button, Modal } from "./ui";
@@ -356,8 +357,8 @@ const OPTION_RENDER_LIMIT = 200;
  * The options of a select property: a chip list that opens a searchable
  * menu where options are chosen, renamed, coloured, given an icon, ordered
  * and deleted. `floating` shows the menu alone, already open with its search
- * focused (the visual tag picker beside a region): a click or Enter picks an
- * option, Enter with no exact match creates one, Escape closes.
+ * focused (the visual tag picker beside a region): Enter picks an exact or
+ * unambiguous equivalent match, or creates a new option. Escape closes.
  */
 export function OptionPicker({
   column,
@@ -541,39 +542,38 @@ export function OptionPicker({
     });
   };
   const needle = fold(query.trim());
+  const typed = query.trim().replace(/\s+/g, " ");
+  const search = optionSearch(typed);
   const floatingIds = floating && new Set(floating.optionIds);
   const floatingOptions = floatingIds ? column.options.filter((o) => floatingIds.has(o.id)) : [];
-  const matches = open
-    ? (floating ? sortOptions(floatingOptions, "name-asc", language) : shown(column.options))
-      .filter((o) => !needle || fold(o.label).includes(needle))
-    : [];
+  const floatingMatches = floating ? search(sortOptions(floatingOptions, "name-asc", language)) : [];
+  const matches = open && !floating ? shown(column.options).filter((o) => !needle || fold(o.label).includes(needle)) : [];
   // An editable list keeps its own order, the one its options are dragged
   // into, and is drawn whole however long it is (the cell's chips already show
   // what it holds). While searching, and where options cannot be edited, the
   // selected ones come first and a long list is drawn in part.
   const reorderable = editable && !needle;
   const limit = reorderable ? Infinity : OPTION_RENDER_LIMIT;
-  const ordered = floating || reorderable
-    ? matches
-    : [
+  const ordered = floating ? floatingMatches.slice(0, OPTION_RENDER_LIMIT).map(({ option }) => option)
+    : reorderable ? matches : [
         ...matches.filter((o) => selected.includes(o.id)),
         ...matches.filter((o) => !selected.includes(o.id)),
       ];
   const editingOption = editing ? column.options.find((o) => o.id === editing) : undefined;
-  // Floating: Enter picks the exact match, or the one moved to with the
-  // arrows, and creates the tag when none matches exactly.
-  const typed = query.trim().replace(/\s+/g, " ");
   // The dictionary's terms not yet among the options, matching the search.
   const extra = floating?.extra;
   const extraColumn = extra?.column;
   const ownLabels = new Set(floatingOptions.map((o) => fold(o.label)));
-  const extraList = extraColumn
-    ? sortOptions(extraColumn.options, extraColumn.config.optionSort ?? "manual").filter((o) => !ownLabels.has(fold(o.label)) && (!needle || fold(o.label).includes(needle)))
+  const dictionaryMatches = extraColumn
+    ? search(sortOptions(extraColumn.options, extraColumn.config.optionSort ?? "manual").filter((o) => !ownLabels.has(fold(o.label))))
     : [];
-  const choices = [...ordered, ...extraList];
-  const exactIndex = choices.findIndex((o) => fold(o.label) === fold(typed));
+  const extraList = dictionaryMatches.slice(0, 300).map(({ option }) => option);
+  const choices = floating ? [...ordered, ...extraList] : [];
+  const fullMatches = [...floatingMatches, ...dictionaryMatches].filter(({ kind }) => kind !== "partial");
+  const preferred = fullMatches.find(({ kind }) => kind === "exact") ?? (fullMatches.length === 1 ? fullMatches[0] : undefined);
+  const exactIndex = preferred ? choices.indexOf(preferred.option) : -1;
   // The highlighted row: an option (0…) or «Create …» (-1).
-  const canCreate = !!typed && exactIndex === -1 && !floating?.tags.some((tag) => fold(tag.label) === fold(typed));
+  const canCreate = !!floating && !!typed && !fullMatches.length && !search(floating.tags).some(({ kind }) => kind !== "partial");
   const active = highlight ?? exactIndex;
   const pickFloating = (choice: { id: string } | { label: string }) => {
     if ("id" in choice) floating?.onPick(choice.id);
@@ -664,7 +664,7 @@ export function OptionPicker({
           {ordered.length > 0 && (
             <div className="tag-picker-items" role="group" aria-label={appliedTagsTitle}>
               <p className="tag-picker-group">{appliedTagsTitle}</p>
-              {ordered.slice(0, OPTION_RENDER_LIMIT).map((o, i) => (
+              {ordered.map((o, i) => (
                 <div key={o.id} className={`option-row${editable ? " is-editable" : ""}${i === active ? " is-active" : ""}`} data-testid="tag-picker-option">
                   <button type="button" className="tag-picker-choice" aria-pressed={selected.includes(o.id)} onMouseEnter={() => setHighlight(i)} onClick={() => pickFloating({ id: o.id })}>
                     <i style={{ background: o.color ?? DEFAULT_OPTION_COLOR }} />
@@ -694,7 +694,7 @@ export function OptionPicker({
           {extraList.length > 0 && extra && (
             <div className="tag-picker-items" role="group" aria-label={extra.title}>
               <p className="tag-picker-group">{extra.title}</p>
-              {extraList.slice(0, 300).map((o, j) => {
+              {extraList.map((o, j) => {
                 const i = ordered.length + j;
                 return (
                   <div key={o.id} className={`option-row is-dictionary${i === active ? " is-active" : ""}`} data-testid="tag-picker-term">

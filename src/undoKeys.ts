@@ -4,7 +4,7 @@
 import { useEffect, useRef } from "react";
 
 export const UNDO_KEYS = "⌘Z / Ctrl+Z";
-export const REDO_KEYS = "⇧⌘Z / Ctrl+Y";
+export const REDO_KEYS = "⇧⌘Z / Ctrl+Y / Ctrl+Shift+Z";
 
 export function undoDirection(event: KeyboardEvent): "undo" | "redo" | null {
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;

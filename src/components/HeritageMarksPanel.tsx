@@ -6,9 +6,10 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Crosshair, Plus, ScanSearch, Square, Trash2, X } from "lucide-react";
 import type { DatabaseColumn } from "../../shared/databases";
 import type { ImageAnnotation } from "../../shared/imago";
-import { foldText, heritageScheme, typology } from "../../shared/heritage";
+import { heritageScheme, typology } from "../../shared/heritage";
 import { useLanguage, useT } from "../i18n";
 import { useHeritage } from "../heritageStore";
+import { optionSearch } from "../optionSearch";
 import { HeritageIcon } from "./HeritageIcon";
 
 export type MarkDraft = { kind: "point" | "rect"; x: number; y: number; w: number; h: number };
@@ -61,11 +62,11 @@ export function HeritageMarksPanel({
   const [query, setQuery] = useState("");
   const labels = useMemo(() => new Map(column.options.map((o) => [o.id, o.label])), [column.options]);
   const iconOf = (id: string) => typology(scheme, elements[id]?.group ?? null, elements[id]?.type ?? null, language)?.icon;
-  const needle = foldText(query);
-  const choices = useMemo(() => {
-    const matches = dictionary.filter((o) => !needle || foldText(o.label).includes(needle));
-    return [...matches.filter((o) => inCell.includes(o.id)), ...matches.filter((o) => !inCell.includes(o.id))].slice(0, 40);
-  }, [dictionary, needle, inCell]);
+  const choices = draft ? optionSearch(query)([
+    ...dictionary.filter((option) => inCell.includes(option.id)),
+    ...dictionary.filter((option) => !inCell.includes(option.id)),
+  ]).slice(0, 40) : [];
+  const canCreate = !!query.trim() && !choices.some(({ kind }) => kind !== "partial");
   const hidden = marks.filter((m) => m.optionId && !inCell.includes(m.optionId));
 
   return (
@@ -88,7 +89,7 @@ export function HeritageMarksPanel({
             aria-label={t("Buscar elemento")}
           />
           <ul>
-            {choices.map((o) => (
+            {choices.map(({ option: o }) => (
               <li key={o.id}>
                 <button type="button" onClick={() => onChoose(o.id)}>
                   <HeritageIcon name={iconOf(o.id)} size={13} />
@@ -97,7 +98,7 @@ export function HeritageMarksPanel({
                 </button>
               </li>
             ))}
-            {query.trim() && !dictionary.some((o) => foldText(o.label) === needle) && (
+            {canCreate && (
               <li>
                 <button type="button" onClick={() => onCreate(query.trim())}>
                   <Plus size={13} />

@@ -143,6 +143,34 @@ try {
     .locator(".sidebar-databases>button")
     .filter({ hasText: collection.database.name })
     .click();
+  const beforeClear = (await call("getRow", { id: row.id })).cells;
+  const cellValues = async () => (await call("getRow", { id: row.id })).cells;
+  const cleared = async () => {
+    const cells = await cellValues();
+    return cells[rich.id] == null && cells[relation.id] == null;
+  };
+  const restored = async () => {
+    const cells = await cellValues();
+    return cells[rich.id] === beforeClear[rich.id] && cells[relation.id] === beforeClear[relation.id] && cells[sum.id] === beforeClear[sum.id];
+  };
+  await page.locator(`th[data-column="${rich.id}"]`).click();
+  await page.locator(`th[data-column="${relation.id}"]`).click({ modifiers: ["Shift"] });
+  await page.getByTestId("cells-empty").click();
+  const clearNotice = page.getByTestId("toast");
+  await clearNotice.getByText("2 celdas vaciadas", { exact: true }).waitFor();
+  await pollNative(cleared);
+  await clearNotice.getByRole("button", { name: "Deshacer", exact: true }).click();
+  await pollNative(restored);
+  await clearNotice.getByRole("button", { name: "Rehacer", exact: true }).click();
+  await pollNative(cleared);
+  const historyModifier = process.platform === "darwin" ? "Meta" : "Control";
+  await page.keyboard.press(`${historyModifier}+z`);
+  await pollNative(restored);
+  await page.keyboard.press(`${historyModifier}+Shift+z`);
+  await pollNative(cleared);
+  await page.keyboard.press(`${historyModifier}+z`);
+  await pollNative(restored);
+  checks.push("Clearing selected table columns can be undone and redone from the bottom notice and the database shortcuts");
   await page
     .getByRole("button", { name: "Automatizaciones", exact: true })
     .click();

@@ -87,6 +87,7 @@ try {
   const db = await call("csvImport", { token: plan.token, name: "Postales", types: ["title", "multi_select", "select"], headers: plan.headers });
   await call("addColumn", { databaseId: db.database.id, name: "Imágenes", type: "attachment" });
   await call("addColumn", { databaseId: db.database.id, name: "Patrimonio", type: "multi_select", config: { heritage: true } });
+  const catalogueNote = await call("addColumn", { databaseId: db.database.id, name: "Nota de catálogo", type: "text" });
   const rows = (await call("search", { databaseIds: [db.database.id], limit: 10 })).rows;
   const row = (title) => rows.find((r) => r.title === title).id;
   for (const [title, colour] of [["Plaza", "#8a6d4b"], ["Dehesa", "#4b6d8a"]]) {
@@ -114,6 +115,16 @@ try {
     const handler = ipcMain._invokeHandlers.get("imago:call");
     ipcMain.removeHandler("imago:call");
     ipcMain.handle("imago:call", async (event, command, input) => {
+      if (command === "heritageCandidates") return input.items.map(({ optionId, label }) => ({
+        optionId,
+        candidates: (label.startsWith("Torre del homenaje") ? [] : [
+          { id: "Q101", location: ["Villaverde", "Burgos", "España"], description: "torre medieval" },
+          { id: "Q202", location: ["Valverde", "La Rioja", "España"], description: "torre defensiva" },
+        ]).map(({ id, location, description }) => ({
+          link: { source: "wikidata", id, label: "Torre del Castillo", uri: `https://www.wikidata.org/wiki/${id}`, description },
+          location, confidence: "medium", score: 5,
+        })),
+      }));
       const result = await handler(event, command, input);
       return command === "status" ? { ...result, semanticReady: true, indexed: 1 } : result;
     });
@@ -132,6 +143,7 @@ try {
   const annotationTab = tabs.getByRole("tab", { name: "Anotaciones", exact: true });
   const tagTab = tabs.getByRole("tab", { name: "Etiquetas", exact: true });
   const heritageTab = tabs.getByRole("tab", { name: "Patrimonio", exact: true });
+  const propertiesTab = tabs.getByRole("tab", { name: "Propiedades", exact: true });
   assert.equal(await annotationTab.getAttribute("aria-selected"), "true");
   assert.equal(await tagTab.textContent(), "");
   assert.match(await tagTab.getAttribute("data-tooltip"), /^Etiquetas · Arrastra para cambiar el orden/);
@@ -140,11 +152,21 @@ try {
   assert.match(await tagTab.textContent(), /Etiquetas/);
   assert.equal(await annotationTab.textContent(), "");
   assert.equal(await viewer.getByTestId("viewer-tagging").getAttribute("aria-pressed"), "false");
-  await tagTab.press("End");
+  await tagTab.press("ArrowRight");
   await viewer.getByRole("tabpanel", { name: "Patrimonio", exact: true }).waitFor();
-  await heritageTab.press("Home");
+  await heritageTab.press("End");
+  const properties = viewer.getByRole("tabpanel", { name: "Propiedades", exact: true });
+  await properties.waitFor();
+  await properties.getByRole("button", { name: "Plaza.png", exact: true }).waitFor();
+  await properties.locator("summary", { hasText: "Metadatos · EXIF" }).click();
+  await properties.getByText(/^SHA-256 · /).waitFor();
+  const note = properties.getByRole("textbox", { name: "Nota de catálogo", exact: true });
+  await note.fill("Revisada desde el visor");
+  await note.press("Tab");
+  await poll(async () => (await call("getRow", { id: plaza.id })).cells[catalogueNote.id] === "Revisada desde el visor", "catalogue note saved from the viewer");
+  await propertiesTab.press("Home");
   await viewer.getByRole("tabpanel", { name: "Anotaciones", exact: true }).waitFor();
-  checks.push("The viewer sidebar shows one panel at a time, with icon-only inactive tabs and keyboard navigation");
+  checks.push("The viewer sidebar uses keyboard tabs and the properties panel shows the attachment, EXIF and the editable record fields");
 
   const searchTool = viewer.getByTestId("viewer-search");
   await poll(async () => !(await searchTool.isDisabled()), "search tool enabled");
@@ -418,6 +440,14 @@ try {
       }
       const content = request.messages.find((message) => message.role === "user").content;
       const prompt = content.find((part) => part.type === "text").text;
+      if (prompt.includes("Identify specific heritage elements")) {
+        const answer = { elements: [{
+          entry: null, name: "Torre del Castillo", place: "Villaverde de la Vega",
+          confidence: "medium", box: [180, 230, 680, 510],
+        }] };
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+        return;
+      }
       const labels = JSON.parse(prompt.split("\n").at(-1).replace("Dictionary (number and label): ", ""));
       const keyOf = (label) => labels.find((entry) => entry[1] === label)[0];
       visionRequests.push({ model: request.model, image: content.find((part) => part.type === "image_url")?.image_url.url });
@@ -504,6 +534,47 @@ try {
   await saved.waitFor({ state: "hidden" });
   await poll(async () => suggestions.getByRole("checkbox", { name: "Bosque", exact: true }).isChecked(), "undone suggestion is ready to review");
   checks.push("Vision suggestions can be moved and resized; retry keeps edits and decisions, marks new labels, and applying selected tags can be undone");
+
+  await heritageTab.click();
+  const heritageAi = viewer.getByTestId("heritage-suggest");
+  await heritageAi.getByRole("checkbox", { name: "Sugerir elementos fuera del diccionario" }).check();
+  await heritageAi.getByTestId("heritage-suggest-run").click();
+  await heritageAi.getByRole("button", { name: "Buscar en Wikidata", exact: true }).click();
+  const candidate = heritageAi.getByRole("button", { name: "Candidato de Wikidata", exact: true });
+  assert.match(await candidate.textContent(), /Sin enlace a Wikidata/);
+  await candidate.click();
+  const candidateSearch = viewer.getByRole("combobox", { name: "Buscar: Candidato de Wikidata" });
+  await candidateSearch.fill("Burgos");
+  const match = viewer.getByRole("option", { name: /Q101.*Villaverde.*Burgos.*España/ });
+  await match.getByText("torre medieval", { exact: false }).waitFor();
+  assert.equal(await viewer.getByRole("option", { name: /Q202/ }).count(), 0);
+  await candidateSearch.press("Enter");
+  await heritageAi.getByText("Villaverde · Burgos · España", { exact: true }).waitFor();
+  await heritageAi.getByRole("button", { name: "Abrir en el navegador", exact: true }).waitFor();
+  checks.push("The viewer Wikidata picker distinguishes homonyms by location and supports keyboard selection");
+
+  const badge = heritageAi.locator(".badge").filter({ hasText: /^Nuevo$/ });
+  assert.equal(await badge.evaluate((element) => getComputedStyle(element).whiteSpace), "nowrap");
+  await heritageAi.getByRole("button", { name: "Editar nombre propuesto" }).click();
+  const heritageName = heritageAi.getByRole("textbox", { name: "Nombre propuesto" });
+  assert.equal(await heritageName.inputValue(), "Torre del Castillo - Villaverde de la Vega");
+  await heritageName.fill("Torre del homenaje - Villaverde de la Vega");
+  await heritageAi.getByRole("button", { name: "Guardar", exact: true }).click();
+  const lookupEdited = heritageAi.getByRole("button", { name: "Buscar en Wikidata", exact: true });
+  await lookupEdited.waitFor();
+  assert.equal(await candidate.count(), 0);
+  await lookupEdited.click();
+  await heritageAi.getByText("Sin candidatos en Wikidata: se creará sin enlace.", { exact: true }).waitFor();
+  const renamed = "Torre del homenaje - Villaverde de la Vega";
+  await heritageAi.getByRole("checkbox", { name: renamed, exact: true }).check();
+  await heritageAi.getByTestId("heritage-suggest-apply").click();
+  await heritageAi.getByText("Elementos añadidos: 1", { exact: true }).waitFor();
+  const heritageColumn = (await call("detail", { id: db.database.id })).columns.find((column) => column.name === "Patrimonio");
+  const option = heritageColumn.options.find((item) => item.label === renamed);
+  assert.ok(option);
+  assert.deepEqual(JSON.parse((await call("getRow", { id: row("Plaza") })).cells[heritageColumn.id]), [option.id]);
+  assert.equal((await call("authorityLinks", { columnId: heritageColumn.id }))[option.id], undefined);
+  checks.push("Editing a new suggestion saves its new label and clears a Wikidata link from the old name");
 
   assert.deepEqual(errors, []);
   await fs.writeFile("test-results/visual-tags-e2e.json", JSON.stringify({ status: "passed", checks, errors }, null, 2));

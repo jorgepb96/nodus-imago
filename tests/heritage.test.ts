@@ -560,12 +560,22 @@ test("a town looked up in OpenStreetMap is a settlement called so, not a named s
 test("the finder ranks Wikidata answers and pauses on unreachable services", async () => {
   const { HeritageFinder, HeritageNetworkError } = await import("../electron/heritage/finder");
   const places = { search: (q: string) => (q === "Villaverde" ? [{ gazetteerId: "g:1", name: "Villaverde", admin1: "", countryCode: "ES", country: "España", latitude: 40, longitude: -3, population: 1 }] : []) };
+  const itemClaim = (id: string, rank = "normal") => ({ rank, mainsnak: { datavalue: { value: { id } } } });
   const answer = (url: string) => {
     if (url.includes("list=search")) return { query: { search: [{ title: "Q1" }] } };
     if (url.includes("wbsearchentities")) return { search: [{ id: "Q1" }, { id: "Q2" }] };
     if (url.includes("wbgetentities") && url.includes("props=claims%7Clabels")) return { entities: {
-      Q1: { labels: { es: { value: "Castillo de Villaverde" } }, descriptions: { es: { value: "castillo en Villaverde" } }, claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q23413" } } } }], P625: [{ mainsnak: { datavalue: { value: { latitude: 40.01, longitude: -3.01 } } } }] } },
+      Q1: { labels: { es: { value: "Castillo de Villaverde" } }, descriptions: { es: { value: "castillo en Villaverde" } }, claims: {
+        P31: [itemClaim("Q23413")],
+        P625: [{ mainsnak: { datavalue: { value: { latitude: 40.01, longitude: -3.01 } } } }],
+        P131: [itemClaim("Q90"), itemClaim("Q91", "preferred"), itemClaim("Q92", "deprecated")],
+      } },
       Q2: { labels: { es: { value: "Calle del Castillo" } }, descriptions: { es: { value: "calle" } }, claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q79007" } } } }] } },
+      Q90: { labels: { es: { value: "Otra localidad" } } },
+      Q91: { labels: { es: { value: "Villaverde" } }, claims: { P131: [itemClaim("Q93")], P17: [itemClaim("Q29")] } },
+      Q92: { labels: { es: { value: "Localidad descartada" } } },
+      Q93: { labels: { en: { value: "Province" } }, claims: { P131: [itemClaim("Q91")], P17: [itemClaim("Q29")] } },
+      Q29: { labels: { es: { value: "España" } } },
     } };
     return { entities: {} };
   };
@@ -574,6 +584,16 @@ test("the finder ranks Wikidata answers and pauses on unreachable services", asy
   const towns = await finder.towns(items, false);
   const [found] = await finder.wikidata(items, "es", towns);
   assert.deepEqual([found.candidates[0].link.id, found.candidates[0].confidence], ["Q1", "high"]);
+  const [located] = await finder.wikidata(items, "es", towns, { includeLocations: true });
+  assert.deepEqual(located.candidates[0].location, ["Villaverde", "Province", "España"]);
+  assert.equal(located.candidates[0].confidence, found.candidates[0].confidence);
+  const partial = new HeritageFinder(() => places, (async (url: string) => {
+    if (new URL(url).searchParams.get("ids")?.includes("Q91")) throw new Error("offline");
+    return new Response(JSON.stringify(answer(url)));
+  }) as typeof fetch);
+  const [withoutLocation] = await partial.wikidata(items, "es", towns, { includeLocations: true });
+  assert.equal(withoutLocation.candidates[0].link.id, "Q1");
+  assert.deepEqual(withoutLocation.candidates[0].location, []);
   const offline = new HeritageFinder(() => places, (async () => {
     throw new Error("offline");
   }) as typeof fetch);

@@ -66,6 +66,8 @@ test('set membership, locations including zero coordinates and local choice cata
     assert.deepEqual(f.filtered(f.person.id, 'any', ['person-1']), f.rows.slice(0, 2));
     const people = f.repo.propertyChoices({ columnIds: [f.person.id], query: 'jor', selected: ['person-2'] });
     assert.equal(people.choices[0].label, 'Jorge'); assert.equal(people.choices[0].count, 2); assert.equal(people.selections[0].label, 'Ana');
+    assert.deepEqual(f.repo.propertyChoices({ columnIds: [f.person.id] }).choices.map(c => c.label), ['Ana', 'Jorge']);
+    assert.deepEqual(f.repo.propertyChoices({ columnIds: [f.title.id], offset: 2 }).choices.map(c => c.label), ['IMG3', 'IMG4', 'IMG10', 'IMG20']);
     const choices = f.repo.propertyChoices({ columnIds: [f.text.id], query: '%_\\' });
     assert.equal(choices.choices.length, 1); assert.ok(!f.repo.propertyChoices({ columnIds: [f.text.id] }).choices.some(c => c.value.length > 10000));
     const many = Array.from({ length: 1000 }, (_, i) => 'missing-' + i).concat(f.options[0].id);
