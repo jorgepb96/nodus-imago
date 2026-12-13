@@ -37,6 +37,7 @@ import {
   type McpActivity,
 } from "../../shared/mcp";
 import { PROVIDERS, type ApiProvider, type ModelChoice, type ProviderModel } from "../../shared/aiConfig";
+import { agreementColumn, defaultAgreementConfig, type AgreementResult } from "../../shared/agreement";
 
 export interface ImagoMcpContext {
   /** A service command (the worker in the app, the service itself in tests). */
@@ -767,10 +768,11 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Compute a statistic",
       description:
-        "Imago's statistics over the records that match: frequency of a property's values, a crosstab of two properties (count, row percentages or standardised residuals), co-occurrence of tags, a trend over years or decades (optionally split by a series) and the distribution of a number.",
+        "Imago's statistics over the records that match, the same as its Statistics view: frequency of a property's values, a crosstab of two properties (count, row percentages or standardised residuals), co-occurrence of tags, a trend over years or decades (optionally split by a series) and the distribution of a number. Heritage properties can be counted by element, type or group. «saved» runs a statistic the user saved (imago_list_saved lists them).",
       inputSchema: {
         database: databaseRef,
-        kind: z.enum(["frequency", "crosstab", "cooccurrence", "trend", "numeric"]),
+        saved: z.string().min(1).max(300).optional().describe("Id or exact name of a saved statistic: runs it as saved (kind and properties are then not needed)."),
+        kind: z.enum(["frequency", "crosstab", "cooccurrence", "trend", "numeric"]).optional().describe("Required unless «saved» is given."),
         property: propertyRef.optional().describe("frequency, cooccurrence and numeric: the property."),
         rowProperty: propertyRef.optional().describe("crosstab: rows."),
         columnProperty: propertyRef.optional().describe("crosstab: columns."),
@@ -780,6 +782,9 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         bucket: z.enum(["year", "decade"]).optional(),
         bins: z.number().int().min(2).max(60).optional().describe("numeric: number of bins."),
         limit: z.number().int().min(2).max(60).optional().describe("How many values to keep."),
+        count: z.enum(["records", "appearances"]).optional().describe("frequency of a visual-tags property: records that hold a tag (default) or every appearance drawn."),
+        heritageLevel: z.enum(["element", "type", "group"]).optional().describe("Heritage properties: count elements (default), their types or their groups."),
+        includeParts: z.boolean().optional().describe("Heritage properties: also count a part within its whole."),
         filters: filtersSchema,
         filterLogic: z.enum(["and", "or"]).optional(),
         search: textSearchSchema,
@@ -788,15 +793,25 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     },
     handler("imago_compute_statistic", "read", async (args: any) => {
       const detail = await resolveDatabase(args.database);
+      if (args.saved) {
+        const list: { id: string; name: string; spec: unknown }[] = await run("statisticsList", { databaseId: detail.database.id });
+        const saved = list.find((s) => s.id === args.saved) ?? list.find((s) => optionKey(s.name) === optionKey(args.saved));
+        if (!saved) throw new ToolError(`No hay ninguna estadística guardada «${args.saved}» en esta base de datos.`);
+        return { saved: saved.name, ...(await run("statisticCompute", { search: searchInput(detail, args), spec: saved.spec })) };
+      }
+      if (!args.kind) throw new ToolError("Indica «kind» o el nombre de una estadística guardada en «saved».");
+      const heritage = { heritageLevel: args.heritageLevel, includeParts: args.includeParts };
       const id = (ref: string | undefined, what: string) => {
         if (!ref) throw new ToolError(`Falta «${what}» para la estadística «${args.kind}».`);
         return resolveProperty(detail, ref).id;
       };
       const spec =
-        args.kind === "frequency" || args.kind === "cooccurrence"
-          ? { kind: args.kind, columnId: id(args.property, "property"), limit: args.limit }
+        args.kind === "frequency"
+          ? { kind: "frequency", columnId: id(args.property, "property"), limit: args.limit, count: args.count, ...heritage }
+          : args.kind === "cooccurrence"
+          ? { kind: "cooccurrence", columnId: id(args.property, "property"), limit: args.limit, ...heritage }
           : args.kind === "crosstab"
-            ? { kind: "crosstab", rowColumnId: id(args.rowProperty, "rowProperty"), colColumnId: id(args.columnProperty, "columnProperty"), measure: args.measure, limit: args.limit }
+            ? { kind: "crosstab", rowColumnId: id(args.rowProperty, "rowProperty"), colColumnId: id(args.columnProperty, "columnProperty"), measure: args.measure, limit: args.limit, ...heritage }
             : args.kind === "trend"
               ? {
                   kind: "trend",
@@ -804,10 +819,200 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
                   seriesColumnId: args.seriesProperty ? id(args.seriesProperty, "seriesProperty") : null,
                   bucket: args.bucket,
                   limit: args.limit,
+                  ...heritage,
                 }
               : { kind: "numeric", columnId: id(args.property, "property"), bins: args.bins };
       for (const key of Object.keys(spec)) if ((spec as Record<string, unknown>)[key] === undefined) delete (spec as Record<string, unknown>)[key];
       return run("statisticCompute", { search: searchInput(detail, args), spec });
+    }),
+  );
+
+  server.registerTool(
+    "imago_measure_agreement",
+    {
+      title: "Measure agreement between coders",
+      description:
+        "Imago's agreement analysis (the «Concordancia» view): how far several coders agree on the same records, typically AI properties against each other and against a human reference. Reports coverage, Fleiss' kappa and Krippendorff's alpha for the group, Cohen's kappa (optionally weighted), exact agreement and Jaccard for every pair with its confusion, per-category precision, recall and F1, agreement with the reference, and the records where coders disagree. «saved» opens an experiment the user saved (imago_list_saved lists them); otherwise give the raters.",
+      inputSchema: {
+        database: databaseRef,
+        saved: z.string().min(1).max(300).optional().describe("Id or exact name of a saved agreement experiment."),
+        raters: z
+          .array(
+            z.object({
+              property: propertyRef,
+              label: z.string().min(1).max(200).optional().describe("Name in the report; default the property's name."),
+              model: z.string().max(1000).optional().describe("The model behind this coder, documented in the report."),
+            }),
+          )
+          .min(1)
+          .max(8)
+          .optional()
+          .describe("The coders: select, status, multi-select, text or AI properties."),
+        reference: propertyRef.optional().describe("A human reference property the coders are compared with."),
+        mode: z.enum(["nominal", "multilabel"]).optional().describe("nominal: one category per record (default); multilabel: several."),
+        delimiter: z.string().max(10).optional().describe("Separator of several labels in text values. Default «;»."),
+        ignoreCase: z.boolean().optional().describe("Default true."),
+        placeholdersMissing: z.boolean().optional().describe("Read «-», «s.d.» or «n/a» as missing, not as a category. Default true."),
+        emptySetValid: z.boolean().optional().describe("multilabel: an empty set is a valid answer. Default false."),
+        imagesOnly: z.boolean().optional().describe("Only records with an image. Default false."),
+        cohort: z.enum(["pairwise", "complete"]).optional().describe("pairwise: every pair on the records both coded (default); complete: only records every coder coded."),
+        aliases: z
+          .array(z.object({ property: propertyRef, from: z.string().min(1).max(500), to: z.string().min(1).max(500) }))
+          .max(500)
+          .optional()
+          .describe("Labels of one coder read as another category."),
+        weight: z.enum(["none", "linear", "quadratic"]).optional().describe("Weighted kappa for ordered categories. Default none."),
+        categoryOrder: z.array(z.string().min(1).max(500)).max(100).optional().describe("The order of the categories, for weighted kappa."),
+        disagreements: z.number().int().min(0).max(500).optional().describe("How many records with disagreement to list. Default 20."),
+        filters: filtersSchema,
+        filterLogic: z.enum(["and", "or"]).optional(),
+      },
+      annotations: READ,
+    },
+    handler("imago_measure_agreement", "read", async (args: any) => {
+      const detail = await resolveDatabase(args.database);
+      let result: AgreementResult;
+      if (args.saved) {
+        const list: { id: string; name: string }[] = await run("agreementList", { databaseId: detail.database.id });
+        const saved = list.find((s) => s.id === args.saved) ?? list.find((s) => optionKey(s.name) === optionKey(args.saved));
+        if (!saved) throw new ToolError(`No hay ningún experimento de concordancia guardado «${args.saved}» en esta base de datos.`);
+        result = await run("agreementLoad", { id: saved.id });
+      } else {
+        if (!args.raters?.length) throw new ToolError("Indica los codificadores en «raters» o un experimento guardado en «saved».");
+        const config = defaultAgreementConfig();
+        const property = (ref: string) => {
+          const column = resolveProperty(detail, ref);
+          if (!agreementColumn(column))
+            throw new ToolError(`«${column.name}» no sirve para la concordancia: usa propiedades de selección, estado, selección múltiple, texto o IA.`);
+          return column;
+        };
+        config.raters = args.raters.map((r: { property: string; label?: string; model?: string }) => {
+          const column = property(r.property);
+          return { columnId: column.id, label: r.label ?? column.name, model: r.model ?? "", prompt: "" };
+        });
+        if (args.reference) config.referenceId = property(args.reference).id;
+        for (const key of ["mode", "delimiter", "ignoreCase", "placeholdersMissing", "emptySetValid", "imagesOnly", "cohort", "weight", "categoryOrder"] as const)
+          if (args[key] !== undefined) (config as Record<string, unknown>)[key] = args[key];
+        config.aliases = (args.aliases ?? []).map((a: { property: string; from: string; to: string }) => ({
+          columnId: resolveProperty(detail, a.property).id,
+          from: a.from,
+          to: a.to,
+        }));
+        const search = searchInput(detail, args);
+        result = await run("agreementRun", { databaseId: detail.database.id, config, filters: search.filters, filterLogic: search.filterLogic });
+      }
+      const { report, snapshot } = result,
+        name = (columnId: string) => snapshot.columns.find((c) => c.id === columnId)?.name ?? columnId;
+      const limit = args.disagreements ?? 20,
+        disagreeing = report.rows.filter((r) => r.modelDisagreement || r.humanDisagreement);
+      return {
+        database: snapshot.database.name,
+        matched: snapshot.matched,
+        raters: snapshot.input.config.raters.map((r) => ({ property: name(r.columnId), label: r.label, model: r.model || undefined })),
+        reference: snapshot.input.config.referenceId ? name(snapshot.input.config.referenceId) : undefined,
+        provenance: snapshot.provenance.map((p) => ({ property: name(p.columnId), model: p.model, records: p.count, state: p.state })),
+        total: report.total,
+        complete: report.complete,
+        categories: report.categories,
+        coverage: report.coverage.map((c) => ({ property: name(c.columnId), valid: c.valid, missing: c.missing, invalid: c.invalid })),
+        models: report.models,
+        all: report.all,
+        reference_agreement: report.human,
+        pairs: report.pairs.map((p) => ({ ...p, confusion: p.confusion.slice(0, 100) })),
+        disagreements: {
+          total: disagreeing.length,
+          records: disagreeing.slice(0, limit).map((r) => ({
+            id: r.source.id,
+            title: r.source.title,
+            judgments: Object.fromEntries(
+              Object.entries(r.judgments).map(([columnId, j]) => [name(columnId), j.labels ?? j.issue]),
+            ),
+          })),
+        },
+      };
+    }),
+  );
+
+  server.registerTool(
+    "imago_cooccurrence_network",
+    {
+      title: "Co-occurrence network",
+      description:
+        "The network Imago draws in its Network view: the values of two or three properties as nodes (with how many records hold each) and how often two values appear on the same record as weighted edges. Optionally limited to a range of years.",
+      inputSchema: {
+        database: databaseRef,
+        properties: z.array(propertyRef).min(2).max(3).describe("Two or three properties whose values become nodes (tags, options, people, relations…)."),
+        minWeight: z.number().int().min(1).max(10000).optional().describe("Only edges seen at least this many times."),
+        maxNodes: z.number().int().min(10).max(200).optional().describe("The most frequent nodes to keep."),
+        yearProperty: propertyRef.optional().describe("A date property, to limit the records to «from»–«to»."),
+        from: z.number().int().min(-3000).max(2200).optional(),
+        to: z.number().int().min(-3000).max(2200).optional(),
+        filters: filtersSchema,
+        filterLogic: z.enum(["and", "or"]).optional(),
+        search: textSearchSchema,
+      },
+      annotations: READ,
+    },
+    handler("imago_cooccurrence_network", "read", async (args: any) => {
+      const detail = await resolveDatabase(args.database);
+      const network = await run("network", {
+        search: searchInput(detail, args),
+        columnIds: args.properties.map((ref: string) => resolveProperty(detail, ref).id),
+        ...(args.minWeight ? { minWeight: args.minWeight } : {}),
+        ...(args.maxNodes ? { maxNodes: args.maxNodes } : {}),
+        ...(args.yearProperty ? { yearColumnId: resolveProperty(detail, args.yearProperty).id, from: args.from ?? null, to: args.to ?? null } : {}),
+      });
+      const label = new Map<string, string>(network.nodes.map((n: { id: string; property: string; label: string }) => [n.id, `${n.property}: ${n.label}`]));
+      return {
+        records: network.records,
+        hiddenNodes: network.hidden,
+        nodes: network.nodes.map((n: { property: string; label: string; count: number }) => ({ property: n.property, value: n.label, records: n.count })),
+        edges: network.edges
+          .slice()
+          .sort((a: { weight: number }, b: { weight: number }) => b.weight - a.weight)
+          .map((e: { source: string; target: string; weight: number }) => ({ a: label.get(e.source), b: label.get(e.target), records: e.weight })),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "imago_circulation_summary",
+    {
+      title: "Circulation of photographs",
+      description:
+        "The summary of Imago's Variants view: families of versions of the same photograph across the collection, the most reproduced ones with their uses and publication years, first publications by year, years between the taking and the first publication, and families whose captions change. Needs the images analysed for variants in Imago (Variants view).",
+      inputSchema: {
+        databases: z.array(databaseRef).max(50).optional().describe("Databases to include. Default: all."),
+        sensitivity: z.enum(["strict", "balanced", "broad"]).optional().describe("How alike two images must be to count as versions. Default balanced."),
+        database: databaseRef.optional().describe("With filters or search: the database they apply to."),
+        filters: filtersSchema,
+        filterLogic: z.enum(["and", "or"]).optional(),
+        search: textSearchSchema,
+      },
+      annotations: READ,
+    },
+    handler("imago_circulation_summary", "read", async (args: any) => {
+      const databaseIds = args.databases?.length
+        ? await Promise.all(args.databases.map(async (ref: string) => (await resolveDatabase(ref)).database.id))
+        : undefined;
+      const scoped = args.database ? await resolveDatabase(args.database) : null;
+      if (!scoped && (args.filters?.length || args.search))
+        throw new ToolError("Para filtrar o buscar, indica en «database» la base de datos a la que se aplican.");
+      const status = await run("variantsStatus", { databaseIds: databaseIds ?? (scoped ? [scoped.database.id] : undefined) });
+      const summary = await run("circulationSummary", {
+        databaseIds: databaseIds ?? (scoped ? [scoped.database.id] : undefined),
+        sensitivity: args.sensitivity ?? "balanced",
+        ...(scoped ? { search: searchInput(scoped, args) } : {}),
+      });
+      return {
+        ...summary,
+        top: summary.top.map(({ revision: _revision, ...item }: { revision?: string }) => item),
+        analysedImages: status.vectors,
+        images: status.images,
+        ...(status.vectors < status.images
+          ? { warning: `Only ${status.vectors} of ${status.images} images are analysed for variants: the summary leaves the others out. The user can prepare them in Imago's Variants view.` }
+          : {}),
+      };
     }),
   );
 
@@ -888,17 +1093,18 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     "imago_list_saved",
     {
       title: "Saved views and statistics",
-      description: "The views (filters and sorts) and statistics the user saved for a database.",
+      description: "The views (filters and sorts), statistics and agreement experiments the user saved for a database. Run a saved statistic with imago_compute_statistic and open an experiment with imago_measure_agreement.",
       inputSchema: { database: databaseRef },
       annotations: READ,
     },
     handler("imago_list_saved", "read", async ({ database }: { database: string }) => {
       const detail = await resolveDatabase(database);
-      const [views, statistics] = await Promise.all([
+      const [views, statistics, agreements] = await Promise.all([
         run("savedViewsList", { databaseId: detail.database.id }),
         run("statisticsList", { databaseId: detail.database.id }),
+        run("agreementList", { databaseId: detail.database.id }),
       ]);
-      return { views, statistics };
+      return { views, statistics, agreements };
     }),
   );
 

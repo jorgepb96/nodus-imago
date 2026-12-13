@@ -54,9 +54,16 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       {
         scope: "catalogue",
         category: "new",
-        es: "Carga continua: con el botón ∞ junto a los controles de página, los registros siguientes se cargan solos al llegar al final de la lista, sin pasar páginas. Imago lo recuerda.",
-        en: "Continuous loading: with the ∞ button beside the page controls, the next records load by themselves when you reach the end of the list, without turning pages. Imago remembers it.",
-        fr: "Chargement continu : avec le bouton ∞ à côté des commandes de page, les enregistrements suivants se chargent seuls en arrivant au bas de la liste, sans changer de page. Imago s'en souvient.",
+        es: "Carga continua, opcional: con el botón ∞ junto a los controles de página, los registros siguientes se cargan solos al llegar al final de la lista, sin pasar páginas. Aunque la lista sea muy larga, Imago solo mantiene en pantalla 500 a la vez y vuelve a cargar los anteriores al subir. Viene desactivada e Imago recuerda tu elección.",
+        en: "Optional continuous loading: with the ∞ button beside the page controls, the next records load by themselves when you reach the end of the list, without turning pages. However long the list, Imago keeps only 500 on screen at a time and loads the earlier ones again as you scroll back up. It starts off, and Imago remembers your choice.",
+        fr: "Chargement continu, facultatif : avec le bouton ∞ à côté des commandes de page, les enregistrements suivants se chargent seuls en arrivant au bas de la liste, sans changer de page. Même pour une très longue liste, Imago n'en garde que 500 à l'écran à la fois et recharge les précédents en remontant. Il est désactivé au départ et Imago retient votre choix.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Por MCP, en cualquiera de los tres modos, la IA puede hacer los mismos análisis que la interfaz: todas las estadísticas (también las guardadas y por niveles de patrimonio), la concordancia entre codificadores (kappa, alfa de Krippendorff, F1 por categoría, desacuerdos), la red de coocurrencias y la circulación de las fotografías.",
+        en: "Through MCP, in any of the three modes, the AI can run the same analyses as the interface: every statistic (also saved ones and by heritage level), agreement between coders (kappa, Krippendorff's alpha, F1 per category, disagreements), the co-occurrence network and the circulation of photographs.",
+        fr: "Par MCP, dans l'un des trois modes, l'IA peut faire les mêmes analyses que l'interface : toutes les statistiques (y compris celles enregistrées et par niveau de patrimoine), la concordance entre codeurs (kappa, alpha de Krippendorff, F1 par catégorie, désaccords), le réseau de cooccurrences et la circulation des photographies.",
       },
       {
         scope: "ai",

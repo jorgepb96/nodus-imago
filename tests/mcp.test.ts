@@ -198,6 +198,7 @@ const READ_TOOLS = [
   "imago_get_overview", "imago_list_databases", "imago_get_database", "imago_query_records", "imago_get_record",
   "imago_search", "imago_find_similar_images", "imago_get_image", "imago_summarize_property", "imago_compute_statistic",
   "imago_count_values", "imago_timeline", "imago_run_calculation", "imago_list_saved", "imago_list_jobs",
+  "imago_measure_agreement", "imago_cooccurrence_network", "imago_circulation_summary",
 ];
 const WRITE_TOOLS = [
   "imago_create_database", "imago_update_database", "imago_delete_database", "imago_add_property", "imago_update_property",
