@@ -1583,6 +1583,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     baseCriteria.current = null;
     loadSavedViews();
   }, [loadSavedViews]);
+  // Views saved, changed or deleted by an assistant over MCP show up at once.
+  useEffect(() => (api ? api.onChange((scope) => scope === "data" && loadSavedViews()) : undefined), [api, loadSavedViews]);
   const hiddenViews = prefs.hiddenViews ?? [],
     shownView = (key: string) => !hiddenViews.includes(key);
   /** The criteria on screen, in the shape a saved view keeps. */
@@ -1634,6 +1636,28 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     baseCriteria.current = null;
     setActiveSaved(null);
   };
+  // The open view changed or went away elsewhere (an assistant over MCP): show
+  // the new version unless the researcher has changed it on screen; leave it
+  // when it was deleted.
+  const seenSaved = useRef<SavedView | null>(null);
+  useEffect(() => {
+    if (!activeSaved || savedViewsFor !== savedDatabaseId) {
+      seenSaved.current = null;
+      return;
+    }
+    const now = savedViews.find((v) => v.id === activeSaved),
+      seen = seenSaved.current?.id === activeSaved ? seenSaved.current : null;
+    if (!now) {
+      if (seen) leaveSaved();
+      return;
+    }
+    seenSaved.current = now;
+    if (!seen || seen.updatedAt === now.updatedAt) return;
+    const untouched = JSON.stringify(seen.criteria) === JSON.stringify(currentCriteria());
+    if (untouched) enterSaved(now);
+    else if (now.view !== seen.view) setView(now.view);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedViews, savedViewsFor, activeSaved]);
   /** A built-in tab: leaves a saved view, if one is open. */
   const pickView = (id: DatabaseViewId) => {
     leaveSaved();

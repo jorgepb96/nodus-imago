@@ -20,15 +20,17 @@ import {
   type DatabaseKind,
   type DatabaseSummary,
 } from "../../shared/databases";
-import { filterOperators } from "../../shared/viewCriteria";
+import { filterOperators, pruneViewCriteria } from "../../shared/viewCriteria";
+import { combineCriteria, DATABASE_VIEWS, type DatabaseViewId, type SavedView, type SavedViewCriteria } from "../../shared/savedViews";
 import { importedOptionColor } from "../../shared/databaseCsv";
 import type { CalcOutcome } from "../../shared/chat";
-import type { ImagePlan, Page, RecordRow, SearchInput } from "../../shared/imago";
+import type { ImagePlan, Page, PropertyFilter, PropertyFilterGroup, RecordRow, SearchInput, ViewSort } from "../../shared/imago";
 import { asLanguage, LANGUAGE_NAMES } from "../../shared/language";
 import {
   MCP_READ_ONLY_TYPES,
   mcpCellValue,
   mcpEncodeValue,
+  mcpFilterLabel,
   mcpFilterValue,
   mcpMissingOptions,
   optionKey,
@@ -133,6 +135,23 @@ const textSearchSchema = z
     semanticSources: z.enum(["both", "images", "text"]).optional().describe("What a semantic query is compared with."),
   })
   .optional();
+
+const sortsSchema = z
+  .array(
+    z.object({
+      property: propertyRef,
+      direction: z.enum(["asc", "desc"]),
+      empty: z.enum(["first", "last"]).optional().describe("Where records without a value go (default last)."),
+      by: z
+        .enum(["label", "position", "count"])
+        .optional()
+        .describe("Selections only: by the option's name (natural order, default for select/multi-select), by the order of the options (default for status) or, for multi-select, by how many are set."),
+    }),
+  )
+  .max(8);
+const viewRef = z.string().min(1).max(300).describe("Saved view id or exact name (imago_list_saved lists them).");
+const VIEW_KINDS_HELP =
+  "How the view shows its records: table, gallery, map, tree (needs a hierarchy property), timeline, stats, variants, network or visualmap.";
 
 export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, options: { access: McpAccess }) {
   const run = (command: string, input?: unknown): Promise<any> =>
@@ -274,6 +293,64 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         value: f.value == null ? "" : mcpFilterValue(column, f.value),
       };
     });
+  }
+  function compileSorts(detail: DatabaseDetail, sorts: z.infer<typeof sortsSchema> | undefined): ViewSort[] {
+    return (sorts ?? []).map((s) => ({
+      columnId: resolveProperty(detail, s.property).id,
+      direction: s.direction,
+      ...(s.empty ? { empty: s.empty } : {}),
+      ...(s.by ? { by: s.by } : {}),
+    }));
+  }
+  /** A saved view of the database, by id or exact name. */
+  async function resolveView(detail: DatabaseDetail, ref: string): Promise<SavedView> {
+    const views: SavedView[] = await run("savedViewsList", { databaseId: detail.database.id });
+    const text = ref.trim();
+    const found = views.find((v) => v.id === text) ?? views.find((v) => optionKey(v.name) === optionKey(text));
+    if (!found)
+      throw new ToolError(
+        `«${detail.database.name}» no tiene la vista «${text}».${views.length ? ` Vistas: ${views.map((v) => `«${v.name}»`).join(", ")}.` : " No tiene vistas guardadas."}`,
+      );
+    return found;
+  }
+  /** A saved view's criteria without the properties deleted since it was saved. */
+  function liveCriteria(detail: DatabaseDetail, criteria: SavedViewCriteria): SavedViewCriteria {
+    const pruned = pruneViewCriteria(
+      { filters: criteria.filters, groups: criteria.filterGroups, logic: criteria.filterLogic, sorts: criteria.sorts },
+      new Set(detail.columns.map((c) => c.id)),
+    );
+    return { filters: pruned.filters, filterLogic: pruned.logic, filterGroups: pruned.groups, sorts: pruned.sorts };
+  }
+  /** A saved view as a model reads it: property names and option labels instead of ids. */
+  function viewOut(detail: DatabaseDetail, view: SavedView) {
+    const name = (id: string) => detail.columns.find((c) => c.id === id)?.name ?? id;
+    const filter = (f: PropertyFilter) => {
+      const column = detail.columns.find((c) => c.id === f.columnId);
+      const value = column && f.value !== "" ? mcpFilterLabel(column, f.value) : f.value;
+      return {
+        property: name(f.columnId),
+        ...(f.columnIds && f.columnIds.length > 1 ? { properties: f.columnIds.map(name) } : {}),
+        op: f.op,
+        ...(value === "" || (Array.isArray(value) && !value.length) ? {} : { value }),
+        ...(f.disabled ? { disabled: true } : {}),
+      };
+    };
+    const group = (g: PropertyFilterGroup): unknown => ({
+      logic: g.logic,
+      filters: g.filters.map(filter),
+      ...(g.groups?.length ? { groups: g.groups.map(group) } : {}),
+    });
+    const c = view.criteria;
+    return {
+      id: view.id,
+      name: view.name,
+      kind: view.view,
+      filters: c.filters.map(filter),
+      filterLogic: c.filterLogic,
+      ...(c.filterGroups.length ? { filterGroups: c.filterGroups.map(group) } : {}),
+      sorts: c.sorts.map((s) => ({ property: name(s.columnId), direction: s.direction, ...(s.empty ? { empty: s.empty } : {}), ...(s.by ? { by: s.by } : {}) })),
+      updatedAt: view.updatedAt,
+    };
   }
   function searchInput(
     detail: DatabaseDetail,
@@ -505,16 +582,14 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Query records",
       description:
-        "Reads the records of one database, with every cell as a plain value. Filter by properties, sort, search by words or by meaning, choose the properties to return and page through with limit/offset (total says how many match).",
+        "Reads the records of one database, with every cell as a plain value. Filter by properties, sort, search by words or by meaning, choose the properties to return and page through with limit/offset (total says how many match). «view» reads the records of a view the user saved, with its filters and sort: filters given here narrow it further and sorts given here replace its sort.",
       inputSchema: {
         database: databaseRef,
+        view: viewRef.optional(),
         filters: filtersSchema,
         filterLogic: z.enum(["and", "or"]).optional(),
         search: textSearchSchema,
-        sorts: z
-          .array(z.object({ property: propertyRef, direction: z.enum(["asc", "desc"]) }))
-          .max(8)
-          .optional(),
+        sorts: sortsSchema.optional(),
         properties: z.array(propertyRef).max(500).optional().describe("Only these properties (all when omitted)."),
         includeImages: z.boolean().optional().describe("List each record's images (default true)."),
         limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
@@ -530,19 +605,34 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         filters?: z.infer<typeof filtersSchema>;
         filterLogic?: "and" | "or";
         search?: z.infer<typeof textSearchSchema>;
-        sorts?: { property: string; direction: "asc" | "desc" }[];
+        sorts?: z.infer<typeof sortsSchema>;
+        view?: string;
         properties?: string[];
         includeImages?: boolean;
         limit?: number;
         offset?: number;
       }) => {
         const detail = await resolveDatabase(args.database);
-        const input: SearchInput = {
-          ...searchInput(detail, args),
-          sorts: (args.sorts ?? []).map((s) => ({ columnId: resolveProperty(detail, s.property).id, direction: s.direction })),
+        const saved = args.view ? await resolveView(detail, args.view) : null;
+        const own = searchInput(detail, args);
+        let input: SearchInput = {
+          ...own,
+          sorts: compileSorts(detail, args.sorts),
           limit: args.limit ?? 50,
           offset: args.offset ?? 0,
         };
+        if (saved) {
+          // The view's records, narrowed by the filters given here.
+          const criteria = liveCriteria(detail, saved.criteria);
+          const both = combineCriteria(criteria, { filters: own.filters ?? [], filterLogic: own.filterLogic ?? "and", filterGroups: [] });
+          input = {
+            ...input,
+            filters: both.filters,
+            filterLogic: both.filterLogic,
+            filterGroups: both.filterGroups,
+            sorts: args.sorts?.length ? input.sorts : criteria.sorts,
+          };
+        }
         const page: Page = await run("search", input);
         const only = args.properties?.length ? new Set(args.properties.map((p) => resolveProperty(detail, p).id)) : undefined;
         // The user's criteria come with the first page, so a model that starts
@@ -552,6 +642,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
           : await run("decisionsGet", { databaseId: detail.database.id });
         return {
           database: { id: detail.database.id, name: detail.database.name },
+          ...(saved ? { view: { id: saved.id, name: saved.name, kind: saved.view } } : {}),
           ...(decisions?.updatedAt
             ? { methodologicalDecisions: { markdown: decisions.markdown, note: "Criteria the user set for this database: follow them." } }
             : {}),
@@ -1108,7 +1199,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     "imago_list_saved",
     {
       title: "Saved views and statistics",
-      description: "The views (filters and sorts), statistics and agreement experiments the user saved for a database. Run a saved statistic with imago_compute_statistic and open an experiment with imago_measure_agreement.",
+      description: "The views (filters and sorts), statistics and agreement experiments the user saved for a database. Read a view's records with imago_query_records (view), run a saved statistic with imago_compute_statistic and open an experiment with imago_measure_agreement.",
       inputSchema: { database: databaseRef },
       annotations: READ,
     },
@@ -1119,7 +1210,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         run("statisticsList", { databaseId: detail.database.id }),
         run("agreementList", { databaseId: detail.database.id }),
       ]);
-      return { views, statistics, agreements };
+      return { views: (views as SavedView[]).map((v) => viewOut(detail, v)), statistics, agreements };
     }),
   );
 
@@ -1683,6 +1774,120 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         return { record: { id: row.id, title: row.title }, property: column.name, linked: { id: current.id, title: current.title }, details: saved };
       },
     ),
+  );
+
+  // ── Saved views ─────────────────────────────────────────────────────────────
+  const viewKind = z.enum(DATABASE_VIEWS).describe(VIEW_KINDS_HELP);
+  const viewCriteriaIn = {
+    filters: filtersSchema,
+    filterLogic: z.enum(["and", "or"]).optional().describe("How the filters combine (default and)."),
+    sorts: sortsSchema.optional(),
+  };
+  const checkKind = (detail: DatabaseDetail, kind: DatabaseViewId) => {
+    if (kind === "tree" && !detail.columns.some((c) => c.type === "relation" && c.config.relationTargetDatabaseId === detail.database.id))
+      throw new ToolError("La vista de árbol necesita una propiedad de jerarquía (una relación con la misma base).");
+  };
+  const savedViewOut = async (detail: DatabaseDetail, view: SavedView) => {
+    const page: Page = await run("search", {
+      databaseIds: [detail.database.id],
+      filters: view.criteria.filters,
+      filterLogic: view.criteria.filterLogic,
+      filterGroups: view.criteria.filterGroups,
+      limit: 1,
+    });
+    return { view: viewOut(detail, view), records: page.total };
+  };
+
+  server.registerTool(
+    "imago_create_view",
+    {
+      title: "Save a view",
+      description:
+        "Saves a view of a database, as the user does from the tabs above it: a name, how it shows the records (table, gallery, map…), and its filters and sort. The view appears as a tab in Imago; the records stay where they are. Filters and sorts work as in imago_query_records. Answers with the view and how many records it shows.",
+      inputSchema: { database: databaseRef, name: z.string().trim().min(1).max(200), kind: viewKind.optional().describe(`${VIEW_KINDS_HELP} Default table.`), ...viewCriteriaIn },
+      annotations: WRITE,
+    },
+    handler(
+      "imago_create_view",
+      "write",
+      async (args: { database: string; name: string; kind?: DatabaseViewId; filters?: z.infer<typeof filtersSchema>; filterLogic?: "and" | "or"; sorts?: z.infer<typeof sortsSchema> }) => {
+        const detail = await resolveDatabase(args.database);
+        const kind = args.kind ?? "table";
+        checkKind(detail, kind);
+        const view: SavedView = await run("savedViewSave", {
+          databaseId: detail.database.id,
+          name: args.name,
+          view: kind,
+          criteria: { filters: compileFilters(detail, args.filters), filterLogic: args.filterLogic ?? "and", filterGroups: [], sorts: compileSorts(detail, args.sorts) },
+        });
+        return savedViewOut(detail, view);
+      },
+    ),
+  );
+
+  server.registerTool(
+    "imago_update_view",
+    {
+      title: "Change a saved view",
+      description:
+        "Changes a view the user saved: its name, how it shows the records, its filters or its sort. What is not given stays as it was. «filters» replaces all the view's conditions (groups made in Imago included) and «sorts» its whole sort; an empty list removes them.",
+      inputSchema: {
+        database: databaseRef,
+        view: viewRef,
+        name: z.string().trim().min(1).max(200).optional(),
+        kind: viewKind.optional(),
+        ...viewCriteriaIn,
+      },
+      annotations: WRITE,
+    },
+    handler(
+      "imago_update_view",
+      "write",
+      async (args: {
+        database: string;
+        view: string;
+        name?: string;
+        kind?: DatabaseViewId;
+        filters?: z.infer<typeof filtersSchema>;
+        filterLogic?: "and" | "or";
+        sorts?: z.infer<typeof sortsSchema>;
+      }) => {
+        const detail = await resolveDatabase(args.database);
+        const current = await resolveView(detail, args.view);
+        const kind = args.kind ?? current.view;
+        if (args.kind) checkKind(detail, kind);
+        const c = current.criteria;
+        const view: SavedView = await run("savedViewSave", {
+          id: current.id,
+          databaseId: detail.database.id,
+          name: args.name ?? current.name,
+          view: kind,
+          criteria: {
+            filters: args.filters ? compileFilters(detail, args.filters) : c.filters,
+            filterLogic: args.filterLogic ?? c.filterLogic,
+            filterGroups: args.filters ? [] : c.filterGroups,
+            sorts: args.sorts ? compileSorts(detail, args.sorts) : c.sorts,
+          },
+        });
+        return savedViewOut(detail, view);
+      },
+    ),
+  );
+
+  server.registerTool(
+    "imago_delete_view",
+    {
+      title: "Delete a saved view",
+      description: "Deletes a view the user saved. Only the view goes: its records stay in the database. It cannot be undone, so ask the user first.",
+      inputSchema: { database: databaseRef, view: viewRef },
+      annotations: DESTRUCTIVE,
+    },
+    handler("imago_delete_view", "write", async (args: { database: string; view: string }) => {
+      const detail = await resolveDatabase(args.database);
+      const view = await resolveView(detail, args.view);
+      await run("savedViewDelete", { id: view.id });
+      return { deleted: { id: view.id, name: view.name } };
+    }),
   );
 
   server.registerTool(

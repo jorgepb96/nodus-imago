@@ -34,6 +34,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.15.0",
+    date: "2026-12-13",
+    highlights: [
+      {
+        scope: "ai",
+        category: "new",
+        es: "La IA conectada por MCP puede trabajar con tus vistas guardadas. En cualquier modo lee los registros de una vista por su nombre, con sus filtros y su orden. Con «Lectura y escritura» o Administrador también crea vistas (tabla, galería, mapa…) con sus propios filtros y orden, y las cambia o las borra; aparecen como pestañas en Imago al momento, sin recargar.",
+        en: "The AI connected over MCP can work with your saved views. In any mode it reads a view's records by its name, with its filters and sort. With «Read and write» or Administrator it also creates views (table, gallery, map…) with their own filters and sort, and changes or deletes them; they appear as tabs in Imago straight away, without reloading.",
+        fr: "L'IA connectée par MCP peut travailler avec vos vues enregistrées. Dans tous les modes, elle lit les enregistrements d'une vue par son nom, avec ses filtres et son tri. Avec « Lecture et écriture » ou Administrateur, elle crée aussi des vues (tableau, galerie, carte…) avec leurs propres filtres et tri, et les modifie ou les supprime ; elles apparaissent aussitôt comme onglets dans Imago, sans recharger.",
+      },
+    ],
+  },
+  {
     version: "0.14.0",
     date: "2026-12-13",
     highlights: [
