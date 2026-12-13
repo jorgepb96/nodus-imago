@@ -298,6 +298,20 @@ export function mcpEncodeValue(column: DatabaseColumn, value: unknown): string |
 }
 
 /**
+ * A stored filter value as a model reads it: the reverse of mcpFilterValue
+ * (option ids become their labels and people their names).
+ */
+export function mcpFilterLabel(column: DatabaseColumn, value: string | string[]): string | string[] {
+  const one = (input: string) => {
+    if (["select", "status", "multi_select"].includes(column.type))
+      return column.options.find((o) => o.id === input)?.label ?? input;
+    if (["person", "created_by", "last_edited_by"].includes(column.type) && input.startsWith("person:")) return input.slice(7);
+    return input;
+  };
+  return Array.isArray(value) ? value.map(one) : one(value);
+}
+
+/**
  * A filter value as the view query reads it: option labels become option ids
  * and people their ids; other values pass unchanged.
  */
