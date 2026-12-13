@@ -82,7 +82,7 @@ const sort = z
     columnId: id,
     direction: z.enum(["asc", "desc"]),
     empty: z.enum(["first", "last"]).optional(),
-    by: z.enum(["label", "count"]).optional(),
+    by: z.enum(["label", "position", "count"]).optional(),
   })
   .strict();
 function groupSchema(depth: number): z.ZodType<PropertyFilterGroup> {

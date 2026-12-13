@@ -16,6 +16,7 @@ import {
   filterOperators,
   isFilterReady,
   relativeDateRange,
+  optionSortBy,
 } from "../../shared/viewCriteria";
 import type {
   PropertyFilter,
@@ -392,10 +393,11 @@ export function compileViewSorts(
       else if (kind === "options") {
         const multi = column.type === "multi_select",
           values = `json_each(CASE WHEN json_valid(${raw}) THEN ${raw} ELSE '[]' END)`,
-          col = quote(column.id);
-        if (multi && sort.by === "count")
+          col = quote(column.id),
+          by = optionSortBy(sort, column.type);
+        if (multi && by === "count")
           expr = `(SELECT NULLIF(count(*),0) FROM db_select_options o JOIN ${values} j ON j.value=o.id WHERE o.column_id=${col})`;
-        else if (sort.by === "label")
+        else if (by === "label" || (by === "count" && !multi))
           expr = multi
             ? `(SELECT min(imago_sort_text(o.label)) FROM db_select_options o JOIN ${values} j ON j.value=o.id WHERE o.column_id=${col})`
             : `(SELECT imago_sort_text(o.label) FROM db_select_options o WHERE o.column_id=${col} AND o.id=${raw})`;

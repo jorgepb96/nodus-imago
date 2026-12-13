@@ -160,9 +160,10 @@ export type ViewSort = {
   direction: "asc" | "desc";
   /** Where records without a value go. Defaults to the end in both directions. */
   empty?: "first" | "last";
-  /** Option properties sort by their option order unless told to use the
-   * option label (alphabetical) or, for multiple selection, how many are set. */
-  by?: "label" | "count";
+  /** How option properties sort: by the option's name (natural order, so
+   * A2 before A10), by the order of the options, or, for multiple
+   * selection, by how many are set. Unset: see optionSortBy. */
+  by?: "label" | "position" | "count";
 };
 export type SearchInput = {
   databaseIds?: string[];
