@@ -35,6 +35,7 @@ import {
   isFilterReady,
   RELATIVE_DATES,
   SORT_META,
+  optionSortBy,
 } from "../../shared/viewCriteria";
 import { useT } from "../i18n";
 import {
@@ -927,9 +928,9 @@ function sortDirectionLabels(
   if (kind === "checkbox") return [t("Sin marcar primero"), t("Marcados primero")];
   if (kind === "time") return [t("Más temprano primero"), t("Más tarde primero")];
   if (kind === "options")
-    return sort.by === "label"
+    return optionSortBy(sort, column?.type ?? "") === "label"
       ? [t("A → Z"), t("Z → A")]
-      : sort.by === "count"
+      : optionSortBy(sort, column?.type ?? "") === "count"
         ? [t("Menos valores primero"), t("Más valores primero")]
         : [t("Orden de las opciones"), t("Orden inverso")];
   if (
@@ -1111,11 +1112,11 @@ function SortEditor({
                           ? [{ value: "count", label: t("Número de valores") }]
                           : []),
                       ]}
-                      values={[sort.by ?? "position"]}
+                      values={[optionSortBy(sort, column?.type ?? "")]}
                       onChange={(values) =>
                         update(index, {
                           by:
-                            values[0] === "label" || values[0] === "count"
+                            values[0] === "label" || values[0] === "position" || values[0] === "count"
                               ? values[0]
                               : undefined,
                         })

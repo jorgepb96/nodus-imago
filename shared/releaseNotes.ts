@@ -34,6 +34,75 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.14.0",
+    date: "2026-12-13",
+    highlights: [
+      {
+        scope: "ai",
+        category: "new",
+        es: "El servidor MCP tiene un tercer modo, Administrador, que se activa escribiendo un código de cuatro cifras que Imago muestra en pantalla. En este modo la IA conectada puede cambiar el tipo de una propiedad, lanzar análisis de IA, gestionar la cola, encolar la indexación de imágenes o textos, consultar los proveedores y sus modelos, ver tus favoritos y elegir modelos. En los demás modos ve estas herramientas, pero no puede usarlas. Cambiar el tipo de una propiedad y lanzar análisis de IA ya no están en «Lectura y escritura»: necesitan este modo.",
+        en: "The MCP server has a third mode, Administrator, turned on by typing a four-digit code that Imago shows on screen. In this mode the connected AI can change a property's type, run AI analyses, manage the queue, queue image or text indexing, look up providers and their models, see your favourites and choose models. In the other modes it sees these tools but cannot use them. Changing a property's type and running AI analyses are no longer part of «Read and write»: they need this mode.",
+        fr: "Le serveur MCP a un troisième mode, Administrateur, qui s'active en saisissant un code à quatre chiffres affiché par Imago. Dans ce mode, l'IA connectée peut changer le type d'une propriété, lancer des analyses d'IA, gérer la file, mettre en file l'indexation des images ou des textes, consulter les fournisseurs et leurs modèles, voir vos favoris et choisir des modèles. Dans les autres modes, elle voit ces outils mais ne peut pas les utiliser. Changer le type d'une propriété et lancer des analyses d'IA ne font plus partie de « Lecture et écriture » : ils exigent ce mode.",
+      },
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "Selecciona celdas de la tabla como en una hoja de cálculo: arrastra sobre ellas, haz clic en la cabecera de una propiedad para toda la columna o en el borde izquierdo de un registro para toda la fila, y usa Mayúsculas para ampliar la selección. Cópialas con ⌘C o Ctrl+C (pasan a Excel, Numbers o Google Sheets), pégalas con ⌘V o Ctrl+V o vacíalas con Supr; todo se deshace de una vez.",
+        en: "Select table cells as in a spreadsheet: drag across them, click a property's header for the whole column or a record's left edge for the whole row, and use Shift to extend the selection. Copy them with ⌘C or Ctrl+C (they go into Excel, Numbers or Google Sheets), paste with ⌘V or Ctrl+V or empty them with Delete; each change undoes in one step.",
+        fr: "Sélectionnez des cellules du tableau comme dans un tableur : faites glisser dessus, cliquez sur l'en-tête d'une propriété pour toute la colonne ou sur le bord gauche d'un enregistrement pour toute la ligne, et utilisez Maj pour étendre la sélection. Copiez-les avec ⌘C ou Ctrl+C (elles passent dans Excel, Numbers ou Google Sheets), collez avec ⌘V ou Ctrl+V ou videz-les avec Suppr ; chaque modification s'annule en une seule fois.",
+      },
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "Carga continua, opcional: con el botón ∞ junto a los controles de página, los registros siguientes se cargan solos al llegar al final de la lista, sin pasar páginas. Aunque la lista sea muy larga, Imago solo mantiene en pantalla 500 a la vez y vuelve a cargar los anteriores al subir. Viene desactivada e Imago recuerda tu elección.",
+        en: "Optional continuous loading: with the ∞ button beside the page controls, the next records load by themselves when you reach the end of the list, without turning pages. However long the list, Imago keeps only 500 on screen at a time and loads the earlier ones again as you scroll back up. It starts off, and Imago remembers your choice.",
+        fr: "Chargement continu, facultatif : avec le bouton ∞ à côté des commandes de page, les enregistrements suivants se chargent seuls en arrivant au bas de la liste, sans changer de page. Même pour une très longue liste, Imago n'en garde que 500 à l'écran à la fois et recharge les précédents en remontant. Il est désactivé au départ et Imago retient votre choix.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Por MCP, en cualquiera de los tres modos, la IA puede hacer los mismos análisis que la interfaz: todas las estadísticas (también las guardadas y por niveles de patrimonio), la concordancia entre codificadores (kappa, alfa de Krippendorff, F1 por categoría, desacuerdos), la red de coocurrencias y la circulación de las fotografías.",
+        en: "Through MCP, in any of the three modes, the AI can run the same analyses as the interface: every statistic (also saved ones and by heritage level), agreement between coders (kappa, Krippendorff's alpha, F1 per category, disagreements), the co-occurrence network and the circulation of photographs.",
+        fr: "Par MCP, dans l'un des trois modes, l'IA peut faire les mêmes analyses que l'interface : toutes les statistiques (y compris celles enregistrées et par niveau de patrimoine), la concordance entre codeurs (kappa, alpha de Krippendorff, F1 par catégorie, désaccords), le réseau de cooccurrences et la circulation des photographies.",
+      },
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "Decisiones metodológicas: un nuevo botón, «Decisiones», en cada base de datos abre un documento para anotar los criterios con los que se codifica (qué cuenta en cada categoría, cómo se resuelven los casos dudosos, qué se dejó fuera). Tiene barra de formato (títulos, listas, tareas, citas, enlaces…), modo Markdown y vista previa, un índice para saltar entre decisiones y una plantilla para añadir una nueva; se guarda solo. La IA conectada por MCP las recibe al consultar la base de datos para seguir los mismos criterios.",
+        en: "Methodological decisions: a new «Decisions» button in each database opens a document to write down the criteria it is coded by (what counts in each category, how doubtful cases are settled, what was left out). It has a formatting bar (headings, lists, tasks, quotes, links…), a Markdown mode and a preview, an outline to jump between decisions and a template to add a new one; it saves by itself. The AI connected through MCP receives them when it consults the database, so it follows the same criteria.",
+        fr: "Décisions méthodologiques : un nouveau bouton, « Décisions », dans chaque base de données ouvre un document pour noter les critères selon lesquels elle est codée (ce qui relève de chaque catégorie, comment trancher les cas douteux, ce qui a été écarté). Il comporte une barre de mise en forme (titres, listes, tâches, citations, liens…), un mode Markdown et un aperçu, un sommaire pour passer d'une décision à l'autre et un modèle pour en ajouter une ; il s'enregistre tout seul. L'IA connectée par MCP les reçoit lorsqu'elle consulte la base de données, pour suivre les mêmes critères.",
+      },
+      {
+        scope: "ai",
+        category: "enhancement",
+        es: "«Peticiones simultáneas a la API» admite cualquier valor de 1 a 200: escríbelo o elige uno de la lista.",
+        en: "«Simultaneous API requests» accepts any value from 1 to 200: type it or pick one from the list.",
+        fr: "« Requêtes simultanées à l'API » accepte n'importe quelle valeur de 1 à 200 : saisissez-la ou choisissez-en une dans la liste.",
+      },
+      {
+        scope: "ai",
+        category: "fix",
+        es: "Las descripciones y propuestas de la IA ya no salen cortadas, aunque el modelo razone antes de responder: Imago deja mucho más margen y, si una respuesta llega a medias, la vuelve a pedir con más espacio. Si aun así no cabe, la celda avisa del error y no guarda nada.",
+        en: "AI descriptions and proposals no longer come out cut short, even when the model reasons before answering: Imago leaves much more room and, if an answer arrives unfinished, asks for it again with more space. If it still does not fit, the cell reports the error and saves nothing.",
+        fr: "Les descriptions et propositions de l'IA ne sont plus coupées, même quand le modèle raisonne avant de répondre : Imago laisse beaucoup plus de place et, si une réponse arrive inachevée, la redemande avec plus d'espace. Si elle ne tient toujours pas, la cellule signale l'erreur et n'enregistre rien.",
+      },
+      {
+        scope: "catalogue",
+        category: "fix",
+        es: "Ordenar por una selección sigue el nombre de las opciones, en orden natural (A2 antes que A10), y no el orden en que se crearon: un código creado más tarde ya no aparece fuera de su sitio. Para volver al orden de las opciones, elígelo en «Según» al ordenar. Los estados siguen su flujo de trabajo.",
+        en: "Sorting by a selection follows the options' names in natural order (A2 before A10), not the order they were created in: a code added later no longer shows up out of place. To use the order of the options instead, choose it under «By» when sorting. Statuses keep their workflow order.",
+        fr: "Trier par une sélection suit le nom des options, dans l'ordre naturel (A2 avant A10), et non l'ordre de leur création : un code ajouté plus tard n'apparaît plus hors de sa place. Pour revenir à l'ordre des options, choisissez-le dans « Selon » au moment de trier. Les statuts gardent l'ordre de leur flux de travail.",
+      },
+      {
+        scope: "catalogue",
+        category: "fix",
+        es: "Al abrir el mapa, las miniaturas de las fotografías aparecen aunque Imago esté ocupado preparándolas: antes algunas se quedaban vacías hasta acercar el mapa. Imago vuelve a pedir las que fallan y prepara pocas a la vez.",
+        en: "When the map opens, the photographs' thumbnails appear even while Imago is busy preparing them: some used to stay blank until you zoomed in. Imago asks again for those that fail and prepares a few at a time.",
+        fr: "À l'ouverture de la carte, les miniatures des photographies apparaissent même quand Imago est occupé à les préparer : certaines restaient vides jusqu'à ce qu'on zoome. Imago redemande celles qui échouent et en prépare peu à la fois.",
+      },
+    ],
+  },
+  {
     version: "0.13.2",
     date: "2026-12-07",
     highlights: [

@@ -82,7 +82,7 @@ const sort = z
     columnId: id,
     direction: z.enum(["asc", "desc"]),
     empty: z.enum(["first", "last"]).optional(),
-    by: z.enum(["label", "count"]).optional(),
+    by: z.enum(["label", "position", "count"]).optional(),
   })
   .strict();
 function groupSchema(depth: number): z.ZodType<PropertyFilterGroup> {
@@ -513,6 +513,8 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     })
     .strict(),
   agreementList: z.object({ databaseId: id }).strict(),
+  decisionsGet: z.object({ databaseId: id }).strict(),
+  decisionsSave: z.object({ databaseId: id, markdown: z.string().max(1_000_000) }).strict(),
   agreementSave: z.object({ token: id, name }).strict(),
   agreementLoad: z.object({ id }).strict(),
   agreementDelete: z.object({ id }).strict(),
@@ -1158,6 +1160,9 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   getRow: z.object({ id }).strict(),
   setCell: z.object({ rowId: id, columnId: id, value }).strict(),
+  setCells: z
+    .object({ cells: z.array(z.object({ rowId: id, columnId: id, value }).strict()).min(1).max(50000) })
+    .strict(),
   deleteRows: z.object({ ids }).strict(),
   search: searchSchema,
   csvPreview: z.undefined(),

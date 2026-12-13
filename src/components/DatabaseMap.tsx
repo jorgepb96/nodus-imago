@@ -250,7 +250,19 @@ function RecordMapCanvas({
             img.alt = "";
             img.decoding = "async";
             img.draggable = false;
+            // A thumbnail can fail while Imago is busy (a hundred asked at
+            // once, an analysis running): ask again a few times before
+            // showing the marker without its photograph, which it otherwise
+            // kept until a zoom drew it anew.
+            let attempt = 0;
             img.onerror = () => {
+              if (attempt < 5) {
+                const retry = ++attempt;
+                setTimeout(() => {
+                  img!.src = `${src}${src.includes("?") ? "&" : "?"}retry=${retry}`;
+                }, 600 * 2 ** retry);
+                return;
+              }
               const parent = img!.parentElement;
               img!.remove();
               thumbs.current.delete(src);

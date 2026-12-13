@@ -285,6 +285,28 @@ export class Repository {
       )
       .run(at, serialized);
   }
+  /** The methodological decisions written down for a database. */
+  decisions(databaseId: string): { markdown: string; updatedAt: string | null } {
+    this.detail(databaseId);
+    const row = this.db
+      .prepare("SELECT markdown,updated_at updatedAt FROM db_decisions WHERE database_id=?")
+      .get(databaseId) as { markdown: string; updatedAt: string } | undefined;
+    return row ?? { markdown: "", updatedAt: null };
+  }
+  saveDecisions(databaseId: string, markdown: string): { updatedAt: string | null } {
+    this.detail(databaseId);
+    if (!markdown.trim()) {
+      this.db.prepare("DELETE FROM db_decisions WHERE database_id=?").run(databaseId);
+      return { updatedAt: null };
+    }
+    const at = now();
+    this.db
+      .prepare(
+        "INSERT INTO db_decisions(database_id,markdown,updated_at) VALUES(?,?,?) ON CONFLICT(database_id) DO UPDATE SET markdown=excluded.markdown,updated_at=excluded.updated_at",
+      )
+      .run(databaseId, markdown, at);
+    return { updatedAt: at };
+  }
   list(): DatabaseSummary[] {
     return this.db
       .prepare(

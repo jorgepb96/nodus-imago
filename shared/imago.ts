@@ -160,9 +160,10 @@ export type ViewSort = {
   direction: "asc" | "desc";
   /** Where records without a value go. Defaults to the end in both directions. */
   empty?: "first" | "last";
-  /** Option properties sort by their option order unless told to use the
-   * option label (alphabetical) or, for multiple selection, how many are set. */
-  by?: "label" | "count";
+  /** How option properties sort: by the option's name (natural order, so
+   * A2 before A10), by the order of the options, or, for multiple
+   * selection, by how many are set. Unset: see optionSortBy. */
+  by?: "label" | "position" | "count";
 };
 export type SearchInput = {
   databaseIds?: string[];
@@ -424,6 +425,15 @@ export type Commands = {
   agreementList: {
     input: { databaseId: string };
     result: AgreementExperiment[];
+  };
+  /** The methodological decisions written down for a database, in Markdown. */
+  decisionsGet: {
+    input: { databaseId: string };
+    result: { markdown: string; updatedAt: string | null };
+  };
+  decisionsSave: {
+    input: { databaseId: string; markdown: string };
+    result: { updatedAt: string | null };
   };
   agreementSave: {
     input: { token: string; name: string };
@@ -1032,6 +1042,11 @@ export type Commands = {
   setCell: {
     input: { rowId: string; columnId: string; value: string | null };
     result: void;
+  };
+  /** Several cells at once (pasted or emptied from the table), as one Undo step. */
+  setCells: {
+    input: { cells: { rowId: string; columnId: string; value: string | null }[] };
+    result: number;
   };
   deleteRows: { input: { ids: string[] }; result: void };
   search: { input: SearchInput; result: Page };

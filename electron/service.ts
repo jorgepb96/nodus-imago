@@ -80,7 +80,7 @@ function singleDatabase(search: SearchInput): string {
 
 /** Commands that change what records say or which images they hold. */
 const CONTENT_WRITES = new Set([
-  "createRow", "createRows", "setCell", "deleteRows", "csvImport", "importImages", "restorePointRestore",
+  "createRow", "createRows", "setCell", "setCells", "deleteRows", "csvImport", "importImages", "restorePointRestore",
   "notionImport", "nodusImport", "restore", "_restoreBackup", "reviewProposals",
   "undo", "redo", "addColumn", "updateColumn", "deleteColumn", "saveOptions", "deleteImage",
   "convertColumn", "duplicateColumn", "reorderColumns",
@@ -156,6 +156,23 @@ export class Service {
   csvPlans = new Map<string, ReturnType<typeof buildCsvImportPlan>>();
   queryImages = new Map<string, string>();
   private derivedImages = new Map<string, Promise<string>>();
+  // Thumbnails and previews made at once. A map or a gallery opening asks for
+  // a hundred at a time; decoding a hundred large scans together exhausted
+  // memory and some failed, leaving their markers blank.
+  private derivedSlots = 0;
+  private derivedWaiting: (() => void)[] = [];
+  private async derivedSlot<T>(work: () => Promise<T>): Promise<T> {
+    if (this.derivedSlots >= 3)
+      await new Promise<void>((resolve) => this.derivedWaiting.push(resolve));
+    else this.derivedSlots++;
+    try {
+      return await work();
+    } finally {
+      const next = this.derivedWaiting.shift();
+      if (next) next();
+      else this.derivedSlots--;
+    }
+  }
   /** Every record a view selects: its filters and its search box. */
   private selected(search: SearchInput) {
     return this.engine.matchIds({
@@ -499,6 +516,13 @@ export class Service {
         return this.research.run(input);
       case "agreementList":
         return this.research.list(input.databaseId);
+      case "decisionsGet":
+        return this.repo.decisions(input.databaseId);
+      case "decisionsSave": {
+        const result = this.repo.saveDecisions(input.databaseId, input.markdown);
+        this.changed();
+        return result;
+      }
       case "agreementSave":
         return this.research.save(input.token, input.name);
       case "agreementLoad":
@@ -664,6 +688,15 @@ export class Service {
         return this.repo.getRow(input.id);
       case "setCell":
         return this.repo.setCell(input.rowId, input.columnId, input.value);
+      case "setCells": {
+        // Cells pasted or emptied together: one Undo step, and if one is
+        // refused none is written.
+        const batch = uuid();
+        this.repo.db.transaction(() => {
+          for (const cell of input.cells) this.repo.setCell(cell.rowId, cell.columnId, cell.value, true, batch);
+        })();
+        return input.cells.length;
+      }
       case "deleteRows":
         return this.repo.deleteRows(input.ids);
       case "search": {
@@ -1135,17 +1168,19 @@ export class Service {
             try {
               await fs.access(target);
             } catch {
-              const image = await orientedImage(a.original_path, view);
-              await writeAtomicImage(
-                image
-                  .resize(
-                    input.variant === "thumb" ? 480 : 2200,
-                    input.variant === "thumb" ? 480 : 2200,
-                    { fit: "inside", withoutEnlargement: true },
-                  )
-                  .webp(),
-                target,
-              );
+              await this.derivedSlot(async () => {
+                const image = await orientedImage(a.original_path, view);
+                await writeAtomicImage(
+                  image
+                    .resize(
+                      input.variant === "thumb" ? 480 : 2200,
+                      input.variant === "thumb" ? 480 : 2200,
+                      { fit: "inside", withoutEnlargement: true },
+                    )
+                    .webp(),
+                  target,
+                );
+              });
             }
             return target;
           })();
