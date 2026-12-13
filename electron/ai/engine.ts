@@ -107,7 +107,8 @@ export class Engine {
     public complete: (
       input: CompletionRequest,
       signal: AbortSignal,
-      onText?: (text: string) => void,
+      /** A piece of the answer; `reset` starts the answer over (a retry with more room). */
+      onText?: (text: string, reset?: boolean) => void,
     ) => Promise<string> = async () => {
       throw new Error("Las APIs no están disponibles en este proceso.");
     },
@@ -464,7 +465,7 @@ export class Engine {
   }
   enqueueIndex(
     databaseIds?: string[],
-    options: { auto?: boolean; recordsOnly?: boolean; limit?: { rows: number; assets: number } } = {},
+    options: { auto?: boolean; recordsOnly?: boolean; imagesOnly?: boolean; limit?: { rows: number; assets: number } } = {},
   ) {
     this.ready(this.repo.getSettings().embeddingModel);
     if (this.imageMode() === "caption") {
@@ -476,7 +477,11 @@ export class Engine {
     const pending = this.pendingIndex(databaseIds),
       { contract } = pending,
       // A batch of a long backlog: the next pass picks up the rest.
-      rows = options.limit ? pending.rows.slice(0, options.limit.rows) : pending.rows,
+      rows = options.imagesOnly
+        ? []
+        : options.limit
+          ? pending.rows.slice(0, options.limit.rows)
+          : pending.rows,
       assets = options.recordsOnly
         ? []
         : options.limit
@@ -1249,8 +1254,8 @@ export class Engine {
         },
         signal,
         stream
-          ? (text) => {
-              streamed += text;
+          ? (text, reset) => {
+              streamed = reset ? text : streamed + text;
               stream(streamed);
             }
           : undefined,

@@ -96,7 +96,8 @@ test("values: filters name options by label and people by name", () => {
 
 test("validation: the settings commands accept only their own fields", () => {
   assert.deepEqual(validateCommand("mcpConfigure", { access: "write" }), { access: "write" });
-  assert.throws(() => validateCommand("mcpConfigure", { access: "admin" }));
+  assert.deepEqual(validateCommand("mcpConfigure", { access: "admin" }), { access: "admin" });
+  assert.throws(() => validateCommand("mcpConfigure", { access: "root" }));
   assert.throws(() => validateCommand("mcpConfigure", { port: 80 }));
   assert.throws(() => validateCommand("mcpConfigure", { token: "x" }));
   assert.equal(validateCommand("mcpStatus", undefined), undefined);
@@ -200,9 +201,14 @@ const READ_TOOLS = [
 ];
 const WRITE_TOOLS = [
   "imago_create_database", "imago_update_database", "imago_delete_database", "imago_add_property", "imago_update_property",
-  "imago_convert_property", "imago_delete_property", "imago_reorder_properties", "imago_create_records", "imago_update_records",
-  "imago_delete_records", "imago_import_images", "imago_annotate_image", "imago_delete_annotation", "imago_run_ai_properties",
+  "imago_delete_property", "imago_reorder_properties", "imago_create_records", "imago_update_records",
+  "imago_delete_records", "imago_import_images", "imago_annotate_image", "imago_delete_annotation",
   "imago_set_link_details", "imago_undo", "imago_redo",
+];
+/** Listed in every mode; they run only in administrator mode. */
+const ADMIN_TOOLS = [
+  "imago_convert_property", "imago_run_ai_properties", "imago_manage_jobs", "imago_queue_indexing", "imago_list_ai_providers",
+  "imago_list_provider_models", "imago_list_favorite_models", "imago_choose_model",
 ];
 
 test("server: loopback only, a token, the settings file outside the collection", async () => {
@@ -258,8 +264,13 @@ test("read only: the client sees only read tools and cannot write", async () => 
   const client = await connect();
   try {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(names, [...READ_TOOLS].sort());
-    for (const tool of (await client.listTools()).tools) assert.equal(tool.annotations?.readOnlyHint, true, tool.name);
+    assert.deepEqual(names, [...READ_TOOLS, ...ADMIN_TOOLS].sort(), "read tools, and the administrator ones to know they exist");
+    for (const tool of (await client.listTools()).tools)
+      if (READ_TOOLS.includes(tool.name)) assert.equal(tool.annotations?.readOnlyHint, true, tool.name);
+      else assert.match(tool.description ?? "", /^\[Administrator\]/, tool.name);
+    const admin = await callTool(client, "imago_list_ai_providers", {});
+    assert.equal(admin.isError, true);
+    assert.match(admin.data.error, /modo administrador/);
     const refused = await callTool(client, "imago_create_database", { name: "No" });
     assert.equal(refused.isError, true);
     assert.equal((await service.run("listDatabases")).length, 1);
@@ -267,6 +278,8 @@ test("read only: the client sees only read tools and cannot write", async () => 
     assert.equal(overview.access, "read");
     assert.equal(overview.collection.databases, 1);
     assert.match(overview.write, /Read only/);
+    assert.equal(overview.administrator.enabled, false);
+    assert.deepEqual(overview.administrator.tools.map((t: { name: string }) => t.name).sort(), [...ADMIN_TOOLS].sort());
   } finally {
     await client.close();
   }
@@ -275,8 +288,8 @@ test("read only: the client sees only read tools and cannot write", async () => 
 test("tools: a write tool checks the access again when it runs", async () => {
   const tools = new Map<string, (args: unknown) => Promise<ToolResult>>();
   const fake = { registerTool: (name: string, _meta: unknown, fn: (args: unknown) => Promise<ToolResult>) => tools.set(name, fn) };
-  let access: "read" | "write" = "write";
-  registerImagoTools(fake as never, { call: (c, i) => service.run(c, i), access: () => access, changed: () => {}, version: "t" }, { write: true });
+  let access: "read" | "write" | "admin" = "write";
+  registerImagoTools(fake as never, { call: (c, i) => service.run(c, i), access: () => access, changed: () => {}, version: "t" }, { access: "write" });
   assert.ok(WRITE_TOOLS.every((name) => tools.has(name)));
   assert.ok(!tools.has("imago_run_calculation"), "no calculation without the isolated process");
   access = "read";
@@ -284,6 +297,14 @@ test("tools: a write tool checks the access again when it runs", async () => {
   assert.equal(result.isError, true);
   assert.match(result.content[0].text!, /solo ha concedido lectura/);
   assert.equal((await service.run("listDatabases")).length, 1);
+  access = "write";
+  const job = await tools.get("imago_manage_jobs")!({ action: "clear_finished" });
+  assert.equal(job.isError, true, "write access does not cover administrator tools");
+  assert.match(job.content[0].text!, /modo administrador/);
+  access = "admin";
+  assert.equal((await tools.get("imago_manage_jobs")!({ action: "clear_finished" })).isError, undefined);
+  const missing = await tools.get("imago_manage_jobs")!({ action: "cancel" });
+  assert.match(missing.content[0].text!, /jobId/);
 });
 
 test("write: granting access closes old sessions; the new one creates databases, properties and records", async () => {
@@ -570,7 +591,7 @@ test("images: import, look at a photograph, annotate it and find it by its recor
 });
 
 test("schema changes: options, conversion, order, deletion and the database guard", async () => {
-  const client = await connect();
+  let client = await connect();
   try {
     await ok(client, "imago_update_property", {
       database: photos,
@@ -591,6 +612,13 @@ test("schema changes: options, conversion, order, deletion and the database guar
     );
     assert.equal(muelle.values["Género"], "Vista marítima", "renaming keeps the values");
 
+    const refused = await callTool(client, "imago_convert_property", { database: photos, property: "Copias", type: "text", apply: false });
+    assert.equal(refused.isError, true, "changing a type needs administrator mode");
+    assert.match(refused.data.error, /modo administrador/);
+    await host.configure({ access: "admin" });
+    await client.close().catch(() => {});
+    client = await connect();
+    assert.equal((await ok(client, "imago_get_overview")).administrator.enabled, true);
     const preview = await ok(client, "imago_convert_property", { database: photos, property: "Copias", type: "text", apply: false });
     assert.ok(preview);
     assert.equal((await ok(client, "imago_get_database", { database: photos })).properties.find((p: { name: string }) => p.name === "Copias").type, "number");
@@ -668,7 +696,7 @@ test("settings file: an unreadable or tampered file falls back to off and read o
   await fs.writeFile(file, "{oops");
   const broken = new McpHost({ file, version: "t", context: { call: async () => null, changed: () => {} } });
   assert.deepEqual(broken.status().config, { enabled: false, port: 4329, access: "read" });
-  await fs.writeFile(file, JSON.stringify({ enabled: "yes", access: "admin", port: 22, token: "short" }));
+  await fs.writeFile(file, JSON.stringify({ enabled: "yes", access: "root", port: 22, token: "short" }));
   const tampered = new McpHost({ file, version: "t", context: { call: async () => null, changed: () => {} } });
   assert.deepEqual(tampered.status().config, { enabled: false, port: 4329, access: "read" });
   assert.equal(tampered.status().token, "");

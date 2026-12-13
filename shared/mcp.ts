@@ -14,8 +14,25 @@ import {
 } from "./databaseProperties";
 import { decodeHistoricalDate, encodeHistoricalDate, parseHistoricalDate } from "./historicalDate";
 
-/** Read only, or read and write (granted by the user after a confirmation). */
-export type McpAccess = "read" | "write";
+/**
+ * Read only; read and write (granted after a confirmation); or administrator:
+ * also Imago's own machinery — property types, the task queue, indexing, AI
+ * providers and models — granted only after typing a code shown on screen.
+ */
+export type McpAccess = "read" | "write" | "admin";
+export const MCP_ACCESS_LEVELS: readonly McpAccess[] = ["read", "write", "admin"];
+/** Whether the access granted covers what a tool needs: admin ⊃ write ⊃ read. */
+export function mcpAccessAllows(granted: McpAccess, needed: McpAccess) {
+  return MCP_ACCESS_LEVELS.indexOf(granted) >= MCP_ACCESS_LEVELS.indexOf(needed);
+}
+/** Anything stored that is not a known level reads as read only. */
+export function asMcpAccess(value: unknown): McpAccess {
+  return value === "write" || value === "admin" ? value : "read";
+}
+/** A four-digit code for the administrator confirmation, never starting with 0. */
+export function mcpAdminCode(random: () => number = Math.random) {
+  return String(1000 + Math.floor(random() * 9000));
+}
 /** Next to Nodus Research (4319) without sharing its port. */
 export const MCP_DEFAULT_PORT = 4329;
 export const MCP_PATH = "/mcp";
@@ -33,6 +50,8 @@ export type McpActivity = {
   tool: string;
   ok: boolean;
   write: boolean;
+  /** An administrator tool (property types, queue, indexing, models). */
+  admin?: boolean;
   error?: string;
 };
 

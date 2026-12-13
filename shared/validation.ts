@@ -8,6 +8,7 @@ import { FILTER_LABELS } from "./viewCriteria";
 import { externalHttpsUrl } from "./externalLinks";
 import { LANGUAGES } from "./language";
 import { CHAT_EFFORTS } from "./chatReasoning";
+import { API_PARALLEL_MAX, API_PARALLEL_MIN } from "./apiParallel";
 import { CHAT_PROMPT_NAME_LIMIT, CHAT_PROMPT_TEXT_LIMIT } from "./chat";
 import type { PropertyFilterGroup, PropertyFilterOp } from "./imago";
 const id = z.string().min(1).max(200);
@@ -340,7 +341,7 @@ export const settingsSchema = z
       .strict()
       .optional(),
     parallelJobs: z.number().int().min(1).max(4),
-    apiParallel: z.number().int().min(1).max(50).optional(),
+    apiParallel: z.number().int().min(API_PARALLEL_MIN).max(API_PARALLEL_MAX).optional(),
     fieldEquivalences: z
       .array(
         z
@@ -542,7 +543,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .object({
       enabled: z.boolean().optional(),
       port: z.number().int().min(1024).max(65535).optional(),
-      access: z.enum(["read", "write"]).optional(),
+      access: z.enum(["read", "write", "admin"]).optional(),
     })
     .strict(),
   mcpRegenerateToken: z.undefined(),
@@ -1245,7 +1246,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   clearJobs: z.undefined(),
   resumePausedJobs: z.undefined(),
   rebuildText: z.undefined(),
-  indexImages: z.object({ databaseIds: ids.optional() }).strict(),
+  indexImages: z.object({ databaseIds: ids.optional(), only: z.enum(["records", "images"]).optional() }).strict(),
   startIndexing: z.object({ visionBudget: z.union([z.literal(70), z.literal(140), z.literal(280)]) }).strict(),
   downloadModel: z.object({ id }).strict(),
   importModel: z.object({ id }).strict(),

@@ -173,7 +173,7 @@ export class Service {
     remote?: (
       input: CompletionRequest | EmbeddingRequest,
       signal: AbortSignal,
-      onDelta?: (text: string) => void,
+      onDelta?: (text: string, reset?: boolean) => void,
     ) => Promise<unknown>,
   ) {
     this.repo = new Repository(root);
@@ -197,7 +197,7 @@ export class Service {
         | ((
             input: CompletionRequest,
             signal: AbortSignal,
-            onDelta?: (text: string) => void,
+            onDelta?: (text: string, reset?: boolean) => void,
           ) => Promise<string>)
         | undefined,
     );
@@ -1003,7 +1003,10 @@ export class Service {
         return id;
       }
       case "indexImages": {
-        const id = this.engine.enqueueIndex(input.databaseIds);
+        const id = this.engine.enqueueIndex(input.databaseIds, {
+          ...(input.only === "records" ? { recordsOnly: true } : {}),
+          ...(input.only === "images" ? { imagesOnly: true } : {}),
+        });
         this.queue.pump();
         return id;
       }

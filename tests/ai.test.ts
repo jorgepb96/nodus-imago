@@ -203,7 +203,7 @@ test("visual tagging uses DeepSeek JSON mode and native high effort", async () =
     const signal = new AbortController().signal;
     await providers.complete(input, signal);
     await providers.complete({ ...input, visualTags: true }, signal);
-    assert.equal(requests[0].max_tokens, 1000);
+    assert.equal(requests[0].max_tokens, 4096, "free text starts with room for reasoning models");
     assert.equal(requests[0].reasoning_effort, undefined);
     assert.equal(requests[0].response_format, undefined);
     assert.equal(requests[1].max_tokens, 6144);

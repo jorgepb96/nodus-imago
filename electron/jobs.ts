@@ -5,6 +5,7 @@ import { AdaptiveParallelism, importParallelism } from "./import/adaptiveParalle
 import { Models } from "./ai/models";
 import { Engine } from "./ai/engine";
 import type { ModelChoice } from "../shared/aiConfig";
+import { API_PARALLEL_DEFAULT, API_PARALLEL_MAX } from "../shared/apiParallel";
 
 type RunningJob = {
   controller: AbortController;
@@ -251,7 +252,7 @@ export class JobQueue {
     retryItems: Set<number> | null,
   ) {
     if (retryItems || !payload.items) return 1;
-    const size = Math.max(1, Math.min(50, this.repo.getSettings().apiParallel ?? 10));
+    const size = Math.max(1, Math.min(API_PARALLEL_MAX, this.repo.getSettings().apiParallel ?? API_PARALLEL_DEFAULT));
     let count = 0;
     while (
       count < size &&

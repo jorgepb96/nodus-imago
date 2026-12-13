@@ -306,7 +306,7 @@ export type Settings = {
   apiProfiles: Partial<Record<ApiProvider, ApiProfile>>;
   apiDelayMs: number;
   parallelJobs: number;
-  /** Cells sent at once to an API model (local models run one at a time). */
+  /** Cells sent at once to an API model (local models run one at a time); 1…API_PARALLEL_MAX. */
   apiParallel?: number;
   fieldEquivalences: EquivalenceGroup[];
   /** Image models of the restoration workshop ("provider|model") and the favourites. */
@@ -1158,7 +1158,8 @@ export type Commands = {
   clearJobs: { input: void; result: number };
   resumePausedJobs: { input: void; result: void };
   rebuildText: { input: void; result: number };
-  indexImages: { input: { databaseIds?: string[] }; result: string };
+  /** Queues indexing of what is pending; `only` limits it to the records' text or to the images. */
+  indexImages: { input: { databaseIds?: string[]; only?: "records" | "images" }; result: string };
   /** First indexing of images, at the image quality the researcher chose. */
   startIndexing: { input: { visionBudget: 70 | 140 | 280 }; result: string };
   downloadModel: { input: { id: string }; result: string };

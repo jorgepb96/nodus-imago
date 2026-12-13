@@ -28,6 +28,7 @@ export const backendEn: Record<string, string> = {
   "Las APIs remotas están desactivadas. No se ha enviado ningún dato.": "Remote APIs are disabled. No data has been sent.",
   "El proveedor no devolvió una respuesta de texto.": "The provider did not return a text response.",
   "El modelo alcanzó el límite de salida al generar las etiquetas.": "The model reached its output limit while generating tags.",
+  "El modelo se quedó sin espacio de respuesta (su razonamiento consumió el límite) incluso con el máximo que admite. No se ha guardado nada para no dejar la celda cortada: prueba otro modelo o un nivel de razonamiento menor.": "The model ran out of answer space (its reasoning used up the limit) even with the most it allows. Nothing was saved so the cell is not left cut: try another model or a lower reasoning level.",
   "El modelo alcanzó el límite de salida al sugerir patrimonio.": "The model reached its output limit while suggesting heritage elements.",
   "Este modelo de embeddings solo admite texto; no se ha enviado ninguna imagen.": "This embedding model accepts text only; no image has been sent.",
   "Activa el uso opcional de APIs para consultar este catálogo.": "Enable optional APIs to query this catalogue.",
