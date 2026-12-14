@@ -12590,9 +12590,28 @@ body:has(.cell-selection-bar) .toast.has-action { bottom: 76px; }
 .restoration-model-tools { flex-wrap: wrap; }
 .restoration-side .restoration-model-tools input { flex-basis: 100%; }
 .restoration-side .restoration-model-tools select { flex: 1; width: auto; max-width: none; }
+.restoration-model-section { container: restoration-model / inline-size; }
 .restoration-kinds { display: flex; gap: 4px; }
-.restoration-kinds > button { flex: 1; padding: 5px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); background: var(--panel); white-space: nowrap; }
+.restoration-kinds > button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel);
+}
+.restoration-kinds > button > svg { flex: none; }
 .restoration-kinds > button.is-selected { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+@container restoration-model (width < 312px) {
+  .restoration-kinds > button { flex: 1; }
+  .restoration-kinds > button > span { display: none; }
+}
 .restoration-recommended { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-style: normal; font-weight: 600; color: #047857; background: #10b98120; vertical-align: 1px; }
 .restoration-specialised { padding: 8px 10px; border-radius: 8px; background: var(--hover); }
 /* Lists of photographs: every card the same size, whatever its text */
