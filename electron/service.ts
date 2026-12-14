@@ -581,7 +581,7 @@ export class Service {
       case "unpairRelation":
         return this.repo.unpairRelation(input.columnId);
       case "linkedRecords":
-        return this.repo.linkedRecords(input.rowId);
+        return this.repo.linkedRecords(input.rowId, undefined, input.includePhotos);
       case "setLinkDetails":
         return this.repo.setLinkDetails(input.rowId, input.columnId, input.targetId, input.details);
       case "setRelationPlace":
@@ -686,6 +686,10 @@ export class Service {
         return this.repo.createRows(input.databaseId, input.count);
       case "getRow":
         return this.repo.getRow(input.id);
+      case "getRows": {
+        const rows = new Map(this.repo.hydrate(input.ids).map((row) => [row.id, row]));
+        return input.ids.map((id: string) => rows.get(id) ?? null);
+      }
       case "setCell":
         return this.repo.setCell(input.rowId, input.columnId, input.value);
       case "setCells": {

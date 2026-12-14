@@ -113,18 +113,22 @@ try {
   await poll(async () => (await page.locator("tbody tr").getByRole("button", { name: "Abrir registro", exact: true }).count()) === 2, "two rows");
   await app.evaluate(({ ipcMain }) => {
     const handler = ipcMain._invokeHandlers.get("imago:call");
+    const heritageLookup = new Promise((resolve) => { globalThis.finishHeritageLookup = resolve; });
     ipcMain.removeHandler("imago:call");
     ipcMain.handle("imago:call", async (event, command, input) => {
-      if (command === "heritageCandidates") return input.items.map(({ optionId, label }) => ({
-        optionId,
-        candidates: (label.startsWith("Torre del homenaje") ? [] : [
-          { id: "Q101", location: ["Villaverde", "Burgos", "España"], description: "torre medieval" },
-          { id: "Q202", location: ["Valverde", "La Rioja", "España"], description: "torre defensiva" },
-        ]).map(({ id, location, description }) => ({
-          link: { source: "wikidata", id, label: "Torre del Castillo", uri: `https://www.wikidata.org/wiki/${id}`, description },
-          location, confidence: "medium", score: 5,
-        })),
-      }));
+      if (command === "heritageCandidates") {
+        await heritageLookup;
+        return input.items.map(({ optionId, label }) => ({
+          optionId,
+          candidates: (label.startsWith("Torre del homenaje") ? [] : [
+            { id: "Q101", location: ["Villaverde", "Burgos", "España"], description: "torre medieval" },
+            { id: "Q202", location: ["Valverde", "La Rioja", "España"], description: "torre defensiva" },
+          ]).map(({ id, location, description }) => ({
+            link: { source: "wikidata", id, label: "Torre del Castillo", uri: `https://www.wikidata.org/wiki/${id}`, description },
+            location, confidence: "medium", score: 5,
+          })),
+        }));
+      }
       const result = await handler(event, command, input);
       return command === "status" ? { ...result, semanticReady: true, indexed: 1 } : result;
     });
@@ -369,9 +373,33 @@ try {
   assert.equal(await page.locator(".record-image-regions:not(.is-tagged)").innerText(), "1");
   checks.push("The record photograph shows separate badges for annotations and tagged regions in the active dictionary");
 
+  const closeRecord = page.locator(".record-panel>header").getByRole("button", { name: "Cerrar", exact: true });
+  await closeRecord.click();
+  const dehesa = page.locator("tbody tr").filter({ has: page.getByRole("checkbox", { name: "seleccionar Dehesa", exact: true }) });
+  await dehesa.getByRole("button", { name: "Abrir registro", exact: true }).click();
+  await page.getByTestId("record-image-open").click();
+  await viewer.locator(".viewer-image").waitFor();
+  await propertiesTab.click();
+  const visualTagsProperty = properties.locator(".record-property").filter({ has: page.getByTestId("visual-tags-cell") });
+  const unreviewed = visualTagsProperty.getByText("Sin revisar", { exact: true });
+  await unreviewed.waitFor();
+  const editVisualTags = visualTagsProperty.getByRole("button", { name: "Editar etiquetas", exact: true });
+  await editVisualTags.locator("svg.lucide-pencil").waitFor();
+  const heading = visualTagsProperty.getByText("Etiquetas visuales", { exact: true });
+  const [headingBox, editBox, statusBox] = await Promise.all([heading.boundingBox(), editVisualTags.boundingBox(), unreviewed.boundingBox()]);
+  assert.ok(headingBox.x + headingBox.width < editBox.x, "the pencil is to the right of the property name");
+  assert.ok(editBox.y + editBox.height < statusBox.y, "the review status is on its own line below");
+  await visualTagsProperty.screenshot({ path: "test-results/visual-tags-property.png" });
+  await editVisualTags.press("Enter");
+  await viewer.getByRole("tabpanel", { name: "Etiquetas", exact: true }).waitFor();
+  assert.equal(await viewer.getByTestId("viewer-tagging").getAttribute("aria-pressed"), "true");
+  await viewer.locator(".viewer-close").click();
+  await viewer.waitFor({ state: "hidden" });
+  await closeRecord.click();
+  checks.push("The visual-tags property separates its review status from the pencil, which opens tag editing");
+
   // Dehesa: reviewed with nothing to tag.
   await call("visualTagReview", { assetId: (await call("getRow", { id: row("Dehesa") })).images[0].id, reviewed: true });
-  await page.locator(".record-panel>header").getByRole("button", { name: "Cerrar", exact: true }).click().catch(() => {});
   await page.reload();
   await page.locator(".sidebar-databases>button").filter({ hasText: "Postales" }).click();
   await poll(async () => (await page.getByTestId("visual-tags-cell").count()) === 2, "visual tags column in the table");
@@ -540,10 +568,17 @@ try {
   await heritageAi.getByRole("checkbox", { name: "Sugerir elementos fuera del diccionario" }).check();
   await heritageAi.getByTestId("heritage-suggest-run").click();
   await heritageAi.getByRole("button", { name: "Buscar en Wikidata", exact: true }).click();
+  const lookingUp = heritageAi.getByRole("button", { name: "Buscando en Wikidata…", exact: true });
+  await lookingUp.locator(".spin").waitFor();
+  assert.equal(await lookingUp.isDisabled(), true);
+  await app.evaluate(() => { globalThis.finishHeritageLookup(); });
   const candidate = heritageAi.getByRole("button", { name: "Candidato de Wikidata", exact: true });
-  assert.match(await candidate.textContent(), /Sin enlace a Wikidata/);
-  await candidate.click();
   const candidateSearch = viewer.getByRole("combobox", { name: "Buscar: Candidato de Wikidata" });
+  await candidateSearch.waitFor();
+  assert.match(await candidate.textContent(), /Elegir candidato/);
+  assert.equal(await candidate.getAttribute("aria-expanded"), "true");
+  assert.equal(await candidateSearch.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await viewer.getByRole("listbox", { name: "Candidato de Wikidata" }).getByRole("option", { selected: true }).count(), 0);
   await candidateSearch.fill("Burgos");
   const match = viewer.getByRole("option", { name: /Q101.*Villaverde.*Burgos.*España/ });
   await match.getByText("torre medieval", { exact: false }).waitFor();
@@ -551,7 +586,7 @@ try {
   await candidateSearch.press("Enter");
   await heritageAi.getByText("Villaverde · Burgos · España", { exact: true }).waitFor();
   await heritageAi.getByRole("button", { name: "Abrir en el navegador", exact: true }).waitFor();
-  checks.push("The viewer Wikidata picker distinguishes homonyms by location and supports keyboard selection");
+  checks.push("The viewer Wikidata lookup shows progress and opens its results without selecting a match, with location details and keyboard selection");
 
   const badge = heritageAi.locator(".badge").filter({ hasText: /^Nuevo$/ });
   assert.equal(await badge.evaluate((element) => getComputedStyle(element).whiteSpace), "nowrap");
@@ -565,6 +600,7 @@ try {
   assert.equal(await candidate.count(), 0);
   await lookupEdited.click();
   await heritageAi.getByText("Sin candidatos en Wikidata: se creará sin enlace.", { exact: true }).waitFor();
+  assert.equal(await candidateSearch.count(), 0);
   const renamed = "Torre del homenaje - Villaverde de la Vega";
   await heritageAi.getByRole("checkbox", { name: renamed, exact: true }).check();
   await heritageAi.getByTestId("heritage-suggest-apply").click();

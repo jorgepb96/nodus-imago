@@ -51,7 +51,7 @@ import { DEFAULT_OPTION_COLOR } from "./OptionEditMenu";
 import { optionIconValue } from "../../shared/databaseIcons";
 import { importedOptionColor } from "../../shared/databaseCsv";
 import type { VisualTagChoice, VisualTagRegion } from "../../shared/visualTags";
-import { useBrowse, ViewerStrip, type BrowseItem, type BrowseList, type StripFilters } from "./ViewerStrip";
+import { readBrowseRows, useBrowse, ViewerStrip, type BrowseItem, type BrowseList, type StripFilters } from "./ViewerStrip";
 import type { Commands, ImageAnnotation, ImageAsset, PropertyFilter, PropertyFilterGroup, RecordRow } from "../../shared/imago";
 import { recipeOps, type RecipeId, type WorkshopOp } from "../../shared/workshop";
 import { useT } from "../i18n";
@@ -1020,10 +1020,11 @@ export function ImageViewer({
     };
     await collect([{ id: row.id, images: row.images.slice(index + 1) }]);
     // Through the list in pages, up to a couple of thousand records ahead.
-    for (let offset = (browse?.index ?? 0) + 1; browse && ids.length < count && offset < browse.total && offset - browse.index <= 2000; offset += 100) {
-      const page = await window.imago.call("search", { ...browse.input, offset, limit: 100 });
-      if (!page.rows.length) break;
-      await collect(page.rows);
+    const batchSize = 100;
+    for (let offset = (browse?.index ?? 0) + 1; browse && ids.length < count && offset < browse.total && offset - browse.index <= 2000; offset += batchSize) {
+      const rows = await readBrowseRows(browse, offset, batchSize);
+      if (!rows.length) break;
+      await collect(rows.filter((item) => item !== null));
     }
     const assetIds = ids.slice(0, count);
     if (assetIds.length) await window.imago.call("visualTagQueue", { dictionaryId, choice, assetIds });
@@ -1874,6 +1875,7 @@ export function ImageViewer({
               aria-haspopup="dialog"
               aria-expanded={layersOpen}
               data-testid="viewer-layers"
+              data-tooltip={t("Capas")}
               onClick={() => setLayersOpen((open) => !open)}
             >
               <Layers size={16} aria-hidden="true" />
@@ -2275,9 +2277,11 @@ export function ImageViewer({
           </div>
         {browse && onBrowse && stripShown && !cropping && (
           <ViewerStrip
+            key={row.databaseId}
             browse={browse}
             items={stripItems}
-            currentRowId={row.id}
+            row={row}
+            columns={columns}
             currentAssetId={imageId}
             queued={queuedTags}
             filters={stripFilters}
@@ -2640,7 +2644,7 @@ export function ImageViewer({
                 <Button type="button" onClick={() => void chooseHeritageDictionary(null)}>{t("Crear propiedad de patrimonio")}</Button>
               )}
             </section>
-            {heritageColumn && browse && hasEmptyHeritageFilter(heritageColumn, browse.input.filters, browse.input.filterGroups) && (
+            {heritageColumn && browse?.input && hasEmptyHeritageFilter(heritageColumn, browse.input.filters, browse.input.filterGroups) && (
               <p className="viewer-empty">
                 {t("Al guardar patrimonio, la ficha puede salir de esta vista por el filtro «{column} está vacío». Quita ese filtro en la tabla para ver las fichas con patrimonio.")
                   .replace("{column}", () => heritageColumn.name)}
