@@ -2,7 +2,7 @@
 // (filters and search box), see it as a chart with its figures and test,
 // and save it with the database to come back to it.
 import { isHeritageColumn } from "../../shared/heritage";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChartColumn,
   ChartLine,
@@ -31,6 +31,8 @@ import { Button, Empty, Modal, Spinner } from "./ui";
 import { ActiveFilters } from "./ActiveFilters";
 
 type Kind = StatSpec["kind"];
+type Calculation = { revision: number; result?: StatResult; error?: string };
+const RESULT_CACHE_SIZE = 12;
 const KINDS: { id: Kind; label: string; hint: string; icon: typeof Sigma }[] = [
   { id: "frequency", label: "Frecuencias", hint: "Cuántos registros tiene cada valor", icon: ChartColumn },
   { id: "crosstab", label: "Tabla cruzada · χ²", hint: "Relación entre dos propiedades, con prueba de chi cuadrado", icon: Grid3x3 },
@@ -111,33 +113,28 @@ export function StatisticsView({
       name: "",
       spec: null,
     }),
-    [result, setResult] = useState<StatResult | null>(null),
-    [loading, setLoading] = useState(false),
+    [results, setResults] = useState(() => new Map<string, Calculation>()),
+    pending = useRef(new Set<string>()),
+    [readyForYears, setReadyForYears] = useState(false),
     [error, setError] = useState<string | null>(null),
     [confirmDelete, setConfirmDelete] = useState(false),
     [copied, setCopied] = useState(false);
   const columns = detail.columns,
     name = (id: string | null | undefined) => columns.find((c) => c.id === id)?.name ?? "—";
 
-  const load = useCallback(async () => {
-    const [list, candidates] = await Promise.all([
-      api.call("statisticsList", { databaseId }),
-      api.call("timelineCandidates", { databaseId }),
-    ]);
-    setSaved(list);
-    setYears(candidates);
-    return { list, candidates };
-  }, [api, databaseId]);
+  const load = useCallback(() => api.call("statisticsList", { databaseId }), [api, databaseId]);
   useEffect(() => {
     let alive = true;
     void load()
-      .then(({ list, candidates }) => {
+      .then((list) => {
         if (!alive) return;
+        setSaved(list);
         const open = list.find((s) => s.id === prefs.statistic) ?? list[0];
         if (open) setDraft({ id: open.id, name: open.name, spec: open.spec });
         else {
-          const spec = defaultSpec("frequency", columns, candidates[0]?.columnId ?? null);
+          const spec = defaultSpec("frequency", columns, null);
           setDraft({ id: null, name: spec ? `${t("Frecuencias")} · ${name(specColumn(spec))}` : "", spec });
+          if (!spec) setReadyForYears(true);
         }
       })
       .catch((e) => alive && setError(e.message));
@@ -148,30 +145,52 @@ export function StatisticsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [databaseId]);
 
-  const specKey = JSON.stringify(draft.spec),
-    searchKey = JSON.stringify(search);
+  const specKey = JSON.stringify(draft.spec);
+  const analysisSpec = draft.spec && { ...draft.spec, chart: undefined, measure: undefined };
+  // Relative date filters can select different records on a different day.
+  const analysisKey = JSON.stringify([uiLocale(), new Date().toDateString(), search, analysisSpec]);
+  const calculation = results.get(analysisKey);
+  const result = calculation?.result;
+  const loading = calculation?.revision !== revision;
   useEffect(() => {
-    if (!draft.spec) return setResult(null);
-    let alive = true;
-    setLoading(true);
-    setError(null);
+    const spec = draft.spec;
+    if (!spec || calculation?.revision === revision) return;
     const timer = setTimeout(() => {
-      void api
-        .call("statisticCompute", {
-          search: { ...search, sorts: undefined, offset: undefined, limit: undefined },
-          spec: draft.spec!,
-        })
-        .then((r) => alive && setResult(r))
-        .catch((e) => alive && (setError(e.message), setResult(null)))
-        .finally(() => alive && setLoading(false));
-    }, 150);
+      // Let a calculation finish even if another data revision arrives meanwhile.
+      if (pending.current.has(analysisKey)) return;
+      pending.current.add(analysisKey);
+      const finish = (value: { result: StatResult } | { error: string }) => {
+        pending.current.delete(analysisKey);
+        setResults((current) => {
+          const previous = current.get(analysisKey);
+          const next = new Map(current);
+          next.delete(analysisKey);
+          next.set(analysisKey, { result: previous?.result, ...value, revision });
+          if (next.size > RESULT_CACHE_SIZE) next.delete(next.keys().next().value!);
+          return next;
+        });
+        setReadyForYears(true);
+      };
+      void api.call("statisticCompute", { search, spec }).then(
+        (result) => finish({ result }),
+        (e) => finish({ error: e.message }),
+      );
+    }, 75);
+    return () => clearTimeout(timer);
+    // The key carries the search and calculation. Chart and measure are used in the renderer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, analysisKey, revision, calculation]);
+
+  useEffect(() => {
+    if (!readyForYears) return;
+    let alive = true;
+    void api.call("timelineCandidates", { databaseId })
+      .then((candidates) => alive && setYears(candidates))
+      .catch((e) => alive && setError(e.message));
     return () => {
       alive = false;
-      clearTimeout(timer);
     };
-    // The keys carry the spec and the search.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [specKey, searchKey, revision]);
+  }, [api, databaseId, readyForYears]);
 
   const savedSpec = saved?.find((s) => s.id === draft.id),
     dirty = !savedSpec || savedSpec.name !== draft.name || JSON.stringify(savedSpec.spec) !== specKey;
@@ -198,7 +217,7 @@ export function StatisticsView({
         name: draft.name.trim() || t("Estadística sin nombre"),
         spec: draft.spec,
       });
-      await load();
+      setSaved(await load());
       choose(stored);
     }, t("Estadística guardada"));
 
@@ -478,15 +497,31 @@ export function StatisticsView({
           )}
         </div>
         {error && <p className="notice error">{t(error)}</p>}
+        {!loading && calculation?.error && (
+          <div className="notice error">
+            {t(calculation.error)}{" "}
+            <Button
+              onClick={() => setResults((current) => {
+                const next = new Map(current);
+                next.delete(analysisKey);
+                return next;
+              })}
+            >
+              {t("Reintentar")}
+            </Button>
+          </div>
+        )}
         {!spec ? (
           <Empty
             title={t("Elige un tipo de estadística")}
             description={t("Esta base no tiene propiedades para este cálculo.")}
           />
         ) : !result ? (
-          <div className="stats-loading">
-            <Spinner />
-          </div>
+          loading && (
+            <div className="stats-loading" role="status">
+              <Spinner />
+            </div>
+          )
         ) : (
           <div className={"stats-result stat-viz" + (loading ? " is-loading" : "")} aria-busy={loading}>
             <ActiveFilters detail={detail} search={search} records={result.records} />
@@ -544,7 +579,8 @@ export function StatisticsView({
                 void perform(async () => {
                   await api.call("statisticDelete", { id: draft.id! });
                   setConfirmDelete(false);
-                  const { list } = await load();
+                  const list = await load();
+                  setSaved(list);
                   if (list[0]) choose(list[0]);
                   else startNew();
                 })

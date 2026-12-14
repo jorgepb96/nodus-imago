@@ -1,4 +1,3 @@
-import type { RecordStripItem } from "./RecordPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -10,6 +9,7 @@ import type {
   MapRecord,
   PropertyFilter,
   PropertyFilterGroup,
+  RecordStripItem,
   ViewSort,
 } from "../../shared/imago";
 import {

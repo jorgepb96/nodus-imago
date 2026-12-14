@@ -114,6 +114,7 @@ export const backendEn: Record<string, string> = {
   "ID de opción duplicado.": "Duplicate option ID.",
   "Indica entre 1 y 1.000 registros.": "Specify between 1 and 1,000 records.",
   "Propiedad calculada o de archivo: utiliza su editor específico.": "Computed or file property: use its own editor.",
+  "Las referencias de importación son de solo lectura.": "Import references are read-only.",
   "Opción no válida para esta propiedad.": "Invalid option for this property.",
   "Número no válido.": "Invalid number.",
   "Selecciona los registros relacionados.": "Select the related records.",

@@ -84,6 +84,7 @@ import type {
 } from "../shared/databases";
 import { decodeMultiSelect, isAiColumn, linkPlace } from "../shared/databases";
 import type { CsvImportPlanData } from "../shared/databaseCsv";
+import { legacyNotionImagePaths } from "../shared/notionAttachments";
 import type {
   ImagePlan,
   Page,
@@ -92,6 +93,7 @@ import type {
   PropertyFilterGroup,
   ViewSort,
   RecordRow,
+  RecordStripItem,
   SavedSearch,
   SearchInput,
   Settings as Preferences,
@@ -119,8 +121,7 @@ import { ChatView } from "./components/chat/ChatView";
 import { CompareView } from "./components/CompareView";
 import { useDragEdgeScroll } from "./edgeScroll";
 import { NotificationsPanel, useAnnouncements } from "./components/NotificationsPanel";
-import { ConvertRelationDialog, LookupDialog } from "./components/RelationTools";
-import type { RecordStripItem } from "./components/RecordPanel";
+import { ConvertRelationDialog, LookupDialog, type LinkedRecordList } from "./components/RelationTools";
 import { SidebarDatabases } from "./components/SidebarDatabases";
 import { DataSourcePicker, SavedViewDialog, ViewColorPicker, ViewVisibility, VIEW_INFO } from "./components/SavedViews";
 import { DATABASE_VIEWS, combineCriteria, moveViewKey, orderViewKeys, savedIdOf, savedViewKey, type SavedView, type ViewColor } from "../shared/savedViews";
@@ -201,6 +202,9 @@ function matchesTitle(title: string, filter: string) {
   const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
   return !filter.trim() || fold(title).includes(fold(filter.trim()));
 }
+type LinkedRecordSession = { list: LinkedRecordList; back: () => void };
+type RecordOpenOptions = { viewer: boolean; linked?: LinkedRecordSession };
+
 export default function App() {
   const [language, setLanguage] = useState<Language>("es");
   // Numbers and dates follow the interface language, not the system's.
@@ -966,25 +970,25 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
    * or search results on screen, or a list supplied by the caller.
    */
   const recordOpenRequest = useRef(0);
-  const returnFromLinkedViewer = useRef<(() => void) | null>(null);
+  const [linkedRecord, setLinkedRecord] = useState<LinkedRecordSession | null>(null);
   /** The record was opened straight into its image viewer, without showing its panel first. */
   const [viewerOnly, setViewerOnly] = useState(false);
-  const open = async (row: RecordRow, browse?: BrowseList, options?: { viewer: boolean; returnToRecord?: () => void }) => {
+  const open = async (row: RecordRow, browse?: BrowseList | null, options?: RecordOpenOptions) => {
     const request = ++recordOpenRequest.current;
     const at = page.rows.findIndex((r) => r.id === row.id);
-    const knownDetail = browse
+    const knownDetail = browse !== undefined
       ? (recordDetail?.database.id === row.databaseId ? recordDetail : allDetails.find((d) => d.database.id === row.databaseId))
       : undefined;
     const nextDetail = knownDetail ?? await api.call("detail", { id: row.databaseId });
     // Search results are already hydrated. The open-row effect refreshes
     // the displayed record in the background after a strip navigation.
-    const nextRow = browse ? row : await api.call("getRow", { id: row.id });
+    const nextRow = browse !== undefined ? row : await api.call("getRow", { id: row.id });
     if (request !== recordOpenRequest.current) return;
     setRecordDetail(nextDetail);
-    if (!browse || options) {
+    if (browse === undefined || options) {
       setViewerOnly(options?.viewer ?? false);
-      returnFromLinkedViewer.current = options?.returnToRecord ?? null;
-      if (browse?.rowIds) setRecordStrip(null);
+      setLinkedRecord(options?.linked ?? null);
+      if (options?.linked) setRecordStrip(null);
     }
     setOpenRow(nextRow);
     setRecordBrowse(
@@ -1000,6 +1004,20 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
           : null,
     );
   };
+  const openLinkedRow = async (rowId: string, list: LinkedRecordList, options?: RecordOpenOptions) => {
+    const request = ++recordOpenRequest.current;
+    const row = await api.call("getRow", { id: rowId });
+    if (request !== recordOpenRequest.current) return;
+    const index = list.photoIds.indexOf(rowId);
+    const browse = index < 0 ? null : {
+      rowIds: list.photoIds, index, total: list.photoIds.length, label: list.label,
+    };
+    await open(row, browse, options);
+  };
+  const backToLinkedOrigin = linkedRecord ? () => {
+    ++recordOpenRequest.current;
+    linkedRecord.back();
+  } : undefined;
   // The last box ticked or unticked: Shift+click applies the same to every
   // record between it and the one clicked, as in a file manager.
   const selectAnchor = useRef<string | null>(null);
@@ -1420,6 +1438,13 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         <button className="cell-visual-tags" onClick={() => void perform(() => open(row))} aria-label={`${c.name}: ${row.title}`}>
           <VisualTagsCell column={c} value={row.cells[c.id] ?? null} tags={row.visualTags} compact />
         </button>
+      );
+    const importPaths = legacyNotionImagePaths(c, row.databaseName, row.cells[c.id]);
+    if (importPaths.length)
+      return (
+        <span className="snippet-cell" title={importPaths.join("\n")}>
+          {importPaths.map((path) => path.split("/").at(-1)).join(", ")}
+        </span>
       );
     const cell = (
       <Cell
@@ -5381,7 +5406,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       )}
       {openRow && recordDetail && (
         <RecordPanel
-          key={viewerOnly ? "viewer" : recordBrowse?.rowIds ? "linked-record" : "record"}
+          key={viewerOnly ? "viewer" : linkedRecord ? `linked-record:${linkedRecord.list.originId}` : "record"}
           row={openRow}
           detail={
             // The open database's detail follows column moves live.
@@ -5395,22 +5420,27 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
               : readColumnPrefs(recordDetail.database.id).hidden
           }
           onClose={() => {
-            ++recordOpenRequest.current;
-            const returnToRecord = returnFromLinkedViewer.current;
-            returnFromLinkedViewer.current = null;
-            if (returnToRecord) returnToRecord();
-            else {
-              setOpenRow(null);
-              setRecordStrip(null);
+            if (viewerOnly && backToLinkedOrigin) {
+              backToLinkedOrigin();
+              return;
             }
+            ++recordOpenRequest.current;
+            setOpenRow(null);
+            setRecordStrip(null);
+            setRecordBrowse(null);
+            setLinkedRecord(null);
             setViewerOnly(false);
           }}
+          onBackToOrigin={backToLinkedOrigin}
           viewerOnly={viewerOnly}
           onChanged={refresh}
           onOptionsChanged={() => void perform(() => reloadDetail(recordDetail.database.id))}
           onAttachImage={(columnId) => attachImage(openRow, columnId)}
           onSimilar={similar}
-          strip={recordStrip}
+          strip={linkedRecord?.list ?? recordStrip}
+          onOpenStripRecord={linkedRecord
+            ? (rowId) => void perform(() => openLinkedRow(rowId, linkedRecord.list))
+            : undefined}
           browse={viewerBrowse}
           onBrowse={({ row, index }) => {
             if (recordBrowse) void open(row, { ...recordBrowse, index })
@@ -5425,21 +5455,21 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
           onOpenRecord={(rowId) =>
             void perform(async () => open(await api.call("getRow", { id: rowId })))
           }
-          onOpenLinkedPhoto={(rowId, browse, viewer) =>
-            void perform(async () => {
-              const request = ++recordOpenRequest.current;
-              const target = await api.call("getRow", { id: rowId });
-              if (request !== recordOpenRequest.current) return;
-              await open(target, browse, {
-                viewer,
-                returnToRecord: viewer ? () => {
+          onOpenLinkedRecord={(rowId, list, viewer) =>
+            void perform(() => openLinkedRow(rowId, list, {
+              viewer,
+              linked: {
+                list,
+                back: () => {
                   setOpenRow(openRow);
                   setRecordDetail(recordDetail);
                   setRecordBrowse(recordBrowse);
                   setRecordStrip(recordStrip);
-                } : undefined,
-              });
-            })
+                  setLinkedRecord(linkedRecord);
+                  setViewerOnly(false);
+                },
+              },
+            }))
           }
           onCompare={(assets) => {
             setOpenRow(null);

@@ -18,17 +18,17 @@ import {
 export type ExportFormat = 'csv' | 'json' | 'xlsx';
 
 /** A cell's value as a plain string, for CSV/XLSX text cells. */
-export function exportCellText(col: DatabaseColumn, row: DatabaseRow): string {
+export function exportCellText(col: DatabaseColumn, row: DatabaseRow, labels?: ReadonlyMap<string, string>): string {
   const raw = row.cells[col.id] ?? null;
   switch (col.type) {
     case 'select':
     case 'status':
-      return col.options.find((o) => o.id === raw)?.label ?? '';
+      return (labels && raw !== null ? labels.get(raw) : col.options.find((o) => o.id === raw)?.label) ?? '';
     case 'multi_select':
       // «Etiquetas visuales»: each tag with its appearances (Persona ×5).
       if (col.config.visualTags) return visualTagsText(col, row.visualTags, decodeMultiSelect(raw));
       return decodeMultiSelect(raw)
-        .map((id) => col.options.find((o) => o.id === id)?.label ?? '')
+        .map((id) => (labels ? labels.get(id) : col.options.find((o) => o.id === id)?.label) ?? '')
         .filter(Boolean)
         .join(', ');
     case 'checkbox':

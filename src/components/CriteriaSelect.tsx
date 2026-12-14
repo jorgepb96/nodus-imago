@@ -152,6 +152,8 @@ export function CriteriaSelect({
   selectedOptions = [],
   open: controlledOpen,
   onOpenChange,
+  triggerValue,
+  popoverLabel,
 }: {
   label: string;
   options: CriteriaOption[];
@@ -169,6 +171,8 @@ export function CriteriaSelect({
   selectedOptions?: CriteriaOption[];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  triggerValue?: ReactNode;
+  popoverLabel?: string;
 }) {
   const t = useT(),
     id = useId(),
@@ -196,7 +200,7 @@ export function CriteriaSelect({
       .normalize("NFKD")
       .replace(/\p{Diacritic}/gu, "")
       .toLowerCase();
-  const filtered = onQueryChange
+  const filtered = onQueryChange || !query
     ? options
     : options.filter((option) =>
         fold(`${option.label} ${option.description ?? ""}`).includes(
@@ -259,10 +263,10 @@ export function CriteriaSelect({
           className={labels.length ? "" : "muted"}
           title={labels.join(", ")}
         >
-          {labels.length
+          {triggerValue ?? (labels.length
             ? labels.slice(0, 2).join(", ") +
               (labels.length > 2 ? ` +${labels.length - 2}` : "")
-            : (placeholder ?? t("Seleccionar…"))}
+            : (placeholder ?? t("Seleccionar…")))}
         </span>
         <ChevronDown size={13} />
       </button>
@@ -271,6 +275,7 @@ export function CriteriaSelect({
           anchor={anchor}
           onClose={() => setOpen(false)}
           className="criteria-select-menu"
+          label={popoverLabel}
           width={320}
         >
           <div className="criteria-menu-search">
