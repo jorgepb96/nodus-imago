@@ -19,6 +19,7 @@ export function CriteriaPopover({
   className = "",
   width = 360,
   label,
+  placement = "bottom-start",
   closeOnFocusOutside = true,
 }: {
   anchor: RefObject<HTMLElement>;
@@ -27,6 +28,7 @@ export function CriteriaPopover({
   className?: string;
   width?: number;
   label?: string;
+  placement?: "bottom-start" | "top-end";
   /** The main filter panel stays open when deleting the focused rule. Nested
    * pickers still close when focus moves to another control. */
   closeOnFocusOutside?: boolean;
@@ -45,20 +47,22 @@ export function CriteriaPopover({
       const available = window.innerWidth - 24,
         size = Math.min(width, available);
       node.style.width = `${size}px`;
-      // Next to the control it opens from: below if it fits, else above if it
-      // fits, else on the roomier side, as tall as that side allows (it then
-      // scrolls inside) — never stuck to the top of the window, away from it.
+      // Try the preferred side, then the other side, then use the roomier
+      // side and let the popover scroll within it.
       const natural = Math.min(node.scrollHeight || 320, 620);
       const below = window.innerHeight - rect.bottom - 18,
         above = rect.top - 18;
-      const down = natural <= below || (natural > above && below >= above);
+      const down = placement === "top-end"
+        ? natural > above && (natural <= below || below > above)
+        : natural <= below || (natural > above && below >= above);
       const room = Math.max(160, Math.min(620, down ? below : above));
       // The whole room on that side: content still rendering can grow into it
       // (the size observer then places it again).
       node.style.maxHeight = `${room}px`;
       const top = down ? rect.bottom + 6 : Math.max(12, rect.top - Math.min(natural, room) - 6);
       node.style.top = `${top}px`;
-      node.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - size - 12))}px`;
+      const left = placement === "top-end" ? rect.right - size : rect.left;
+      node.style.left = `${Math.max(12, Math.min(left, window.innerWidth - size - 12))}px`;
     };
     node.showPopover();
     position();
@@ -93,6 +97,9 @@ export function CriteriaPopover({
     };
     const observer = new ResizeObserver(position);
     observer.observe(node);
+    // The trigger can move when its toolbar gains a scrollbar.
+    const toolbar = placement === "top-end" ? anchor.current?.parentElement : null;
+    if (toolbar) observer.observe(toolbar);
     window.addEventListener("resize", position);
     window.addEventListener("scroll", position, true);
     // Capture phase: a surface that stops its own pointer events (the image
@@ -109,7 +116,7 @@ export function CriteriaPopover({
       node.removeEventListener("keydown", escape);
       if (closeOnFocusOutside) node.removeEventListener("focusout", focusOutside);
     };
-  }, [anchor, width, closeOnFocusOutside]);
+  }, [anchor, width, placement, closeOnFocusOutside]);
   return (
     <div
       ref={ref}
@@ -143,6 +150,8 @@ export function CriteriaSelect({
   onMore,
   custom = false,
   selectedOptions = [],
+  open: controlledOpen,
+  onOpenChange,
 }: {
   label: string;
   options: CriteriaOption[];
@@ -158,14 +167,21 @@ export function CriteriaSelect({
   onMore?: () => void;
   custom?: boolean;
   selectedOptions?: CriteriaOption[];
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const t = useT(),
     id = useId(),
     anchor = useRef<HTMLButtonElement>(null),
     search = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false),
+  const [ownOpen, setOwnOpen] = useState(false),
     [ownQuery, setOwnQuery] = useState(""),
     [active, setActive] = useState(0);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [known, setKnown] = useState(options);
   useEffect(() => {
     setKnown((previous) => [

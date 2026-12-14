@@ -30,6 +30,7 @@ import type { RecordRow } from "../../shared/imago";
 import { Button, Thumbnail } from "./ui";
 import { RecordVariants } from "./RecordVariants";
 import { RecordFacts } from "./RecordFacts";
+import type { OpenLinkedPhoto } from "./RelationTools";
 import type { Perform } from "./Properties";
 import { useT } from "../i18n";
 import { validCrop } from "../../shared/imageRotation";
@@ -51,6 +52,7 @@ export function RecordPanel({
   onWorkshop,
   onThenNow,
   onOpenRecord,
+  onOpenLinkedPhoto,
   onCompare,
   citation,
   perform,
@@ -78,6 +80,7 @@ export function RecordPanel({
   /** Compares this image with photographs of the same place today («Antes y ahora»). */
   onThenNow?: (assetId: string) => void;
   onOpenRecord?: (rowId: string) => void;
+  onOpenLinkedPhoto?: OpenLinkedPhoto;
   onCompare?: (assetIds: string[]) => void;
   /** The database's citation template. */
   citation?: string;
@@ -633,6 +636,7 @@ export function RecordPanel({
               onChanged={onChanged}
               onOptionsChanged={onOptionsChanged}
               onOpenRecord={onOpenRecord}
+              onOpenLinkedPhoto={onOpenLinkedPhoto}
             />
           )}
         </div>

@@ -495,7 +495,7 @@ export type Commands = {
   pairRelation: { input: { columnId: string; name: string }; result: import("./databases").DatabaseColumn };
   unpairRelation: { input: { columnId: string }; result: void };
   linkedRecords: {
-    input: { rowId: string };
+    input: { rowId: string; includePhotos?: boolean };
     result: {
       columnId: string;
       name: string;
@@ -503,6 +503,8 @@ export type Commands = {
       direction: "out" | "in";
       total: number;
       rows: RecordRow[];
+      /** All linked rows with photographs, in the group's order, when requested. */
+      photoIds?: string[];
       /** Whether the links record page, figure and caption. */
       place: boolean;
       /** What each link records, by the other record's id. */
@@ -1040,6 +1042,8 @@ export type Commands = {
     result: string[];
   };
   getRow: { input: { id: string }; result: RecordRow };
+  /** Rows in the requested order, with a slot for any row that was deleted. */
+  getRows: { input: { ids: string[] }; result: (RecordRow | null)[] };
   setCell: {
     input: { rowId: string; columnId: string; value: string | null };
     result: void;

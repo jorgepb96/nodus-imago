@@ -535,7 +535,7 @@ export class Repository {
    * photographs when only the photographs hold the relation). The twin of a
    * two-way relation is not listed twice.
    */
-  linkedRecords(rowId: string, limit = 200) {
+  linkedRecords(rowId: string, limit = 200, includePhotos = false) {
     const row = this.getRow(rowId),
       columns = this.detail(row.databaseId).columns.filter((c) => c.type === "relation");
     const groups: {
@@ -545,6 +545,7 @@ export class Repository {
       direction: "out" | "in";
       total: number;
       rows: RecordRow[];
+      photoIds?: string[];
       /** Whether the links record page, figure and caption. */
       place: boolean;
       /** What each link records, by the other record's id. */
@@ -555,6 +556,11 @@ export class Repository {
         const d = this.linkDetails(rowId, r.id);
         return d ? [[r.id, d]] : [];
       }));
+    const photoIds = (ids: string[]) => (this.db.prepare(
+      `SELECT r.id FROM json_each(?) linked JOIN db_rows r ON r.id=linked.value
+       WHERE EXISTS(SELECT 1 FROM image_assets a WHERE a.database_id=r.database_id AND a.row_id=r.id)
+       ORDER BY linked.key`,
+    ).all(JSON.stringify([...new Set(ids)])) as { id: string }[]).map(({ id }) => id);
     const ownTwins = new Set(columns.map((c) => c.config.relationInverseColumnId).filter(Boolean));
     for (const c of columns) {
       const ids = this.relationIds(rowId, c.id).filter((id) => this.db.prepare("SELECT 1 FROM db_rows WHERE id=?").get(id));
@@ -568,6 +574,7 @@ export class Repository {
         direction: "out",
         total: ids.length,
         rows,
+        ...(includePhotos && { photoIds: photoIds(ids) }),
         place: this.relationPlace(c),
         details: detailsOf(rows),
       });
@@ -590,6 +597,7 @@ export class Repository {
         direction: "in",
         total: ids.length,
         rows,
+        ...(includePhotos && { photoIds: photoIds(ids) }),
         place: this.relationPlace(c),
         details: detailsOf(rows),
       });

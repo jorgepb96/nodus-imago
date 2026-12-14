@@ -962,14 +962,14 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     setSimilarId(undefined);
   };
   /**
-   * Opens a record. Opened from a database view or the search results, the
-   * list on screen (its filters, order and search) goes with it, so the
-   * viewer's strip can move along it; `browse` keeps a list already chosen.
+   * Opens a record with its list. The viewer can follow the database view
+   * or search results on screen, or a list supplied by the caller.
    */
   const recordOpenRequest = useRef(0);
-  /** The record was opened straight into its image viewer: closing the viewer closes it. */
+  const returnFromLinkedViewer = useRef<(() => void) | null>(null);
+  /** The record was opened straight into its image viewer, without showing its panel first. */
   const [viewerOnly, setViewerOnly] = useState(false);
-  const open = async (row: RecordRow, browse?: BrowseList, viewer = false) => {
+  const open = async (row: RecordRow, browse?: BrowseList, options?: { viewer: boolean; returnToRecord?: () => void }) => {
     const request = ++recordOpenRequest.current;
     const at = page.rows.findIndex((r) => r.id === row.id);
     const knownDetail = browse
@@ -981,7 +981,11 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     const nextRow = browse ? row : await api.call("getRow", { id: row.id });
     if (request !== recordOpenRequest.current) return;
     setRecordDetail(nextDetail);
-    if (!browse) setViewerOnly(viewer);
+    if (!browse || options) {
+      setViewerOnly(options?.viewer ?? false);
+      returnFromLinkedViewer.current = options?.returnToRecord ?? null;
+      if (browse?.rowIds) setRecordStrip(null);
+    }
     setOpenRow(nextRow);
     setRecordBrowse(
       browse !== undefined
@@ -4253,7 +4257,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                   aria-label={t("Ver imagen")}
                                   data-tooltip={t("Abre la imagen en el visor, para ampliarla, anotarla o etiquetarla")}
                                   disabled={!row.images.some((i) => i.width > 0)}
-                                  onClick={() => void perform(() => open(row, undefined, true))}
+                                  onClick={() => void perform(() => open(row, undefined, { viewer: true }))}
                                 >
                                   <Maximize2 size={14} />
                                 </Button>
@@ -5377,6 +5381,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       )}
       {openRow && recordDetail && (
         <RecordPanel
+          key={viewerOnly ? "viewer" : recordBrowse?.rowIds ? "linked-record" : "record"}
           row={openRow}
           detail={
             // The open database's detail follows column moves live.
@@ -5391,8 +5396,13 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
           }
           onClose={() => {
             ++recordOpenRequest.current;
-            setOpenRow(null);
-            setRecordStrip(null);
+            const returnToRecord = returnFromLinkedViewer.current;
+            returnFromLinkedViewer.current = null;
+            if (returnToRecord) returnToRecord();
+            else {
+              setOpenRow(null);
+              setRecordStrip(null);
+            }
             setViewerOnly(false);
           }}
           viewerOnly={viewerOnly}
@@ -5414,6 +5424,22 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
           }
           onOpenRecord={(rowId) =>
             void perform(async () => open(await api.call("getRow", { id: rowId })))
+          }
+          onOpenLinkedPhoto={(rowId, browse, viewer) =>
+            void perform(async () => {
+              const request = ++recordOpenRequest.current;
+              const target = await api.call("getRow", { id: rowId });
+              if (request !== recordOpenRequest.current) return;
+              await open(target, browse, {
+                viewer,
+                returnToRecord: viewer ? () => {
+                  setOpenRow(openRow);
+                  setRecordDetail(recordDetail);
+                  setRecordBrowse(recordBrowse);
+                  setRecordStrip(recordStrip);
+                } : undefined,
+              });
+            })
           }
           onCompare={(assets) => {
             setOpenRow(null);

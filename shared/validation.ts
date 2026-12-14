@@ -571,7 +571,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   pairRelation: z.object({ columnId: id, name: z.string().trim().max(200) }).strict(),
   unpairRelation: z.object({ columnId: id }).strict(),
-  linkedRecords: z.object({ rowId: id }).strict(),
+  linkedRecords: z.object({ rowId: id, includePhotos: z.boolean().optional() }).strict(),
   setLinkDetails: z
     .object({
       rowId: id,
@@ -1161,6 +1161,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     })
     .strict(),
   getRow: z.object({ id }).strict(),
+  getRows: z.object({ ids: z.array(id).max(100) }).strict(),
   setCell: z.object({ rowId: id, columnId: id, value }).strict(),
   setCells: z
     .object({ cells: z.array(z.object({ rowId: id, columnId: id, value }).strict()).min(1).max(50000) })
