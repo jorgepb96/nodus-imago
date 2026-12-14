@@ -1,18 +1,20 @@
 // The strip under the image viewer: the photographs of the list the record
-// was opened from (a database view with its filters and order, or the search
-// results), around the one on screen. The list is read in batches as the
+// was opened from (a database view, search results or linked records),
+// around the one on screen. The list is read in batches as the
 // researcher moves along it, so a long working session goes through the whole
 // filter; records without images are passed over.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Filter, Loader2 } from "lucide-react";
-import { decodeMultiSelect } from "../../shared/databases";
+import { ArrowLeft, ArrowRight, Loader2, Pin, SlidersHorizontal } from "lucide-react";
+import { columnTypeDef, decodeMultiSelect, type DatabaseColumn, type DatabaseColumnType } from "../../shared/databases";
 import type { RecordRow, SearchInput } from "../../shared/imago";
 import { useT } from "../i18n";
 import { CriteriaPopover } from "./CriteriaSelect";
+import { ViewerStripFields } from "./ViewerStripFields";
 import { Thumbnail } from "./ui";
 
 /** The list a record was opened from, and where it is in it. */
-export type BrowseList = { input: SearchInput; index: number; total: number; label: string; revision?: number };
+export type BrowseList = { index: number; total: number; label: string; revision?: number } &
+  ({ input: SearchInput; rowIds?: never } | { rowIds: string[]; input?: never });
 export type BrowseItem = { row: RecordRow; index: number; imageIndex?: number };
 export type StripFilters = { tags: boolean; heritage: boolean };
 type PendingBrowse = {
@@ -25,13 +27,19 @@ const inDirection = (item: BrowseItem, from: number, direction: 1 | -1, imageInd
   (item.index - from) * direction > 0 || (item.index === from &&
     item.imageIndex !== undefined && imageIndex !== undefined && (item.imageIndex - imageIndex) * direction > 0);
 
+export function readBrowseRows(browse: BrowseList, offset: number, limit: number): Promise<(RecordRow | null)[]> {
+  return browse.rowIds
+    ? window.imago.call("getRows", { ids: browse.rowIds.slice(offset, offset + limit) })
+    : window.imago.call("search", { ...browse.input, offset, limit }).then((page) => page.rows);
+}
+
 /**
  * The records of a browse list, read in batches around the current one; and
  * the next or previous record with an image, reading further batches when
  * needed.
  */
 export function useBrowse(browse: BrowseList | null | undefined, scope: PendingBrowse | null) {
-  const key = browse ? JSON.stringify([browse.input, scope, scope?.heritage ? browse.revision : null]) : "";
+  const key = browse ? JSON.stringify([browse.rowIds ?? browse.input, scope, scope?.heritage ? browse.revision : null]) : "";
   type Page = BrowseItem[] | null;
   const requests = useMemo(() => {
     return { key, running: new Map<number, Promise<Page>>() };
@@ -56,14 +64,14 @@ export function useBrowse(browse: BrowseList | null | undefined, scope: PendingB
           ? { requests, pages: new Map(current.pages).set(n, items) } : current);
         return items;
       };
-      const request = window.imago
-        .call("search", { ...browse.input, offset: n * BATCH, limit: BATCH })
-        .then(async (page) => {
-          const candidates = page.rows.flatMap((row, i): BrowseItem[] => {
-            if (!row.images.length || (scope && row.databaseId !== scope.databaseId)) return [];
+      const offset = n * BATCH;
+      const request = readBrowseRows(browse, offset, BATCH)
+        .then(async (rows) => {
+          const candidates = rows.flatMap((row, i): BrowseItem[] => {
+            if (!row?.images.length || (scope && row.databaseId !== scope.databaseId)) return [];
             const columnId = scope?.heritage?.columnId;
             if (columnId && decodeMultiSelect(row.cells[columnId] ?? null).length) return [];
-            return [{ row, index: n * BATCH + i }];
+            return [{ row, index: offset + i }];
           });
           if (!scope || !candidates.length) return remember(candidates);
           const pendingIds = scope.tags ? new Set(await window.imago.call("visualTagPending", {
@@ -128,10 +136,23 @@ export function useBrowse(browse: BrowseList | null | undefined, scope: PendingB
   return { key, items, step, more, before, after, ready, canStep, retry };
 }
 
+const PINNABLE_TYPES = new Set<DatabaseColumnType>(["select", "multi_select", "status", "date", "historical_date", "time", "location", "number"]);
+
+function readPinnedFields(key: string): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(stored)) return [...new Set(stored.filter((id): id is string => typeof id === "string"))];
+  } catch {
+    // The preference is optional if storage is unavailable.
+  }
+  return [];
+}
+
 export function ViewerStrip({
   browse,
   items,
-  currentRowId,
+  row,
+  columns,
   currentAssetId,
   queued,
   filters,
@@ -147,7 +168,8 @@ export function ViewerStrip({
 }: {
   browse: BrowseList;
   items: BrowseItem[];
-  currentRowId: string;
+  row: RecordRow;
+  columns: DatabaseColumn[];
   currentAssetId: string | undefined;
   /** Images waiting in an AI tag queue or being analysed. */
   queued?: ReadonlySet<string>;
@@ -166,16 +188,49 @@ export function ViewerStrip({
 }) {
   const t = useT();
   const list = useRef<HTMLOListElement>(null);
-  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const optionsTrigger = useRef<HTMLButtonElement>(null);
   const firstFilter = useRef<HTMLInputElement>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const pinnedKey = `imago.viewerStripFields.${row.databaseId}`;
+  const fieldNamesKey = `imago.viewerStripFieldNames.${row.databaseId}`;
+  const [pinnedIds, setPinnedIds] = useState(() => readPinnedFields(pinnedKey));
+  const [showFieldNames, setShowFieldNames] = useState(() => {
+    try {
+      return localStorage.getItem(fieldNamesKey) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const pinnable = columns.filter((column) => PINNABLE_TYPES.has(column.type));
+  const pinned = pinnedIds.flatMap((id) => {
+    const column = pinnable.find((candidate) => candidate.id === id);
+    return column ? [column] : [];
+  });
+  const togglePinned = (id: string, checked: boolean) => {
+    const next = checked ? [...pinnedIds, id] : pinnedIds.filter((current) => current !== id);
+    setPinnedIds(next);
+    try {
+      localStorage.setItem(pinnedKey, JSON.stringify(next));
+    } catch {
+      // Keep the current viewer's selection even when storage is unavailable.
+    }
+  };
+  const changeFieldNames = (show: boolean) => {
+    setShowFieldNames(show);
+    try {
+      localStorage.setItem(fieldNamesKey, show ? "1" : "0");
+    } catch {
+      // The display preference stays available for this viewer.
+    }
+  };
+  const currentRowId = row.id;
   const filterCount = Number(filters.tags) + Number(filters.heritage);
   const filtered = filterCount > 0;
   const activePosition = items.findIndex((item) => item.imageIndex === undefined
     ? item.row.id === currentRowId : item.row.images[item.imageIndex]?.id === currentAssetId);
   useEffect(() => {
-    if (filtersOpen) firstFilter.current?.focus();
-  }, [filtersOpen]);
+    if (optionsOpen) firstFilter.current?.focus();
+  }, [optionsOpen]);
   // The record on screen stays in view, centred.
   useLayoutEffect(() => {
     const node = list.current?.querySelector<HTMLElement>(".viewer-strip-item.is-current");
@@ -222,30 +277,51 @@ export function ViewerStrip({
             <ArrowRight size={15} aria-hidden="true" />
           </button>
         </div>
-        <button
-          type="button"
-          ref={filterTrigger}
-          className={`viewer-strip-filter${filtered ? " is-on" : ""}`}
-          aria-haspopup="dialog"
-          aria-expanded={filtersOpen}
-          data-testid="viewer-strip-filters"
-          onClick={() => setFiltersOpen((open) => !open)}
-        >
-          <Filter size={13} aria-hidden="true" />
-          {t("Filtros")}
-          {filtered && <span className="viewer-side-tab-count">{filterCount}</span>}
-        </button>
-        {filtersOpen && (
-          <CriteriaPopover anchor={filterTrigger} onClose={() => setFiltersOpen(false)} width={300}
-            label={t("Filtros de las fotos")} className="viewer-strip-filter-menu">
-            <label className="viewer-strip-pending" data-tooltip={t("Muestra las fotos que no tienen etiquetas validadas ni se han marcado como revisadas. Se aplica al diccionario activo.")}>
+        <div className="viewer-strip-actions">
+          {pinned.length > 0 && <ViewerStripFields fields={pinned} row={row} showNames={showFieldNames} />}
+          <button
+            type="button"
+            ref={optionsTrigger}
+            className={`viewer-strip-options${filtered ? " is-on" : ""}`}
+            aria-haspopup="dialog"
+            aria-expanded={optionsOpen}
+            data-testid="viewer-strip-options"
+            onClick={() => setOptionsOpen((open) => !open)}
+          >
+            <SlidersHorizontal size={13} aria-hidden="true" />
+            {t("Opciones")}
+            {filtered && <span className="viewer-side-tab-count">{filterCount}</span>}
+          </button>
+        </div>
+        {optionsOpen && (
+          <CriteriaPopover anchor={optionsTrigger} onClose={() => setOptionsOpen(false)} width={320} placement="top-end"
+            label={t("Opciones de la tira de fotos")} className="viewer-strip-options-menu">
+            <label className="viewer-strip-switch viewer-strip-pending" data-tooltip={t("Muestra las fotos que no tienen etiquetas validadas ni se han marcado como revisadas. Se aplica al diccionario activo.")}>
               <input ref={firstFilter} type="checkbox" role="switch" checked={filters.tags} onChange={(event) => onFilterChange("tags", event.target.checked)} />
               {t("Solo fotos sin revisar en Etiquetas")}
             </label>
-            <label className="viewer-strip-pending" data-tooltip={t("Muestra las fotos cuya ficha está vacía en la propiedad de patrimonio seleccionada.")}>
+            <label className="viewer-strip-switch viewer-strip-pending" data-tooltip={t("Muestra las fotos cuya ficha está vacía en la propiedad de patrimonio seleccionada.")}>
               <input type="checkbox" role="switch" checked={filters.heritage} onChange={(event) => onFilterChange("heritage", event.target.checked)} />
               {t("Solo fotos sin patrimonio")}
             </label>
+            <fieldset className="viewer-strip-pin-picker">
+              <legend><Pin size={13} aria-hidden="true" />{t("Fijar campos en la barra")}</legend>
+              {pinnable.length > 0 && (
+                <label className="viewer-strip-switch">
+                  <input type="checkbox" role="switch" checked={showFieldNames} onChange={(event) => changeFieldNames(event.target.checked)} />
+                  {t("Mostrar nombres de las propiedades")}
+                </label>
+              )}
+              {pinnable.length === 0 && <p>{t("Esta base no tiene campos que se puedan fijar.")}</p>}
+              {pinnable.map((column) => (
+                <label key={column.id} className="viewer-strip-pin-choice">
+                  <input type="checkbox" aria-label={column.name} checked={pinnedIds.includes(column.id)}
+                    onChange={(event) => togglePinned(column.id, event.target.checked)} />
+                  <span>{column.name}</span>
+                  <small aria-hidden="true">{t(columnTypeDef(column.type).label)}</small>
+                </label>
+              ))}
+            </fieldset>
           </CriteriaPopover>
         )}
       </div>

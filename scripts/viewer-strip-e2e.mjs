@@ -62,6 +62,30 @@ try {
   const db = await call("csvImport", { token: plan.token, name: "Postales", types: ["title"], headers: plan.headers });
   await call("addColumn", { databaseId: db.database.id, name: "Imágenes", type: "attachment" });
   const rows = [...(await call("search", { databaseIds: [db.database.id], limit: 200 })).rows, ...(await call("search", { databaseIds: [db.database.id], offset: 200, limit: 200 })).rows];
+  const addField = (name, type) => call("addColumn", { databaseId: db.database.id, name, type });
+  const topic = await addField("Tema principal", "select");
+  const place = await addField("Lugar", "location");
+  const date = await addField("Fecha", "historical_date");
+  const tags = await addField("Temas secundarios", "multi_select");
+  await addField("Notas", "rich_text");
+  await call("saveOptions", { columnId: topic.id, options: [
+    { label: "Arquitectura", color: "#7c93dd" },
+    { label: "Paisaje", color: "#67967c" },
+  ] });
+  await call("saveOptions", { columnId: tags.id, options: [
+    { label: "Patrimonio", color: "#ab7bc5" },
+    { label: "Viaje", color: "#bd8b5a" },
+  ] });
+  const { columns } = await call("detail", { id: db.database.id });
+  const option = (columnId, label) => columns.find((col) => col.id === columnId).options.find((entry) => entry.label === label).id;
+  for (const [n, values] of [
+    [11, [[topic.id, option(topic.id, "Paisaje")], [place.id, "Cuenca"]]],
+    [12, [[topic.id, option(topic.id, "Arquitectura")], [place.id, JSON.stringify({ name: "Toledo", address: "Castilla-La Mancha" })],
+      [date.id, "ca. 1962"], [tags.id, JSON.stringify([option(tags.id, "Patrimonio"), option(tags.id, "Viaje")])]]],
+  ]) {
+    const rowId = rows.find((row) => row.title === title(n)).id;
+    for (const [columnId, value] of values) await call("setCell", { rowId, columnId, value });
+  }
   for (const n of withImages) {
     const file = path.join(root, `${title(n)}.png`);
     await sharp(scene(n)).png().toFile(file);
@@ -154,11 +178,14 @@ try {
   await poll(async () => (await current(viewer)) === title(12), "← back to Postal 012");
   checks.push("→ past the last photograph read loads the next batch (Postal 160 of 230) and ← comes back");
 
-  const stripFilters = strip.getByTestId("viewer-strip-filters");
-  await stripFilters.click();
-  const filters = strip.getByRole("dialog", { name: "Filtros de las fotos" });
-  const pendingOnly = filters.getByRole("switch", { name: "Solo fotos sin revisar en Etiquetas" });
-  const noHeritage = filters.getByRole("switch", { name: "Solo fotos sin patrimonio" });
+  const stripOptions = strip.getByRole("button", { name: "Opciones" });
+  await stripOptions.click();
+  const options = strip.getByRole("dialog", { name: "Opciones de la tira de fotos" });
+  const pendingOnly = options.getByRole("switch", { name: "Solo fotos sin revisar en Etiquetas" });
+  const noHeritage = options.getByRole("switch", { name: "Solo fotos sin patrimonio" });
+  const optionsBox = await stripOptions.boundingBox();
+  const popoverBox = await options.boundingBox();
+  assert.ok(popoverBox.y + popoverBox.height < optionsBox.y, "options open above the button");
   await pendingOnly.check();
   const stripPhoto = (n) => strip.getByTestId("viewer-strip-item").filter({ hasText: title(n) });
   await poll(async () => (await current(viewer)) === title(12), "pending strip loaded");
@@ -182,14 +209,80 @@ try {
   await noHeritage.uncheck();
   await stripPhoto(10).waitFor();
   await noHeritage.press("Escape");
-  await filters.waitFor({ state: "hidden" });
-  assert.equal(await stripFilters.getAttribute("aria-expanded"), "false");
+  await options.waitFor({ state: "hidden" });
+  assert.equal(await stripOptions.getAttribute("aria-expanded"), "false");
   checks.push("The strip popover filters by Tags and Heritage independently or together, including arrow navigation");
 
+  await stripOptions.click();
+  const pin = (name) => options.getByRole("checkbox", { name, exact: true });
+  assert.equal(await pin("Notas").count(), 0);
+  assert.equal(await pin("Imágenes").count(), 0);
+  await pin("Tema principal").check();
+  await pin("Lugar").check();
+  await pin("Fecha").check();
+  const fields = strip.getByRole("region", { name: "Campos fijados" });
+  await fields.getByText("Arquitectura", { exact: true }).waitFor();
+  assert.match(await fields.innerText(), /Toledo/);
+  assert.match(await fields.innerText(), /ca\. 1962/);
+  const fieldsBox = await fields.boundingBox();
+  const nextBox = await strip.getByTestId("viewer-strip-next").boundingBox();
+  assert.ok(nextBox.x + nextBox.width < fieldsBox.x && fieldsBox.x + fieldsBox.width < optionsBox.x);
   await page.waitForTimeout(400);
   await page.screenshot({ path: "test-results/viewer-strip.png" });
+  const showNames = options.getByRole("switch", { name: "Mostrar nombres de las propiedades" });
+  const width = () => fields.locator("ul").evaluate((node) => node.scrollWidth);
+  const namedWidth = await width();
+  assert.equal(await showNames.isChecked(), true);
+  await showNames.uncheck();
+  assert.equal(await fields.getByText("Tema principal", { exact: true }).count(), 0);
+  assert.match(await fields.innerText(), /Arquitectura\s+Toledo\s+ca\. 1962/);
+  assert.ok(await width() < namedWidth, "the values take less space by themselves");
+  assert.equal(await fields.getByRole("listitem", { name: "Tema principal · Arquitectura" }).getAttribute("data-tooltip"), "Tema principal · Arquitectura");
+  await page.screenshot({ path: "test-results/viewer-strip-compact.png" });
+  await showNames.check();
+
+  await pin("Temas secundarios").check();
+  await poll(async () => {
+    const menu = await options.boundingBox();
+    const button = await stripOptions.boundingBox();
+    return menu.y + menu.height < button.y;
+  }, "the open menu follows the bar when the scrollbar appears");
+  await pin("Temas secundarios").press("Escape");
+  await options.waitFor({ state: "hidden" });
+  assert.match(await fields.innerText(), /Patrimonio\s+Viaje/);
+  assert.ok(await fields.evaluate((node) => node.scrollWidth > node.clientWidth), "the pinned fields overflow their section");
+  assert.equal((await strip.getByTestId("viewer-strip-next").boundingBox()).x, nextBox.x);
+  assert.equal((await stripOptions.boundingBox()).x, optionsBox.x);
+  const scrollLeft = () => fields.evaluate((node) => node.scrollLeft);
+  await fields.hover();
+  await page.mouse.wheel(250, 0);
+  await poll(async () => (await scrollLeft()) > 0, "horizontal trackpad scroll");
+  await fields.evaluate((node) => { node.scrollLeft = 0; });
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 250);
+  await page.keyboard.up("Shift");
+  await poll(async () => (await scrollLeft()) > 0, "Shift and vertical wheel scroll");
+  await fields.evaluate((node) => { node.scrollLeft = 0; });
+  await page.mouse.wheel(0, 250);
+  await poll(async () => (await scrollLeft()) > 0, "vertical mouse wheel scroll");
+  const beforeKeyboard = await scrollLeft();
+  await fields.press("ArrowLeft");
+  assert.ok((await scrollLeft()) < beforeKeyboard, "the focused fields scroll by keyboard");
+  assert.equal(await current(viewer), title(12), "scrolling with the focused fields does not navigate away");
+  await strip.getByTestId("viewer-strip-next").press("ArrowLeft");
+  await poll(async () => (await current(viewer)) === title(11), "arrow to Postal 011 with pinned fields");
+  assert.match(await fields.innerText(), /Paisaje/);
+  assert.match(await fields.innerText(), /Cuenca/);
+  assert.equal(await fields.getByLabel("Sin valor").count(), 2);
+  await strip.getByTestId("viewer-strip-next").click();
+  await poll(async () => (await current(viewer)) === title(12), "arrow back to Postal 012 with pinned fields");
+  checks.push("Eligible fields pin with their current values and scroll independently by trackpad, wheel or keyboard");
 
   // Capas hides the strip, and the choice is kept for the next opening.
+  await stripOptions.click();
+  await showNames.uncheck();
+  await showNames.press("Escape");
+  await options.waitFor({ state: "hidden" });
   const layers = viewer.getByTestId("viewer-layers");
   const layerMenu = viewer.getByRole("dialog", { name: "Capas", exact: true });
   const stripToggle = layerMenu.getByTestId("viewer-strip-toggle");
@@ -210,7 +303,22 @@ try {
   await stripToggle.click();
   await strip.waitFor();
   assert.equal(await stripToggle.getAttribute("aria-pressed"), "true");
+  await fields.getByRole("listitem", { name: "Tema principal · Sin valor" }).waitFor();
+  assert.equal(await fields.getByText("Tema principal", { exact: true }).count(), 0);
+  await page.keyboard.press("Escape");
+  await layerMenu.waitFor({ state: "hidden" });
+  await stripOptions.click();
+  assert.equal(await showNames.isChecked(), false);
+  await showNames.check();
+  await fields.getByText("Tema principal", { exact: true }).waitFor();
+  assert.equal(await pin("Lugar").isChecked(), true);
+  await pin("Lugar").uncheck();
+  assert.equal(await fields.getByText("Lugar", { exact: true }).count(), 0);
+  await pin("Lugar").press("Escape");
+  await options.waitFor({ state: "hidden" });
   checks.push("Capas hides and shows the strip, the arrow still works without it, and the choice is kept");
+  checks.push("Pinned fields survive reopening the viewer and can be unpinned from Options");
+  checks.push("Property names can be hidden to save space, remain identifiable in tooltips, and stay hidden after reopening the viewer");
 
   await viewer.locator(".viewer-close").click();
   await viewer.waitFor({ state: "detached" });

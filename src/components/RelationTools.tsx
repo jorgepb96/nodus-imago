@@ -3,12 +3,13 @@
 // into this database, showing a relation in both databases, and the records
 // linked with a record, shown in its panel (a book's photographs).
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Link2, Loader2, Pencil, Unlink } from "lucide-react";
+import { ArrowLeftRight, Film, Link2, Loader2, Pencil, Unlink } from "lucide-react";
 import { LINK_FIELD_LABELS, LINK_FIELDS, LINK_ROLLUP_TARGETS, cleanLinkDetails, linkPlace, relationHasPlace, type DatabaseColumn, type DatabaseDetail, type LinkDetails } from "../../shared/databases";
 import type { RecordRow } from "../../shared/imago";
 import { useT } from "../i18n";
 import { Button, Modal, Thumbnail } from "./ui";
 import type { Perform } from "./Properties";
+import type { BrowseList } from "./ViewerStrip";
 
 const KIND_LABELS: Partial<Record<NonNullable<DatabaseDetail["database"]["kind"]>, string>> = {
   sources: "Fuentes",
@@ -499,38 +500,50 @@ export function LinkDetailsForm({
 }
 
 type LinkedGroup = Awaited<ReturnType<typeof window.imago.call<"linkedRecords">>>[number];
+export type OpenLinkedPhoto = (rowId: string, browse: BrowseList, viewer: boolean) => void;
 
 /** The records linked with a record: their images when they have them (a book's photographs). */
 export function LinkedRecords({
   row,
   onOpenRecord,
+  onOpenLinkedPhoto,
   perform,
 }: {
   row: RecordRow;
   onOpenRecord?: (rowId: string) => void;
+  onOpenLinkedPhoto?: OpenLinkedPhoto;
   /** Without it the details of each link are shown but not edited. */
   perform?: Perform;
 }) {
   const t = useT();
-  const [groups, setGroups] = useState<LinkedGroup[]>([]),
+  const [result, setResult] = useState<{ rowId: string; groups: LinkedGroup[] } | null>(null),
     [editing, setEditing] = useState<string | null>(null),
     [revision, setRevision] = useState(0);
+  const includePhotos = !!onOpenLinkedPhoto;
   useEffect(() => {
     let cancelled = false;
     void window.imago
-      .call("linkedRecords", { rowId: row.id })
-      .then((g) => !cancelled && setGroups(g))
-      .catch(() => !cancelled && setGroups([]));
+      .call("linkedRecords", { rowId: row.id, includePhotos })
+      .then((groups) => !cancelled && setResult({ rowId: row.id, groups }))
+      .catch(() => !cancelled && setResult(null));
     return () => {
       cancelled = true;
     };
-  }, [row.id, row.updatedAt, revision]);
-  if (!groups.length) return null;
+  }, [row.id, row.updatedAt, revision, includePhotos]);
+  if (result?.rowId !== row.id || !result.groups.length) return null;
   return (
     <section className="linked-records" data-testid="linked-records">
       <h3>{t("Registros enlazados")}</h3>
-      {groups.map((g) => {
+      {result.groups.map((g) => {
         const withImages = g.rows.some((r) => r.images.length);
+        const photoIds = g.photoIds ?? [];
+        const firstPhoto = photoIds[0];
+        const openPhoto = (id: string, viewer: boolean) => {
+          const index = photoIds.indexOf(id);
+          if (index >= 0 && onOpenLinkedPhoto) {
+            onOpenLinkedPhoto(id, { rowIds: photoIds, index, total: photoIds.length, label: row.title }, viewer);
+          } else onOpenRecord?.(id);
+        };
         const key = (r: RecordRow) => `${g.columnId}:${g.direction}:${r.id}`;
         const edit = (r: RecordRow) =>
           perform && (
@@ -548,18 +561,26 @@ export function LinkedRecords({
         const form = g.rows.find((r) => key(r) === editing);
         return (
           <div key={g.columnId + g.direction} className="linked-group" data-testid="linked-group">
-            <h4>
-              {g.name}
-              <small>
-                {g.databaseName && g.databaseName !== g.name ? `${g.databaseName} · ` : ""}
-                {g.total.toLocaleString()}
-              </small>
-            </h4>
+            <header className="linked-group-heading">
+              <h4>
+                {g.name}
+                <small>
+                  {g.databaseName && g.databaseName !== g.name ? `${g.databaseName} · ` : ""}
+                  {g.total.toLocaleString()}
+                </small>
+              </h4>
+              {onOpenLinkedPhoto && firstPhoto && (
+                <Button type="button" onClick={() => openPhoto(firstPhoto, true)}>
+                  <Film size={14} aria-hidden="true" />
+                  {t("Abrir fotos en el visor")}
+                </Button>
+              )}
+            </header>
             {withImages ? (
               <div className="linked-grid">
                 {g.rows.slice(0, 60).map((r) => (
                   <div key={r.id} className="linked-tile-wrap">
-                    <button type="button" className="linked-tile" onClick={() => onOpenRecord?.(r.id)} aria-label={`${t("Abrir registro")} ${r.title}`} data-tooltip={r.title}>
+                    <button type="button" className="linked-tile" onClick={() => openPhoto(r.id, false)} aria-label={`${t("Abrir registro")} ${r.title}`} data-tooltip={r.title}>
                       <Thumbnail id={r.images[0]?.id} revision={r.images[0]?.revision} alt={r.title} />
                       <small>{r.title}</small>
                       {linkPlace(g.details[r.id]) && <small className="linked-place">{linkPlace(g.details[r.id])}</small>}

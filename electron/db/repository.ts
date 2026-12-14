@@ -530,12 +530,28 @@ export class Repository {
     })();
   }
   /**
+   * Linked records ordered by their identifier (the record's title), in
+   * natural order so FG002 precedes FG010, like table sorts. Links with the
+   * same title keep the relation's order.
+   */
+  private linkedIdsByTitle(ids: string[]): string[] {
+    const unique = [...new Set(ids)];
+    if (unique.length < 2) return unique;
+    return (this.db.prepare(
+      `SELECT r.id FROM json_each(?) linked JOIN db_rows r ON r.id=linked.value
+       LEFT JOIN db_columns k ON k.database_id=r.database_id AND k.type='title'
+       LEFT JOIN db_cells t ON t.row_id=r.id AND t.column_id=k.id
+       ORDER BY imago_sort_text(coalesce(NULLIF(t.value_text,''),substr(r.id,1,8))), linked.key`,
+    ).all(JSON.stringify(unique)) as { id: string }[]).map(({ id }) => id);
+  }
+  /**
    * The records linked with one record, by property: those its relations
    * point at, and those that point at it from other properties (a book's
    * photographs when only the photographs hold the relation). The twin of a
-   * two-way relation is not listed twice.
+   * two-way relation is not listed twice, and each group is ordered by the
+   * linked records' identifier.
    */
-  linkedRecords(rowId: string, limit = 200) {
+  linkedRecords(rowId: string, limit = 200, includePhotos = false) {
     const row = this.getRow(rowId),
       columns = this.detail(row.databaseId).columns.filter((c) => c.type === "relation");
     const groups: {
@@ -545,6 +561,7 @@ export class Repository {
       direction: "out" | "in";
       total: number;
       rows: RecordRow[];
+      photoIds?: string[];
       /** Whether the links record page, figure and caption. */
       place: boolean;
       /** What each link records, by the other record's id. */
@@ -555,9 +572,14 @@ export class Repository {
         const d = this.linkDetails(rowId, r.id);
         return d ? [[r.id, d]] : [];
       }));
+    const photoIds = (ids: string[]) => (this.db.prepare(
+      `SELECT r.id FROM json_each(?) linked JOIN db_rows r ON r.id=linked.value
+       WHERE EXISTS(SELECT 1 FROM image_assets a WHERE a.database_id=r.database_id AND a.row_id=r.id)
+       ORDER BY linked.key`,
+    ).all(JSON.stringify([...new Set(ids)])) as { id: string }[]).map(({ id }) => id);
     const ownTwins = new Set(columns.map((c) => c.config.relationInverseColumnId).filter(Boolean));
     for (const c of columns) {
-      const ids = this.relationIds(rowId, c.id).filter((id) => this.db.prepare("SELECT 1 FROM db_rows WHERE id=?").get(id));
+      const ids = this.linkedIdsByTitle(this.relationIds(rowId, c.id).filter((id) => this.db.prepare("SELECT 1 FROM db_rows WHERE id=?").get(id)));
       if (!ids.length) continue;
       const target = c.config.relationTargetDatabaseId as string | undefined;
       const rows = this.hydrate(ids.slice(0, limit));
@@ -568,6 +590,7 @@ export class Repository {
         direction: "out",
         total: ids.length,
         rows,
+        ...(includePhotos && { photoIds: photoIds(ids) }),
         place: this.relationPlace(c),
         details: detailsOf(rows),
       });
@@ -580,9 +603,10 @@ export class Repository {
     const byColumn = new Map<string, string[]>();
     for (const link of incoming)
       if (!ownTwins.has(link.column_id)) (byColumn.get(link.column_id) ?? byColumn.set(link.column_id, []).get(link.column_id)!).push(link.row_id);
-    for (const [columnId, ids] of byColumn) {
-      const c = this.column(columnId);
-      const rows = this.hydrate([...new Set(ids)].slice(0, limit));
+    for (const [columnId, links] of byColumn) {
+      const c = this.column(columnId),
+        ids = this.linkedIdsByTitle(links);
+      const rows = this.hydrate(ids.slice(0, limit));
       groups.push({
         columnId,
         name: c.name,
@@ -590,6 +614,7 @@ export class Repository {
         direction: "in",
         total: ids.length,
         rows,
+        ...(includePhotos && { photoIds: photoIds(ids) }),
         place: this.relationPlace(c),
         details: detailsOf(rows),
       });

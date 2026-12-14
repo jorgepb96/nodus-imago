@@ -11,7 +11,7 @@ const ENTITY_KINDS: DatabaseKind[] = ["sources", "works", "people", "events"];
 import type { Provenance, RecordRow } from "../../shared/imago";
 import { Button, Thumbnail } from "./ui";
 import { Cell } from "./Cell";
-import { LinkDetailsForm, LinkedRecords, linkSummary } from "./RelationTools";
+import { LinkDetailsForm, LinkedRecords, linkSummary, type OpenLinkedPhoto } from "./RelationTools";
 import { VisualTagsCell } from "./VisualTagsCell";
 import { isVisualTagsColumn } from "../../shared/visualTags";
 import { BlockOutline } from "./BlockOutline";
@@ -236,6 +236,7 @@ export function RecordFacts({
   onChanged,
   onOptionsChanged = onChanged,
   onOpenRecord,
+  onOpenLinkedPhoto,
   imageActions,
   onEditVisualTags,
 }: {
@@ -251,6 +252,7 @@ export function RecordFacts({
    * same refresh as a changed value). */
   onOptionsChanged?: () => void;
   onOpenRecord?: (rowId: string) => void;
+  onOpenLinkedPhoto?: OpenLinkedPhoto;
   /** Editors for image properties when the image viewer hosts the facts. */
   imageActions?: ImagePropertyActions;
   onEditVisualTags?: () => void;
@@ -286,52 +288,59 @@ export function RecordFacts({
   const hiddenProperties = properties.filter(
     (c) => c.type !== "title" && hiddenSet.has(c.id),
   );
-  const property = (c: DatabaseColumn) => (
-    <div className="record-property" key={c.id} data-tour={`record-prop-${c.type}`}>
-      <label>{c.name}</label>
-      <div>
-        {c.type === "relation" ? (
-          <RelationEditor
-            row={row}
-            detail={detail}
-            column={c}
-            perform={perform}
-            onChanged={onChanged}
-            onOpenRecord={onOpenRecord}
-          />
-        ) : imageActions && ["attachment", "files", "ai_image"].includes(c.type) ? (
-          <ImageProperty column={c} row={row} activeId={image?.id} actions={imageActions} />
-        ) : isVisualTagsColumn(c) ? (
-          <>
+  const property = (c: DatabaseColumn) => {
+    const visualTags = isVisualTagsColumn(c);
+    return (
+      <div className="record-property" key={c.id} data-tour={`record-prop-${c.type}`}>
+        {visualTags && onEditVisualTags ? (
+          <div className="record-property-heading">
+            <span>{c.name}</span>
+            <Button type="button" icon aria-label={t("Editar etiquetas")} data-tooltip={t("Editar etiquetas")} onClick={onEditVisualTags}>
+              <Pencil size={14} aria-hidden="true" />
+            </Button>
+          </div>
+        ) : <label>{c.name}</label>}
+        <div>
+          {c.type === "relation" ? (
+            <RelationEditor
+              row={row}
+              detail={detail}
+              column={c}
+              perform={perform}
+              onChanged={onChanged}
+              onOpenRecord={onOpenRecord}
+            />
+          ) : imageActions && ["attachment", "files", "ai_image"].includes(c.type) ? (
+            <ImageProperty column={c} row={row} activeId={image?.id} actions={imageActions} />
+          ) : visualTags ? (
             <VisualTagsCell column={c} value={row.cells[c.id] ?? null} tags={row.visualTags} />
-            {onEditVisualTags && <Button type="button" onClick={onEditVisualTags}>{t("Editar etiquetas")}</Button>}
-          </>
-        ) : (
-          <Cell
-            column={c}
-            value={row.cells[c.id] ?? null}
-            onOptionsChanged={onOptionsChanged}
-            onSave={(v) =>
-              perform(async () => {
-                await window.imago.call("setCell", {
-                  rowId: row.id,
-                  columnId: c.id,
-                  value: v,
-                });
-                onChanged();
-              })
-            }
-          />
-        )}
-        {c.type === "rich_text" && (
-          <BlockOutline rowId={row.id} columnId={c.id} />
-        )}
+          ) : (
+            <Cell
+              column={c}
+              value={row.cells[c.id] ?? null}
+              onOptionsChanged={onOptionsChanged}
+              onSave={(v) =>
+                perform(async () => {
+                  await window.imago.call("setCell", {
+                    rowId: row.id,
+                    columnId: c.id,
+                    value: v,
+                  });
+                  onChanged();
+                })
+              }
+            />
+          )}
+          {c.type === "rich_text" && (
+            <BlockOutline rowId={row.id} columnId={c.id} />
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
   return (
     <>
-      {entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} perform={perform} />}
+      {entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} onOpenLinkedPhoto={onOpenLinkedPhoto} perform={perform} />}
       <h2>{t("Propiedades")}</h2>
       <div className="record-properties" data-tour="record-properties">
         {shownProperties.map(property)}
@@ -348,7 +357,7 @@ export function RecordFacts({
           </div>
         </details>
       )}
-      {!entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} perform={perform} />}
+      {!entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} onOpenLinkedPhoto={onOpenLinkedPhoto} perform={perform} />}
       {!!provenance.length && (
         <details className="metadata provenance">
           <summary>{t("Procedencia de las propuestas")}</summary>
