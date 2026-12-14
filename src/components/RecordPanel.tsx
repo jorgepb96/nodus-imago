@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useRef } from "react";
 import {
   X,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   ImagePlus,
@@ -26,11 +27,11 @@ import {
   SquareSplitHorizontal,
 } from "lucide-react";
 import type { DatabaseDetail } from "../../shared/databases";
-import type { RecordRow } from "../../shared/imago";
+import type { RecordRow, RecordStripItem } from "../../shared/imago";
 import { Button, Thumbnail } from "./ui";
 import { RecordVariants } from "./RecordVariants";
 import { RecordFacts } from "./RecordFacts";
-import type { OpenLinkedPhoto } from "./RelationTools";
+import type { OpenLinkedRecord } from "./RelationTools";
 import type { Perform } from "./Properties";
 import { useT } from "../i18n";
 import { validCrop } from "../../shared/imageRotation";
@@ -43,6 +44,7 @@ export function RecordPanel({
   row,
   detail,
   onClose,
+  onBackToOrigin,
   onChanged,
   onOptionsChanged,
   onAttachImage,
@@ -52,7 +54,8 @@ export function RecordPanel({
   onWorkshop,
   onThenNow,
   onOpenRecord,
-  onOpenLinkedPhoto,
+  onOpenLinkedRecord,
+  onOpenStripRecord,
   onCompare,
   citation,
   perform,
@@ -67,6 +70,7 @@ export function RecordPanel({
   row: RecordRow;
   detail: DatabaseDetail;
   onClose: () => void;
+  onBackToOrigin?: () => void;
   onChanged: () => void;
   /** A select property's options were edited from one of its cells. */
   onOptionsChanged?: () => void;
@@ -80,15 +84,15 @@ export function RecordPanel({
   /** Compares this image with photographs of the same place today («Antes y ahora»). */
   onThenNow?: (assetId: string) => void;
   onOpenRecord?: (rowId: string) => void;
-  onOpenLinkedPhoto?: OpenLinkedPhoto;
+  onOpenLinkedRecord?: OpenLinkedRecord;
+  onOpenStripRecord?: (rowId: string) => void;
   onCompare?: (assetIds: string[]) => void;
   /** The database's citation template. */
   citation?: string;
   perform: Perform;
   /** Properties hidden in the table: listed apart, folded, after the rest. */
   hidden?: string[];
-  /** The records opened together (a point of the map): a strip of their
-   * images to move from one to another. */
+  /** The records opened together from a relation or a point on the map. */
   strip?: { label: string; items: RecordStripItem[] } | null;
   /** The panel over the whole window instead of at the side. */
   fullscreen?: boolean;
@@ -261,8 +265,13 @@ export function RecordPanel({
             </Button>
           </span>
         </header>
-        {strip && strip.items.length > 1 && strip.items.some((item) => item.id === row.id) && (
-          <RecordStrip strip={strip} current={row.id} onOpen={(id) => onOpenRecord?.(id)} />
+        {!viewer && !viewerOnly && strip && (onBackToOrigin || strip.items.length > 1) && strip.items.some((item) => item.id === row.id) && (
+          <RecordStrip
+            strip={strip}
+            current={row.id}
+            onOpen={(id) => (onOpenStripRecord ?? onOpenRecord)?.(id)}
+            onBackToOrigin={onBackToOrigin}
+          />
         )}
         <div className="record-tabs" role="tablist" aria-label={t("Secciones de la ficha")}>
           <button type="button" role="tab" aria-selected={tab === "record"} data-testid="record-tab-record" onClick={() => setTab("record")}>
@@ -394,6 +403,10 @@ export function RecordPanel({
               initialIndex={imageIndex}
               initialCrop={viewer === "crop"}
               onClose={() => (viewerOnly ? onClose() : setViewer(false))}
+              onBackToOrigin={onBackToOrigin && (() => {
+                setViewer(false);
+                onBackToOrigin();
+              })}
               onChanged={onChanged}
               onOptionsChanged={onOptionsChanged}
               onAttachImage={onAttachImage}
@@ -636,7 +649,7 @@ export function RecordPanel({
               onChanged={onChanged}
               onOptionsChanged={onOptionsChanged}
               onOpenRecord={onOpenRecord}
-              onOpenLinkedPhoto={onOpenLinkedPhoto}
+              onOpenLinkedRecord={onOpenLinkedRecord}
             />
           )}
         </div>
@@ -645,19 +658,18 @@ export function RecordPanel({
   );
 }
 
-/** A record opened with others (a point of the map). */
-export type RecordStripItem = { id: string; title: string; image: { id: string; revision?: string } | null };
-
 /** The images of the records opened together, in a row: the open one is
  * marked and kept in view; ← and → move to the previous or next one. */
 function RecordStrip({
   strip,
   current,
   onOpen,
+  onBackToOrigin,
 }: {
   strip: { label: string; items: RecordStripItem[] };
   current: string;
   onOpen: (id: string) => void;
+  onBackToOrigin?: () => void;
 }) {
   const t = useT(),
     list = useRef<HTMLDivElement>(null),
@@ -672,7 +684,13 @@ function RecordStrip({
   return (
     <nav className="record-strip" aria-label={strip.label} data-testid="record-strip">
       <div className="record-strip-head">
-        <span>{strip.label}</span>
+        {onBackToOrigin && (
+          <Button type="button" onClick={onBackToOrigin}>
+            <ArrowLeft size={14} aria-hidden="true" />
+            {t("Volver a la ficha de origen")}
+          </Button>
+        )}
+        <span className="record-strip-label" title={strip.label}>{strip.label}</span>
         <span className="record-strip-count">
           {at + 1} / {strip.items.length}
         </span>

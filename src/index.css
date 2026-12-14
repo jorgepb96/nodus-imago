@@ -2152,6 +2152,25 @@ thead th:last-child {
 .cell-input:focus {
   background: var(--panel);
 }
+.cell-link-row:has(> .cell-open-link) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: start;
+}
+.cell-link-row:has(> .cell-open-link) .cell-input {
+  min-width: 0;
+}
+.cell-link-row:has(> .cell-open-link) > .computed {
+  overflow-wrap: anywhere;
+}
+.cell-link-row > .cell-open-link {
+  color: var(--accent-ink);
+}
+.cell-link-error {
+  grid-column: 1 / -1;
+  color: var(--text);
+}
 .cell-images {
   display: flex;
   align-items: center;
@@ -3691,6 +3710,9 @@ thead th:last-child {
   max-width: 70%;
   text-align: right;
   overflow-wrap: anywhere;
+}
+.import-reference-paths {
+  white-space: pre-line;
 }
 .metadata p {
   margin-top: 10px;
@@ -7705,10 +7727,6 @@ body.resizing-column * {
   font-size: 12px;
   line-height: 1.5;
 }
-/* Controls shown only on hover stay visible while a tutorial points at them. */
-body:has(.tour-layer.is-tutorial) .record-image-tools {
-  opacity: 1;
-}
 @media (prefers-reduced-motion: reduce) {
   .tour-layer.is-tutorial .tour-spotlight {
     animation: none;
@@ -8220,9 +8238,7 @@ body:has(.tour-layer.is-tutorial) .record-image-tools {
 .record-image { position: relative; }
 .record-image-open { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .record-image-open:disabled { cursor: default; }
-/* Turning and opening the image, over its lower right corner on hover. */
-.record-image-tools { position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px; opacity: 0; transition: opacity .15s; }
-.record-image:hover .record-image-tools, .record-image:focus-within .record-image-tools { opacity: 1; }
+.record-image-tools { position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px; }
 .record-image-hint { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; font-size: 11.5px; color: white; background: #000a; cursor: zoom-in; }
 .record-image-turn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; color: white; background: #000a; }
 .record-image-turn:hover, .record-image-hint:hover { background: #000d; }
@@ -9887,9 +9903,12 @@ tr:hover .ai-cell-button,
   font-size: 11px;
   color: var(--muted);
 }
-.record-strip-head > span:first-child {
+.record-strip-label {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
 }
 .record-strip-count {
@@ -12229,7 +12248,8 @@ body:has(.cell-selection-bar) .toast.has-action { bottom: 76px; }
   padding: 1px 0;
   list-style: none;
 }
-.viewer-strip-field {
+.viewer-strip-field,
+.viewer-strip-field-editable .criteria-select-trigger {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -12238,6 +12258,27 @@ body:has(.cell-selection-bar) .toast.has-action { bottom: 76px; }
   border-radius: 6px;
   background: #ffffff08;
   white-space: nowrap;
+}
+.viewer-strip-field-editable .criteria-select-trigger {
+  width: auto;
+  height: auto;
+  min-height: 23px;
+  color: #d4d4d8;
+}
+.viewer-strip-field-editable .criteria-select-trigger:hover,
+.viewer-strip-field-editable .criteria-select-trigger[aria-expanded="true"] {
+  background: #ffffff14;
+}
+.viewer-strip-field-editable .criteria-select-trigger:focus-visible {
+  outline-offset: -2px;
+}
+.viewer-strip-field-editable[aria-busy="true"] .criteria-select-trigger {
+  cursor: progress;
+}
+.viewer-strip-trigger-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .viewer-strip-field-name,
 .viewer-strip-field-value {
@@ -12339,7 +12380,8 @@ body:has(.cell-selection-bar) .toast.has-action { bottom: 76px; }
   font-size: 12px;
 }
 .viewer-strip-empty button { color: var(--accent-ink); text-decoration: underline; }
-.viewer-strip-head button {
+.viewer-strip-navigation > button,
+.viewer-strip-actions > .viewer-strip-options {
   display: grid;
   place-items: center;
   width: 28px;
@@ -12347,10 +12389,11 @@ body:has(.cell-selection-bar) .toast.has-action { bottom: 76px; }
   border-radius: 6px;
   color: #d4d4d8;
 }
-.viewer-strip-head button:hover:not(:disabled) {
+.viewer-strip-navigation > button:hover:not(:disabled),
+.viewer-strip-actions > .viewer-strip-options:hover:not(:disabled) {
   background: #ffffff14;
 }
-.viewer-strip-head button:disabled {
+.viewer-strip-navigation > button:disabled {
   opacity: 0.35;
 }
 .viewer-strip-head .viewer-strip-options {

@@ -823,12 +823,13 @@ try {
         shell.openExternal = async url => { global.__auditOpenedExternal.push(url); };
       });
       assert.equal(await record.locator(".markdown-view a").count(), 1);
+      await record.getByRole("button", { name: "Abrir en el navegador", exact: true }).click();
       await record.locator(".markdown-view").getByRole("link", { name: "Fuente", exact: true }).click();
-      await poll(async () => (await app.evaluate(() => global.__auditOpenedExternal)).length === 1);
+      await poll(async () => (await app.evaluate(() => global.__auditOpenedExternal)).length === 2);
       assert.deepEqual(await app.evaluate(({ shell }) => {
         shell.openExternal = global.__auditOriginalExternal;
         return global.__auditOpenedExternal;
-      }), ["https://example.org/source"]);
+      }), ["https://example.org/archive", "https://example.org/source"]);
       const relations = record
         .locator(".record-property")
         .filter({ hasText: "Relacionado" });

@@ -6,6 +6,7 @@ import { Archive } from "./archive";
 import { Images, isImage } from "./images";
 import { parseCsv } from "../../shared/csvParser";
 import { buildCsvImportPlan } from "../../shared/databaseCsv";
+import { decodeNotionFileReferences } from "../../shared/notionAttachments";
 
 // Adapted from Nodus notionZipImport: bounded archive, CSV type detection,
 // Notion ID suffix removal, path-safe attachment resolution.
@@ -34,61 +35,72 @@ export async function importNotion(
         .basename(entry, ".csv")
         .replace(/(?:\s+|_)[0-9a-f]{32}$/i, "")
         .trim();
+      const directory = path.posix.dirname(entry);
+      const imageReferences = (cell: string | undefined) => {
+        if (!cell?.trim()) return [];
+        return decodeNotionFileReferences(cell).map((reference) => {
+          if (!reference) return null;
+          const resolved = path.posix.normalize(path.posix.join(directory, reference));
+          return zip.entries.has(resolved) && isImage(resolved) ? resolved : null;
+        });
+      };
+      // When all values in a property resolve to images, import the property
+      // as attachments. Mixed cells keep their text and any unresolved paths.
+      const imageColumns = new Set<number>();
+      const types = plan.suggestedTypes.map((type, column) => {
+        if (type === "title") return type;
+        let hasImages = false;
+        const allImages = plan.rows.every((row) => {
+          const references = imageReferences(row[column]);
+          if (!references.length) return true;
+          hasImages = true;
+          return references.every((reference) => reference !== null);
+        });
+        if (!hasImages || !allImages) return type;
+        imageColumns.add(column);
+        return "attachment";
+      });
       const detail = repo.importCsv(
         name,
         plan.headers,
-        plan.suggestedTypes,
-        plan.rows,
+        types,
+        plan.rows.map((row) => row.map((cell, column) => imageColumns.has(column) ? "" : cell)),
       );
       created.push(detail.database.id);
       databases++;
       const rows = repo.db
         .prepare("SELECT id FROM db_rows WHERE database_id=? ORDER BY position")
         .all(detail.database.id) as { id: string }[];
-      let attachmentColumn = detail.columns.find(
-        (c) => c.type === "attachment",
+      let fallbackAttachment = detail.columns.find(
+        (c, column) => c.type === "attachment" && !imageColumns.has(column),
       );
-      for (let i = 0; i < plan.rows.length; i++)
-        for (const cell of plan.rows[i]) {
-          // Notion CSV attachment paths are comma-separated, URL-encoded relative paths.
-          for (const reference of cell.split(/,\s*/)) {
-            let decoded: string;
-            try {
-              decoded = decodeURIComponent(reference.trim());
-            } catch {
-              continue;
-            }
-            const resolved = path.posix.normalize(
-              path.posix.join(path.posix.dirname(entry), decoded),
-            );
-            if (
-              !decoded ||
-              /^(https?:|data:|file:)/i.test(decoded) ||
-              !zip.entries.has(resolved) ||
-              !isImage(resolved)
-            )
-              continue;
-            attachmentColumn ??= repo.addColumn(
-              detail.database.id,
-              "Imágenes",
-              "attachment",
-            );
+      for (const [index, row] of plan.rows.entries())
+        for (const [column, cell] of row.entries()) {
+          for (const resolved of imageReferences(cell)) {
+            if (!resolved) continue;
+            const attachmentColumn = imageColumns.has(column)
+              ? detail.columns[column]
+              : (fallbackAttachment ??= repo.addColumn(detail.database.id, "Imágenes", "attachment"));
             const target = path.join(
               staging,
               uuid() + path.posix.extname(resolved),
             );
             await zip.extract(resolved, target);
-            await images.importOne(
+            const imported = await images.importOne(
               {
                 databaseId: detail.database.id,
                 columnId: attachmentColumn.id,
                 storage: "copy",
                 createUnmatched: false,
-                files: [{ path: target, rowId: rows[i].id }],
+                files: [{
+                  path: target,
+                  rowId: rows[index].id,
+                  originalName: path.posix.basename(resolved),
+                }],
               },
               0,
             );
-            attachments++;
+            if (imported === "imported") attachments++;
           }
         }
     }

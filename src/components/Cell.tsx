@@ -1,11 +1,12 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { Check, GripVertical, Info, Loader2, MoreHorizontal, Trash2, X } from "lucide-react";
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Check, ExternalLink, GripVertical, Info, Loader2, MoreHorizontal, Trash2, X } from "lucide-react";
 import {
   decodeMultiSelect,
   encodeMultiSelect,
   decodeCheckbox,
 } from "../../shared/databases";
 import { decodeDatabaseDate } from "../../shared/databaseProperties";
+import { externalHttpsUrl } from "../../shared/externalLinks";
 import type { DatabaseColumn, DatabaseSelectOption } from "../../shared/databases";
 import { useLanguage, useT } from "../i18n";
 import { MarkdownView } from "./MarkdownView";
@@ -25,6 +26,7 @@ import { Button, Modal } from "./ui";
 
 /** Table text cells that open the expanded editor on click, as in Notion. */
 const EXPANDABLE_TYPES = ["title", "text", "rich_text", "ai"];
+const LINK_TYPES = new Set([...EXPANDABLE_TYPES, "url", "formula", "rollup"]);
 export function Cell({
   column,
   value,
@@ -46,7 +48,8 @@ export function Cell({
   const [draft, setDraft] = useState(value ?? ""),
     [busy, setBusy] = useState(false),
     [preview, setPreview] = useState(false),
-    [expanded, setExpanded] = useState<Element | null>(null);
+    [expanded, setExpanded] = useState<Element | null>(null),
+    [failedLink, setFailedLink] = useState<string | null>(null);
   const t = useT(),
     textareaRef = useRef<HTMLTextAreaElement>(null),
     expandedOpen = useRef(false);
@@ -65,6 +68,35 @@ export function Cell({
     } finally {
       setBusy(false);
     }
+  };
+  const withLink = (editor: ReactNode, text = draft) => {
+    if (!LINK_TYPES.has(column.type)) return editor;
+    const url = /^https:\/\//i.test(text.trim()) ? externalHttpsUrl(text) : null;
+    return (
+      <div className="cell-link-row">
+        {editor}
+        {url && (
+          <Button
+            type="button"
+            icon
+            className="cell-open-link"
+            aria-label={t("Abrir en el navegador")}
+            data-tooltip={t("Abrir en el navegador")}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              setFailedLink(null);
+              void window.imago.call("openExternalLink", { url }).catch(() => setFailedLink(url));
+            }}
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+          </Button>
+        )}
+        {url && failedLink === url && (
+          <small className="cell-link-error" role="alert">{t("No se pudo abrir el enlace.")}</small>
+        )}
+      </div>
+    );
   };
   if (["attachment", "files"].includes(column.type))
     return <span className="muted">{t("Imágenes")}</span>;
@@ -121,7 +153,7 @@ export function Cell({
       "ai_image",
     ].includes(column.type)
   )
-    return <span className="computed">{value ?? "—"}</span>;
+    return withLink(<span className="computed">{value ?? "—"}</span>, value ?? "");
   if (column.type === "date")
     return (
       <input
@@ -145,7 +177,7 @@ export function Cell({
       />
     );
   if (!compact && column.type === "rich_text")
-    return <RichTextEditor name={column.name} value={value} onSave={onSave} />;
+    return withLink(<RichTextEditor name={column.name} value={value} onSave={onSave} />, value ?? "");
   const displayed = draft;
   const props = {
     className: "cell-input",
@@ -192,7 +224,7 @@ export function Cell({
         );
       });
     };
-    return (
+    return withLink(
       <div className="markdown-cell">
         {column.type === "rich_text" && (
           <div
@@ -281,24 +313,26 @@ export function Cell({
         ) : (
           <textarea {...props} ref={textareaRef} rows={3} />
         )}
-      </div>
+      </div>,
     );
   }
   if (compact && !wrap && EXPANDABLE_TYPES.includes(column.type))
     return (
       <>
-        <input
-          {...props}
-          type="text"
-          onMouseDown={(event) => {
-            // A click opens the whole text over the cell; keyboard focus (Tab)
-            // still edits in place.
-            if (event.button !== 0 || busy) return;
-            event.preventDefault();
-            expandedOpen.current = true;
-            setExpanded(event.currentTarget.closest("td") ?? event.currentTarget);
-          }}
-        />
+        {withLink(
+          <input
+            {...props}
+            type="text"
+            onMouseDown={(event) => {
+              // A click opens the whole text over the cell; keyboard focus (Tab)
+              // still edits in place.
+              if (event.button !== 0 || busy) return;
+              event.preventDefault();
+              expandedOpen.current = true;
+              setExpanded(event.currentTarget.closest("td") ?? event.currentTarget);
+            }}
+          />,
+        )}
         {expanded && (
           <TextCellPopover
             anchor={expanded}
@@ -311,7 +345,7 @@ export function Cell({
       </>
     );
   if (wrap && !["number", "time"].includes(column.type))
-    return (
+    return withLink(
       <textarea
         {...props}
         className="cell-input cell-wrap"
@@ -323,9 +357,9 @@ export function Cell({
             e.currentTarget.blur();
           }
         }}
-      />
+      />,
     );
-  return (
+  return withLink(
     <input
       {...props}
       type={
@@ -335,7 +369,7 @@ export function Cell({
             ? "time"
             : "text"
       }
-    />
+    />,
   );
 }
 
