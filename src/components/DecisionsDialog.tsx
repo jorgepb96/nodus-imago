@@ -265,11 +265,27 @@ function DecisionsEditor({
   const chain = () => editor.chain().focus();
   return (
     <div className="decisions">
-      <p className="muted decisions-intro">
-        {t(
-          "Anota los criterios con los que se codifica y describe esta base de datos: qué cuenta en cada categoría, cómo se resuelven los casos dudosos, qué se dejó fuera y por qué. La IA conectada por MCP las lee al consultar esta base de datos y sigue los mismos criterios.",
-        )}
-      </p>
+      <div className="decisions-topline">
+        <p className="muted decisions-intro">
+          {t(
+            "Anota los criterios con los que se codifica y describe esta base de datos: qué cuenta en cada categoría, cómo se resuelven los casos dudosos, qué se dejó fuera y por qué. La IA conectada por MCP las lee al consultar esta base de datos y sigue los mismos criterios.",
+          )}
+        </p>
+        <div className="decisions-modes segmented" role="group" aria-label={t("Modo")}>
+          <button type="button" aria-pressed={mode === "edit"} onClick={() => switchTo("edit")}>
+            <NotebookPen size={14} />
+            {t("Editar")}
+          </button>
+          <button type="button" aria-pressed={mode === "source"} onClick={() => switchTo("source")}>
+            <FileCode2 size={14} />
+            Markdown
+          </button>
+          <button type="button" aria-pressed={mode === "preview"} onClick={() => switchTo("preview")}>
+            <Eye size={14} />
+            {t("Vista previa")}
+          </button>
+        </div>
+      </div>
       <div className="decisions-layout">
         <nav className="decisions-outline" aria-label={t("Índice de decisiones")}>
           <Button primary onMouseDown={(e) => e.preventDefault()} onClick={addDecision}>
@@ -317,20 +333,6 @@ function DecisionsEditor({
             <span className="toolbar-group">
               {tool("Deshacer", <Undo2 size={15} />, false, () => chain().undo().run(), !editor.can().undo())}
               {tool("Rehacer", <Redo2 size={15} />, false, () => chain().redo().run(), !editor.can().redo())}
-            </span>
-            <span className="decisions-modes" role="group" aria-label={t("Modo")}>
-              <button type="button" aria-pressed={mode === "edit"} onClick={() => switchTo("edit")}>
-                <NotebookPen size={14} />
-                {t("Editar")}
-              </button>
-              <button type="button" aria-pressed={mode === "source"} onClick={() => switchTo("source")}>
-                <FileCode2 size={14} />
-                Markdown
-              </button>
-              <button type="button" aria-pressed={mode === "preview"} onClick={() => switchTo("preview")}>
-                <Eye size={14} />
-                {t("Vista previa")}
-              </button>
             </span>
           </div>
           {linkDraft !== null && (

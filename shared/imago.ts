@@ -414,6 +414,7 @@ export type Commands = {
   modelPreparation: { input: void; result: ModelPreparation };
   prepareModels: { input: { consent: true }; result: string | null };
   openExternalLink: { input: { url: string }; result: void };
+  latestCitation: { input: void; result: { doi: string; version: string; year: string } | null };
   /** Notices published between releases (see docs/announcements.md). */
   announcementsList: { input: void; result: import("./announcements").AnnouncementsState };
   announcementsMarkRead: { input: { id: string }; result: import("./announcements").AnnouncementsState };

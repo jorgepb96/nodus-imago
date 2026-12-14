@@ -34,6 +34,40 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.18.1",
+    date: "2026-12-14",
+    highlights: [
+      {
+        scope: "analysis",
+        category: "fix",
+        es: "Estadísticas deja de pedir páginas de registros en bucle cuando está activada la carga continua. El gráfico permanece visible mientras se recalcula.",
+        en: "Statistics no longer load pages of records in a loop when continuous loading is enabled. The chart stays visible while it recalculates.",
+        fr: "Les statistiques cessent de charger des pages de fiches en boucle lorsque le chargement continu est activé. Le graphique reste visible pendant le recalcul.",
+      },
+      {
+        scope: "general",
+        category: "fix",
+        es: "«Instalar y reiniciar» queda bloqueado desde el primer clic en la barra y en Ajustes. Si la instalación falla, puedes reintentar.",
+        en: "“Install and restart” stays disabled after the first click in the banner and in Settings. You can retry if installation fails.",
+        fr: "« Installer et redémarrer » reste désactivé après le premier clic dans le bandeau et dans les paramètres. Vous pouvez réessayer si l’installation échoue.",
+      },
+      {
+        scope: "publish",
+        category: "new",
+        es: "Pulsa IMAGO en la cabecera para ver el DOI de la última versión archivada, copiar la cita y abrir los repositorios de Nodus Imago, Nodus Research y Nodus for Zotero.",
+        en: "Click IMAGO in the header to see the latest archived release’s DOI, copy its citation and open the Nodus Imago, Nodus Research and Nodus for Zotero repositories.",
+        fr: "Cliquez sur IMAGO dans l’en-tête pour voir le DOI de la dernière version archivée, copier sa référence et ouvrir les dépôts de Nodus Imago, Nodus Research et Nodus for Zotero.",
+      },
+      {
+        scope: "catalogue",
+        category: "enhancement",
+        es: "En el cuaderno de decisiones, «Editar», «Markdown» y «Vista previa» están arriba y la barra de formato ocupa una sola fila.",
+        en: "In the decisions notebook, Edit, Markdown and Preview are at the top, and the formatting toolbar fits on one row.",
+        fr: "Dans le carnet de décisions, « Modifier », « Markdown » et « Aperçu » figurent en haut, et la barre de mise en forme tient sur une seule ligne.",
+      },
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-14",
     highlights: [

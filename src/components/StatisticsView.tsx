@@ -523,7 +523,7 @@ export function StatisticsView({
             </div>
           )
         ) : (
-          <div className={"stats-result stat-viz" + (loading ? " is-loading" : "")} aria-busy={loading}>
+          <div className="stats-result stat-viz" aria-busy={loading}>
             <ActiveFilters detail={detail} search={search} records={result.records} />
             <ResultView result={result} spec={spec} name={name} />
             {table && (

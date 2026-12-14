@@ -125,6 +125,7 @@ try {
   await poll(async () => (await total()) === 6, "main table again");
   checks.push("Data source: the gallery and the map take a saved view's records, the table and saved views keep their own, back to the main table");
 
+  await page.getByTestId("continuous-toggle").click();
   await app.evaluate(({ ipcMain }) => {
     const handler = ipcMain._invokeHandlers.get("imago:call");
     const requests = [];
@@ -134,9 +135,16 @@ try {
     ipcMain.handle("imago:call", async (event, command, input) => {
       if (command === "timelineCandidates" || command === "statisticCompute") requests.push(command);
       if (command === "timelineCandidates") await dates;
-      return handler(event, command, input);
+      const result = await handler(event, command, input);
+      // Simulate a result with more rows than fit in a continuous window.
+      if (command === "search" && globalThis.statsLargeCollection) {
+        globalThis.statsPageRequests.push(input);
+        return { ...result, total: 520 };
+      }
+      return result;
     });
     globalThis.statsRequests = requests;
+    globalThis.statsPageRequests = [];
     globalThis.restoreStatsHandler = () => {
       releaseDates();
       ipcMain.removeHandler("imago:call");
@@ -155,9 +163,41 @@ try {
   await statistics.getByRole("option", { name: "Lugar", exact: true }).click();
   await statistics.locator(".stats-result .bar-label").getByText("Granada", { exact: true }).waitFor();
   assert.equal(await app.evaluate(() => globalThis.statsRequests.filter((command) => command === "statisticCompute").length), 2);
-  await app.evaluate(() => globalThis.restoreStatsHandler());
+  await app.evaluate(({ BrowserWindow }) => {
+    globalThis.statsLargeCollection = true;
+    BrowserWindow.getAllWindows()[0].webContents.send("imago:changed", "data");
+  });
+  await poll(async () => (await total()) === 520, "larger collection count in Statistics");
+  assert.equal(await page.getByTestId("rows-more").count(), 0);
+  assert.equal(await page.getByTestId("rows-earlier").count(), 0);
+  assert.deepEqual(await app.evaluate(() => globalThis.statsPageRequests.map(({ offset, limit }) => ({ offset, limit }))), [
+    { offset: 0, limit: 100 },
+  ]);
+  assert.equal(await statistics.locator(".stats-result .bar-label").getByText("Granada", { exact: true }).isVisible(), true);
+  await app.evaluate(({ BrowserWindow }) => {
+    globalThis.restoreStatsHandler();
+    BrowserWindow.getAllWindows()[0].webContents.send("imago:changed", "data");
+  });
+  await poll(async () => (await total()) === 6, "original collection count restored");
   await tab("Tabla").click();
-  checks.push("Statistics open before date discovery finishes and reuse the result when selecting a previous property");
+  await page.getByTestId("continuous-toggle").click();
+  checks.push("Statistics open before date discovery, reuse results and never paginate records in continuous mode");
+
+  await page.locator('[data-tour="db-decisions"]').click();
+  const decisions = page.getByRole("dialog", { name: /Decisiones metodológicas/ }),
+    mode = decisions.getByRole("group", { name: "Modo" }),
+    format = decisions.getByRole("toolbar", { name: "Formato" });
+  await format.waitFor();
+  assert.ok((await mode.boundingBox()).y < (await format.boundingBox()).y);
+  assert.equal(await format.getByRole("button").evaluateAll((buttons) =>
+    new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size,
+  ), 1);
+  await mode.getByRole("button", { name: "Markdown" }).click();
+  await decisions.locator("textarea.decisions-source").waitFor();
+  await mode.getByRole("button", { name: "Vista previa" }).click();
+  await decisions.getByText("Aún no hay decisiones anotadas.").waitFor();
+  await decisions.getByRole("button", { name: "Cerrar", exact: true }).click();
+  checks.push("Decision modes sit above the single-row formatting toolbar and switch the document view");
 
   // Featuring a saved view: the database opens in it.
   await (await menuFor("Granada")).getByTestId("view-feature").click();

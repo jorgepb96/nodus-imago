@@ -679,6 +679,25 @@ app.whenReady().then(async () => {
       )
         throw new Error("Origen IPC no autorizado.");
       const safe = validateCommand(command, input);
+      if (command === "latestCitation") {
+        const response = await fetch("https://zenodo.org/api/records/24290615/versions/latest", {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!response.ok) return null;
+        const record = await response.json(),
+          doi = record?.doi,
+          version = record?.metadata?.version,
+          date = record?.metadata?.publication_date;
+        if (
+          record?.conceptdoi !== "10.5281/zenodo.24290615" ||
+          typeof doi !== "string" || !/^10\.5281\/zenodo\.\d+$/.test(doi) ||
+          typeof version !== "string" || !/^v?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version) ||
+          typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+        )
+          return null;
+        return { doi, version: version.replace(/^v/, ""), year: date.slice(0, 4) };
+      }
       if (command === "openExternalLink") {
         const url = externalHttpsUrl((safe as { url: string }).url);
         if (!url) throw new Error("Solo se permiten enlaces HTTPS válidos.");
