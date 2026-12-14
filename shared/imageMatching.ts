@@ -7,6 +7,9 @@ import {
   codeTemplateToRegex,
 } from "./databaseBulk";
 import type { BulkRowRef } from "./databaseBulk";
+
+export const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp", "heic", "heif"];
+
 export function matchImages(
   files: { token: string; name: string }[],
   rows: BulkRowRef[],

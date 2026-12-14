@@ -126,7 +126,7 @@ test("trends by decade with series, and numeric summaries", () => {
   assert.equal(n.histogram.reduce((a, b) => a + b.count, 0), 5);
 });
 
-test("statistics are saved per database and computed over the selected records", async () => {
+test("statistics are saved per database and computed over the selected records", async (context) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "imago-stats-")),
     repo = new Repository(root);
   try {
@@ -173,6 +173,18 @@ test("statistics are saved per database and computed over the selected records",
       ],
     });
     assert.equal(stats.timeline(d.database.id, sevilla, year.id).items.length, 2);
+    const hydrate = context.mock.method(repo, "hydrate", () => {
+      throw new Error("Frequency and date discovery should not load full records");
+    });
+    const selected = stats.compute(d.database.id, sevilla, { kind: "frequency", columnId: themes.id });
+    assert.equal(selected.kind, "frequency");
+    if (selected.kind === "frequency") {
+      assert.equal(selected.records, 2);
+      assert.equal(selected.empty, 1);
+      assert.deepEqual(selected.categories.map(({ label, count }) => [label, count]), [["Calles", 1], ["Fiestas", 1]]);
+    }
+    assert.equal(stats.yearCandidates(d.database.id)[0].columnId, year.id);
+    hydrate.mock.restore();
     stats.delete(saved.id);
     assert.equal(stats.list(d.database.id).length, 1);
     // Deleting the database removes its statistics.

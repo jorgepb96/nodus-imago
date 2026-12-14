@@ -9,6 +9,7 @@ import { columnTypeDef, decodeMultiSelect, type DatabaseColumn, type DatabaseCol
 import type { RecordRow, SearchInput } from "../../shared/imago";
 import { useT } from "../i18n";
 import { CriteriaPopover } from "./CriteriaSelect";
+import type { Perform } from "./Properties";
 import { ViewerStripFields } from "./ViewerStripFields";
 import { Thumbnail } from "./ui";
 
@@ -153,6 +154,8 @@ export function ViewerStrip({
   items,
   row,
   columns,
+  perform,
+  onChanged,
   currentAssetId,
   queued,
   filters,
@@ -170,6 +173,8 @@ export function ViewerStrip({
   items: BrowseItem[];
   row: RecordRow;
   columns: DatabaseColumn[];
+  perform: Perform;
+  onChanged: () => void;
   currentAssetId: string | undefined;
   /** Images waiting in an AI tag queue or being analysed. */
   queued?: ReadonlySet<string>;
@@ -278,7 +283,9 @@ export function ViewerStrip({
           </button>
         </div>
         <div className="viewer-strip-actions">
-          {pinned.length > 0 && <ViewerStripFields fields={pinned} row={row} showNames={showFieldNames} />}
+          {pinned.length > 0 && (
+            <ViewerStripFields fields={pinned} row={row} showNames={showFieldNames} perform={perform} onChanged={onChanged} />
+          )}
           <button
             type="button"
             ref={optionsTrigger}

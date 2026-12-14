@@ -27,6 +27,7 @@ export type MapRecord = {
   /** Placed by a heritage element (its own coordinates or its whole's). */
   placement?: { optionId: string; inherited: boolean } | null;
 };
+export type RecordStripItem = Pick<MapRecord, "id" | "title" | "image">;
 export type MapRecordsInput = {
   databaseId: string;
   /** A location property, or a heritage property (records at their elements). */
@@ -505,6 +506,8 @@ export type Commands = {
       rows: RecordRow[];
       /** All linked rows with photographs, in the group's order, when requested. */
       photoIds?: string[];
+      /** All linked records, with their primary thumbnails, when requested. */
+      stripItems?: RecordStripItem[];
       /** Whether the links record page, figure and caption. */
       place: boolean;
       /** What each link records, by the other record's id. */

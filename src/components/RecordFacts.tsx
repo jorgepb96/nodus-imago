@@ -11,9 +11,10 @@ const ENTITY_KINDS: DatabaseKind[] = ["sources", "works", "people", "events"];
 import type { Provenance, RecordRow } from "../../shared/imago";
 import { Button, Thumbnail } from "./ui";
 import { Cell } from "./Cell";
-import { LinkDetailsForm, LinkedRecords, linkSummary, type OpenLinkedPhoto } from "./RelationTools";
+import { LinkDetailsForm, LinkedRecords, linkSummary, type OpenLinkedRecord } from "./RelationTools";
 import { VisualTagsCell } from "./VisualTagsCell";
 import { isVisualTagsColumn } from "../../shared/visualTags";
+import { legacyNotionImagePaths } from "../../shared/notionAttachments";
 import { BlockOutline } from "./BlockOutline";
 import type { Perform } from "./Properties";
 import { useT } from "../i18n";
@@ -236,7 +237,7 @@ export function RecordFacts({
   onChanged,
   onOptionsChanged = onChanged,
   onOpenRecord,
-  onOpenLinkedPhoto,
+  onOpenLinkedRecord,
   imageActions,
   onEditVisualTags,
 }: {
@@ -252,7 +253,7 @@ export function RecordFacts({
    * same refresh as a changed value). */
   onOptionsChanged?: () => void;
   onOpenRecord?: (rowId: string) => void;
-  onOpenLinkedPhoto?: OpenLinkedPhoto;
+  onOpenLinkedRecord?: OpenLinkedRecord;
   /** Editors for image properties when the image viewer hosts the facts. */
   imageActions?: ImagePropertyActions;
   onEditVisualTags?: () => void;
@@ -282,10 +283,16 @@ export function RecordFacts({
   const properties = imageActions ? detail.columns : detail.columns.filter(
     (c) => !["attachment", "files"].includes(c.type),
   );
-  const shownProperties = properties.filter(
+  const importReferences = new Map<string, { name: string; paths: string[] }>();
+  for (const column of properties) {
+    const paths = legacyNotionImagePaths(column, row.databaseName, row.cells[column.id]);
+    if (paths.length) importReferences.set(column.id, { name: column.name, paths });
+  }
+  const catalogueProperties = properties.filter((column) => !importReferences.has(column.id));
+  const shownProperties = catalogueProperties.filter(
     (c) => c.type === "title" || !hiddenSet.has(c.id),
   );
-  const hiddenProperties = properties.filter(
+  const hiddenProperties = catalogueProperties.filter(
     (c) => c.type !== "title" && hiddenSet.has(c.id),
   );
   const property = (c: DatabaseColumn) => {
@@ -340,7 +347,7 @@ export function RecordFacts({
   };
   return (
     <>
-      {entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} onOpenLinkedPhoto={onOpenLinkedPhoto} perform={perform} />}
+      {entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} onOpenLinkedRecord={onOpenLinkedRecord} perform={perform} />}
       <h2>{t("Propiedades")}</h2>
       <div className="record-properties" data-tour="record-properties">
         {shownProperties.map(property)}
@@ -357,7 +364,18 @@ export function RecordFacts({
           </div>
         </details>
       )}
-      {!entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} onOpenLinkedPhoto={onOpenLinkedPhoto} perform={perform} />}
+      {!entity && <LinkedRecords row={row} onOpenRecord={onOpenRecord} onOpenLinkedRecord={onOpenLinkedRecord} perform={perform} />}
+      {!!importReferences.size && (
+        <details className="metadata import-references">
+          <summary>{t("Referencias de importación")}</summary>
+          {[...importReferences].map(([id, { name, paths }]) => (
+            <div className="row" key={id}>
+              <span>{name}</span>
+              <span className="import-reference-paths">{paths.join("\n")}</span>
+            </div>
+          ))}
+        </details>
+      )}
       {!!provenance.length && (
         <details className="metadata provenance">
           <summary>{t("Procedencia de las propuestas")}</summary>

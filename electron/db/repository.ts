@@ -30,6 +30,7 @@ import type {
 import { DATABASE_TEMPLATES, LINK_FIELDS, cleanLinkDetails, relationHasPlace } from "../../shared/databases";
 import { databaseCellStorage } from "../../shared/databaseCellStorage";
 import { cellIsWritable } from "../../shared/cellClipboard";
+import { legacyNotionImagePaths } from "../../shared/notionAttachments";
 import { exportCellText, linkSearchText } from "../../shared/databaseExport";
 import {
   splitMultiValue,
@@ -53,6 +54,7 @@ import type {
   HistoryScope,
   HistoryStep,
   RecordRow,
+  RecordStripItem,
   SearchInput,
   Settings,
   MapRecord,
@@ -534,15 +536,29 @@ export class Repository {
    * natural order so FG002 precedes FG010, like table sorts. Links with the
    * same title keep the relation's order.
    */
-  private linkedIdsByTitle(ids: string[]): string[] {
-    const unique = [...new Set(ids)];
-    if (unique.length < 2) return unique;
-    return (this.db.prepare(
-      `SELECT r.id FROM json_each(?) linked JOIN db_rows r ON r.id=linked.value
+  private linkedItemsByTitle(ids: string[], includePhotos: boolean): RecordStripItem[] {
+    if (!ids.length) return [];
+    const imageJoin = includePhotos
+      ? `LEFT JOIN image_assets a ON a.id=(
+           SELECT id FROM image_assets WHERE database_id=r.database_id AND row_id=r.id ORDER BY position,created_at LIMIT 1
+         )`
+      : "";
+    const title = "coalesce(NULLIF(t.value_text,''),substr(r.id,1,8))";
+    const items = this.db.prepare(
+      `SELECT r.id,${title} title${includePhotos ? ",a.id imageId,a.metadata_json metadata" : ""}
+       FROM json_each(?) linked JOIN db_rows r ON r.id=linked.value
        LEFT JOIN db_columns k ON k.database_id=r.database_id AND k.type='title'
        LEFT JOIN db_cells t ON t.row_id=r.id AND t.column_id=k.id
-       ORDER BY imago_sort_text(coalesce(NULLIF(t.value_text,''),substr(r.id,1,8))), linked.key`,
-    ).all(JSON.stringify(unique)) as { id: string }[]).map(({ id }) => id);
+       ${imageJoin}
+       ORDER BY imago_sort_text(${title}), linked.key`,
+    ).all(JSON.stringify([...new Set(ids)])) as {
+      id: string; title: string; imageId?: string | null; metadata?: string | null;
+    }[];
+    return items.map(({ id, title, imageId, metadata }) => ({
+      id,
+      title,
+      image: imageId ? { id: imageId, revision: assetRevision(metadata) } : null,
+    }));
   }
   /**
    * The records linked with one record, by property: those its relations
@@ -562,6 +578,7 @@ export class Repository {
       total: number;
       rows: RecordRow[];
       photoIds?: string[];
+      stripItems?: RecordStripItem[];
       /** Whether the links record page, figure and caption. */
       place: boolean;
       /** What each link records, by the other record's id. */
@@ -572,27 +589,30 @@ export class Repository {
         const d = this.linkDetails(rowId, r.id);
         return d ? [[r.id, d]] : [];
       }));
-    const photoIds = (ids: string[]) => (this.db.prepare(
-      `SELECT r.id FROM json_each(?) linked JOIN db_rows r ON r.id=linked.value
-       WHERE EXISTS(SELECT 1 FROM image_assets a WHERE a.database_id=r.database_id AND a.row_id=r.id)
-       ORDER BY linked.key`,
-    ).all(JSON.stringify([...new Set(ids)])) as { id: string }[]).map(({ id }) => id);
+    const groupRecords = (items: RecordStripItem[]) => {
+      const rows = this.hydrate(items.slice(0, limit).map((item) => item.id));
+      return {
+        total: items.length,
+        rows,
+        details: detailsOf(rows),
+        ...(includePhotos && {
+          stripItems: items,
+          photoIds: items.filter((item) => item.image).map((item) => item.id),
+        }),
+      };
+    };
     const ownTwins = new Set(columns.map((c) => c.config.relationInverseColumnId).filter(Boolean));
     for (const c of columns) {
-      const ids = this.linkedIdsByTitle(this.relationIds(rowId, c.id).filter((id) => this.db.prepare("SELECT 1 FROM db_rows WHERE id=?").get(id)));
-      if (!ids.length) continue;
+      const items = this.linkedItemsByTitle(this.relationIds(rowId, c.id), includePhotos);
+      if (!items.length) continue;
       const target = c.config.relationTargetDatabaseId as string | undefined;
-      const rows = this.hydrate(ids.slice(0, limit));
       groups.push({
         columnId: c.id,
         name: c.name,
         databaseName: target ? this.detail(target).database.name : "",
         direction: "out",
-        total: ids.length,
-        rows,
-        ...(includePhotos && { photoIds: photoIds(ids) }),
+        ...groupRecords(items),
         place: this.relationPlace(c),
-        details: detailsOf(rows),
       });
     }
     const incoming = this.db
@@ -605,18 +625,14 @@ export class Repository {
       if (!ownTwins.has(link.column_id)) (byColumn.get(link.column_id) ?? byColumn.set(link.column_id, []).get(link.column_id)!).push(link.row_id);
     for (const [columnId, links] of byColumn) {
       const c = this.column(columnId),
-        ids = this.linkedIdsByTitle(links);
-      const rows = this.hydrate(ids.slice(0, limit));
+        items = this.linkedItemsByTitle(links, includePhotos);
       groups.push({
         columnId,
         name: c.name,
         databaseName: this.detail(c.databaseId).database.name,
         direction: "in",
-        total: ids.length,
-        rows,
-        ...(includePhotos && { photoIds: photoIds(ids) }),
+        ...groupRecords(items),
         place: this.relationPlace(c),
-        details: detailsOf(rows),
       });
     }
     return groups;
@@ -1402,6 +1418,8 @@ export class Repository {
       );
     if (c.config.visualTags)
       throw new Error("Las etiquetas visuales se asignan dibujando regiones sobre la imagen.");
+    if (history && legacyNotionImagePaths(c, row.databaseName, row.cells[columnId]).length)
+      throw new Error("Las referencias de importación son de solo lectura.");
     const value = replayClear ? raw : normalizeCellValue(c.type, raw);
     const optionIds =
       c.type === "multi_select"
@@ -1490,6 +1508,7 @@ export class Repository {
       const readCell = this.db.prepare("SELECT value_text FROM db_cells WHERE row_id=? AND column_id=?").pluck();
       const readImportedPage = this.db.prepare("SELECT imported_markdown FROM page_documents WHERE row_id=? AND column_id=?").pluck();
       const rowDatabase = this.db.prepare("SELECT database_id FROM db_rows WHERE id=?").pluck();
+      const databaseName = this.db.prepare("SELECT name FROM db_databases WHERE id=?").pluck().get(databaseId) as string | undefined;
       const snapshot = (rowId: string, columnId: string) => {
         const key = JSON.stringify([rowId, columnId]);
         if (!snapshots.has(key)) {
@@ -1503,6 +1522,8 @@ export class Repository {
         if (column.databaseId !== databaseId || rowDatabase.get(rowId) !== databaseId || !cellIsWritable(column))
           throw new Error("Hay celdas que no se pueden vaciar en esta base de datos.");
         const key = snapshot(rowId, columnId);
+        if (legacyNotionImagePaths(column, databaseName, snapshots.get(key)!.before).length)
+          throw new Error("Las referencias de importación son de solo lectura.");
         selected.add(key);
         if (column.type === "rich_text") {
           const importedMarkdown = readImportedPage.get(rowId, columnId);

@@ -7,6 +7,7 @@ import { columnTypeHasOptions, type DatabaseColumn, type DatabaseRow } from "./d
 import { exportCellText } from "./databaseExport";
 import { MCP_READ_ONLY_TYPES, mcpEncodeValue } from "./mcp";
 import { isVisualTagsColumn } from "./visualTags";
+import { legacyNotionImagePaths } from "./notionAttachments";
 
 export interface CopiedCell {
   columnId: string;
@@ -36,8 +37,12 @@ export class PasteValueError extends Error {
 }
 
 /** Whether the researcher can write the cell: not worked out by Imago, not files, not drawn on the image. */
-export function cellIsWritable(column: Pick<DatabaseColumn, "type" | "config">): boolean {
-  return !MCP_READ_ONLY_TYPES.has(column.type) && !isVisualTagsColumn(column);
+export function cellIsWritable(
+  column: DatabaseColumn,
+  row?: Pick<DatabaseRow, "cells"> & { databaseName?: string },
+): boolean {
+  return !MCP_READ_ONLY_TYPES.has(column.type) && !isVisualTagsColumn(column) &&
+    !legacyNotionImagePaths(column, row?.databaseName, row?.cells[column.id]).length;
 }
 
 const quote = (text: string) => (/[\t\n\r"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
@@ -121,7 +126,7 @@ export function pasteCells(
       if (source === undefined) continue;
       const column = columns[c],
         row = rows[r];
-      if (!cellIsWritable(column)) {
+      if (!cellIsWritable(column, row)) {
         skipped++;
         continue;
       }
@@ -156,7 +161,7 @@ export function clearCells(rows: DatabaseRow[], columns: DatabaseColumn[]): { wr
   let skipped = 0;
   for (const row of rows)
     for (const column of columns) {
-      if (!cellIsWritable(column)) {
+      if (!cellIsWritable(column, row)) {
         skipped++;
         continue;
       }

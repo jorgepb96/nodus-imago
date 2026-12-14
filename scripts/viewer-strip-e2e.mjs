@@ -237,7 +237,8 @@ try {
   assert.equal(await fields.getByText("Tema principal", { exact: true }).count(), 0);
   assert.match(await fields.innerText(), /Arquitectura\s+Toledo\s+ca\. 1962/);
   assert.ok(await width() < namedWidth, "the values take less space by themselves");
-  assert.equal(await fields.getByRole("listitem", { name: "Tema principal · Arquitectura" }).getAttribute("data-tooltip"), "Tema principal · Arquitectura");
+  const topicField = fields.getByRole("button", { name: "Tema principal", exact: true });
+  assert.equal(await topicField.locator("[data-tooltip]").getAttribute("data-tooltip"), "Tema principal · Arquitectura");
   await page.screenshot({ path: "test-results/viewer-strip-compact.png" });
   await showNames.check();
 
@@ -278,6 +279,25 @@ try {
   await poll(async () => (await current(viewer)) === title(12), "arrow back to Postal 012 with pinned fields");
   checks.push("Eligible fields pin with their current values and scroll independently by trackpad, wheel or keyboard");
 
+  await topicField.click();
+  const topicMenu = strip.getByRole("dialog", { name: "Tema principal", exact: true });
+  await topicMenu.getByRole("option", { name: "Paisaje", exact: true }).click();
+  await topicMenu.waitFor({ state: "hidden" });
+  await poll(async () => (await call("getRow", { id: target.id })).cells[topic.id] === option(topic.id, "Paisaje"), "single selection saved");
+  await topicField.getByText("Paisaje", { exact: true }).waitFor();
+  const tagsField = fields.getByRole("button", { name: "Temas secundarios", exact: true });
+  await tagsField.click();
+  const tagsMenu = strip.getByRole("dialog", { name: "Temas secundarios", exact: true });
+  const travel = tagsMenu.getByRole("option", { name: "Viaje", exact: true });
+  await travel.click();
+  await poll(async () => (await call("getRow", { id: target.id })).cells[tags.id] === JSON.stringify([option(tags.id, "Patrimonio")]), "tag removed");
+  await poll(async () => (await travel.getAttribute("aria-selected")) === "false", "tag picker remains open with the new selection");
+  await travel.click();
+  await poll(async () => (await travel.getAttribute("aria-selected")) === "true", "tag added back");
+  await tagsMenu.getByRole("button", { name: "Listo", exact: true }).click();
+  assert.equal(await current(viewer), title(12));
+  checks.push("Pinned selection fields save replacements and removals or additions to the current record in the viewer");
+
   // Capas hides the strip, and the choice is kept for the next opening.
   await stripOptions.click();
   await showNames.uncheck();
@@ -303,7 +323,7 @@ try {
   await stripToggle.click();
   await strip.waitFor();
   assert.equal(await stripToggle.getAttribute("aria-pressed"), "true");
-  await fields.getByRole("listitem", { name: "Tema principal · Sin valor" }).waitFor();
+  await topicField.locator('[data-tooltip="Tema principal · Sin valor"]').waitFor();
   assert.equal(await fields.getByText("Tema principal", { exact: true }).count(), 0);
   await page.keyboard.press("Escape");
   await layerMenu.waitFor({ state: "hidden" });
