@@ -8231,7 +8231,7 @@ body:has(.tour-layer.is-tutorial) .record-image-tools {
 .record-image-regions.is-tagged { background: color-mix(in srgb, var(--accent) 75%, #171721); }
 
 /* Full-screen viewer. */
-.image-viewer { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0b0b0d; color: #e5e5e5; }
+.image-viewer { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: #0b0b0d; color: #e5e5e5; }
 .image-viewer::backdrop { background: #000c; }
 .image-viewer[open] { display: flex; flex-direction: column; }
 .viewer-bar { display: flex; align-items: center; gap: 10px; flex-shrink: 0; height: 56px; padding: 0 14px; border-bottom: 1px solid #ffffff14; background: #111113; }
@@ -8250,6 +8250,17 @@ body:has(.tour-layer.is-tutorial) .record-image-tools {
 .viewer-annotate { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 1px solid #ffffff1f; border-radius: 9px; font-size: 13px; font-weight: 500; color: #e5e5e5; }
 .viewer-annotate:hover { background: #ffffff10; }
 .viewer-annotate.is-on { color: #111; background: #f59e0b; border-color: #f59e0b; }
+/* On narrow windows the top bar keeps every control visible: its text tools
+   become icon buttons with their tooltips, and the title keeps the rest. */
+@media (max-width: 1150px) {
+  .viewer-bar { gap: 6px; }
+  .viewer-bar > .viewer-annotate,
+  .viewer-bar > .viewer-group .viewer-annotate {
+    gap: 0;
+    padding: 0 9px;
+    font-size: 0;
+  }
+}
 .viewer-spacer { flex: 1; }
 .viewer-body { flex: 1; min-height: 0; display: flex; }
 .viewer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

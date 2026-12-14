@@ -1875,6 +1875,7 @@ export function ImageViewer({
               aria-haspopup="dialog"
               aria-expanded={layersOpen}
               data-testid="viewer-layers"
+              data-tooltip={t("Capas")}
               onClick={() => setLayersOpen((open) => !open)}
             >
               <Layers size={16} aria-hidden="true" />
