@@ -150,10 +150,10 @@ try {
   const property = statistics.getByRole("button", { name: "Propiedad", exact: true });
   await property.click();
   await statistics.getByRole("option", { name: "Tipo", exact: true }).click();
-  await statistics.locator(".stats-result").getByText("foto", { exact: true }).waitFor();
+  await statistics.locator(".stats-result .bar-label").getByText("foto", { exact: true }).waitFor();
   await property.click();
   await statistics.getByRole("option", { name: "Lugar", exact: true }).click();
-  await statistics.locator(".stats-result").getByText("Granada", { exact: true }).waitFor();
+  await statistics.locator(".stats-result .bar-label").getByText("Granada", { exact: true }).waitFor();
   assert.equal(await app.evaluate(() => globalThis.statsRequests.filter((command) => command === "statisticCompute").length), 2);
   await app.evaluate(() => globalThis.restoreStatsHandler());
   await tab("Tabla").click();
