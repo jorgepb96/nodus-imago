@@ -7,7 +7,10 @@ import {
   Brush,
   CornerDownRight,
   Download,
+  Focus,
   ImageIcon,
+  LayoutGrid,
+  MessageSquareText,
   Palette,
   PenLine,
   Plus,
@@ -497,33 +500,53 @@ export function RestorationsView({
         </section>
         {source && (
           <>
-            <section>
+            <section className="restoration-model-section">
               <h2>{t("2. Modelo")}</h2>
               {models.length > 0 && (
                 <>
                   <div className="restoration-kinds" role="radiogroup" aria-label={t("Tipo de modelo")}>
                     {(
                       [
-                        ["all", "Todos", "Todos los modelos de los proveedores y servicios que has configurado."],
-                        ["specialised", "Especializados", colorMode ? "Modelos hechos solo para colorear: baratos y previsibles, no leen instrucciones." : "Modelos hechos solo para restaurar: baratos y previsibles, no leen instrucciones."],
-                        ["instructed", "Siguen instrucciones", "Modelos generales de imagen que hacen lo que les pides por escrito, con el contexto del registro."],
+                        ["all", LayoutGrid, "Todos", "Todos los modelos de los proveedores y servicios que has configurado."],
+                        [
+                          "specialised",
+                          Focus,
+                          "Especializados",
+                          colorMode
+                            ? "Modelos hechos solo para colorear: baratos y previsibles, no leen instrucciones."
+                            : "Modelos hechos solo para restaurar: baratos y previsibles, no leen instrucciones.",
+                        ],
+                        [
+                          "instructed",
+                          MessageSquareText,
+                          "Siguen instrucciones",
+                          "Modelos generales de imagen que hacen lo que les pides por escrito, con el contexto del registro.",
+                          "Instrucciones",
+                        ],
                       ] as const
-                    ).map(([k, label, help]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        role="radio"
-                        aria-checked={kind === k}
-                        className={kind === k ? "is-selected" : ""}
-                        data-tooltip={t(help)}
-                        onClick={() => {
-                          setKind(k);
-                          localStorage.setItem(`${store}.kind`, k);
-                        }}
-                      >
-                        {t(label)}
-                      </button>
-                    ))}
+                    ).map(([k, Icon, label, help, shortLabel]) => {
+                      const name = t(label);
+                      const description = t(help);
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          role="radio"
+                          aria-checked={kind === k}
+                          aria-label={name}
+                          aria-description={description}
+                          className={kind === k ? "is-selected" : ""}
+                          data-tooltip={`${name} · ${description}`}
+                          onClick={() => {
+                            setKind(k);
+                            localStorage.setItem(`${store}.kind`, k);
+                          }}
+                        >
+                          <Icon size={14} aria-hidden="true" />
+                          <span>{shortLabel ? t(shortLabel) : name}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="restoration-model-tools">
                     <input
