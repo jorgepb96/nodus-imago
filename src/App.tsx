@@ -182,6 +182,7 @@ import {
 import { decodeDatabaseDate } from "../shared/databaseProperties";
 import { clearCells, copyCells, PasteValueError, pasteCells, type CellClip, type CellWrite } from "../shared/cellClipboard";
 import { typingElsewhere, useCellSelection } from "./cellSelection";
+import { hasOpenDialog } from "./undoKeys";
 import { ROLLUP_FUNCTIONS } from "../shared/databases";
 import { RecordPanel } from "./components/RecordPanel";
 import { DatabaseIcon, DatabaseIconPicker, OptionIcon } from "./components/DatabaseIcon";
@@ -1314,7 +1315,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     // Keys reach the table only while nothing else has them: a field, an
     // editor, a dialog or the record panel.
     const busyElsewhere = () =>
-      typingElsewhere() || !!document.querySelector("[role='dialog'], [aria-modal='true'], .record-panel");
+      typingElsewhere() || hasOpenDialog() || !!document.querySelector(".record-panel");
     const onCopy = (e: ClipboardEvent) => {
       if (busyElsewhere() || window.getSelection()?.toString()) return;
       e.preventDefault();
