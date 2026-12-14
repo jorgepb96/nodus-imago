@@ -24,11 +24,13 @@ const proposalLabel = ({ name, place, editedLabel }: Item) =>
 const sameElement = (a: HeritageRegionSuggestion, b: HeritageRegionSuggestion) =>
   a.optionId || b.optionId ? a.optionId === b.optionId : foldText(`${a.name} ${a.place ?? ""}`) === foldText(`${b.name} ${b.place ?? ""}`);
 
-function WikidataCandidates({ candidates, chosen, onChange, disabled }: {
+function WikidataCandidates({ candidates, chosen, onChange, disabled, open, onOpenChange }: {
   candidates: HeritageCandidate[];
-  chosen: number;
+  chosen: number | undefined;
   onChange: (choice: number) => void;
   disabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
   const number = new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 4 });
@@ -39,20 +41,23 @@ function WikidataCandidates({ candidates, chosen, onChange, disabled }: {
       ? `${t("Coordenadas")} · ${number.format(at.latitude)} / ${number.format(at.longitude)}`
       : "";
   });
-  const link = candidates[chosen]?.link;
+  const link = chosen === undefined ? null : candidates[chosen]?.link;
   return (
     <>
       <CriteriaSelect
         label={t("Candidato de Wikidata")}
         disabled={disabled}
-        values={[String(chosen)]}
+        open={open}
+        onOpenChange={onOpenChange}
+        placeholder={t("Elegir candidato…")}
+        values={chosen === undefined ? [] : [String(chosen)]}
         options={[
-          { value: "-1", label: t("Sin enlace a Wikidata") },
           ...candidates.map(({ link }, index) => ({
             value: String(index),
             label: `${link.label} (${link.id})`,
             description: [details[index], link.description].filter(Boolean).join("\n"),
           })),
+          { value: "-1", label: t("Sin enlace a Wikidata") },
         ]}
         onChange={([value]) => onChange(Number(value))}
       />
@@ -62,7 +67,7 @@ function WikidataCandidates({ candidates, chosen, onChange, disabled }: {
           <ExternalLink size={12} />
         </Button>
       )}
-      {details[chosen] && <small className="heritage-candidate-location muted">{details[chosen]}</small>}
+      {chosen !== undefined && details[chosen] && <small className="heritage-candidate-location muted">{details[chosen]}</small>}
     </>
   );
 }
@@ -93,7 +98,8 @@ export function HeritageSuggestPanel({
   const [whole, setWhole] = useState(true);
   const [review, setReview] = useState<{ imageVersion: string; items: Item[]; searched: number } | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const [busy, setBusy] = useState<"suggest" | "save" | "lookup" | null>(null);
+  const [busy, setBusy] = useState<"suggest" | "save" | number | null>(null);
+  const [openCandidates, setOpenCandidates] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<number | null>(null);
   const [saveMarks, setSaveMarks] = useState(true);
@@ -156,14 +162,20 @@ export function HeritageSuggestPanel({
   };
 
   const lookup = async (item: Item) => {
-    setBusy("lookup");
+    if (busy || editing) return;
+    setBusy(item.id);
     setError(null);
     try {
       const [answer] = await window.imago.call("heritageCandidates", {
         items: [{ optionId: String(item.id), label: proposalLabel(item) }],
       });
-      if (answer?.error) setError(answer.error);
-      update(item.id, { candidates: answer?.candidates ?? [], chosen: -1 });
+      if (answer?.error) {
+        setError(answer.error);
+        return;
+      }
+      const candidates = answer?.candidates ?? [];
+      update(item.id, { candidates });
+      if (candidates.length) setOpenCandidates(item.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -293,10 +305,17 @@ export function HeritageSuggestPanel({
                     <div className="heritage-suggestion-link">
                       {item.candidates ? (
                         item.candidates.length ? (
-                          <WikidataCandidates candidates={item.candidates} disabled={!!busy || !!editing} chosen={item.chosen ?? -1}
+                          <WikidataCandidates candidates={item.candidates} disabled={!!busy || !!editing} chosen={item.chosen}
+                            open={active && openCandidates === item.id} onOpenChange={(open) => setOpenCandidates(open ? item.id : null)}
                             onChange={(chosen) => update(item.id, { chosen })} />
-                        ) : <small className="muted">{t("Sin candidatos en Wikidata: se creará sin enlace.")}</small>
-                      ) : <button type="button" className="heritage-zone-draw" disabled={!!busy || !!editing} onClick={() => void lookup(item)}>{t("Buscar en Wikidata")}</button>}
+                        ) : <small className="muted" role="status">{t("Sin candidatos en Wikidata: se creará sin enlace.")}</small>
+                      ) : (
+                        <button type="button" className="heritage-zone-draw" disabled={!!busy || !!editing}
+                          aria-busy={busy === item.id} onClick={() => void lookup(item)}>
+                          {busy === item.id && <Loader2 className="spin" size={13} aria-hidden="true" />}
+                          {t(busy === item.id ? "Buscando en Wikidata…" : "Buscar en Wikidata")}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

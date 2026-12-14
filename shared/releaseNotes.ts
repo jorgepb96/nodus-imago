@@ -34,6 +34,47 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.17.0",
+    date: "2026-12-14",
+    highlights: [
+      {
+        scope: "visual",
+        category: "new",
+        es: "En la ficha de un libro, «Abrir fotos en el visor» abre la primera foto y muestra el resto en la tira inferior, en el orden de los registros enlazados. Si abres una de esas fotos y pulsas «Ampliar y anotar», el visor empieza en esa imagen con la misma tira.",
+        en: "From a book’s record, «Open photos in the viewer» starts with the first photo and shows the rest in the bottom strip in linked-record order. If you open one of those photos and choose «Enlarge and annotate», the viewer starts on that image with the same strip.",
+        fr: "Dans la fiche d’un livre, « Ouvrir les photos dans la visionneuse » affiche la première photo, puis toutes les autres dans le bandeau inférieur, dans l’ordre des fiches liées. Si vous ouvrez l’une de ces photos avec « Agrandir et annoter », la visionneuse affiche cette image et conserve le même bandeau.",
+      },
+      {
+        scope: "visual",
+        category: "new",
+        es: "Desde «Opciones», encima de la tira de fotos, puedes fijar campos como el tema, el lugar o la fecha. Desactiva «Mostrar nombres de las propiedades» para ver solo los valores. Imago recuerda la selección por base de datos. Cuando falta espacio, puedes desplazarte con el trackpad o con Mayús y la rueda del ratón.",
+        en: "From «Options» above the photo strip, you can pin fields such as subject, place or date. Turn off «Show property names» to display just the values. Imago remembers your choices for each database. If space runs out, scroll with the trackpad or hold Shift while using the mouse wheel.",
+        fr: "Dans « Options », au-dessus du bandeau de photos, vous pouvez épingler des champs comme le sujet, le lieu ou la date. Désactivez « Afficher le nom des propriétés » pour voir uniquement les valeurs. Imago mémorise vos choix pour chaque base. Si le bandeau manque de place, faites-le défiler au pavé tactile ou avec Maj et la molette.",
+      },
+      {
+        scope: "visual",
+        category: "enhancement",
+        es: "En «Propiedades» del visor, el lápiz de «Etiquetas visuales» abre la edición desde la cabecera. Debajo quedan las etiquetas o el estado de revisión.",
+        en: "In the viewer’s «Properties» tab, the pencil in the «Visual tags» heading opens the tag editor. The tags or review status appear below.",
+        fr: "Dans l’onglet « Propriétés » de la visionneuse, le crayon à côté d’« Étiquettes visuelles » ouvre la modification des étiquettes. Les étiquettes ou le statut de révision s’affichent en dessous.",
+      },
+      {
+        scope: "authorities",
+        category: "enhancement",
+        es: "Al buscar en Wikidata desde las sugerencias de patrimonio del visor, un indicador muestra que la búsqueda sigue en curso. El desplegable se abre en cuanto hay coincidencias para que puedas elegir un candidato.",
+        en: "Searching Wikidata from the viewer’s heritage suggestions shows a loading indicator. When matches are found, the dropdown opens so you can choose a candidate.",
+        fr: "Un indicateur s’affiche pendant les recherches dans Wikidata depuis les suggestions patrimoniales de la visionneuse. Dès que la recherche trouve des résultats, la liste s’ouvre pour vous permettre de choisir un candidat.",
+      },
+      {
+        scope: "ai",
+        category: "fix",
+        es: "Los filtros de tipo de modelo de Restauración IA y Colorización IA siguen visibles en paneles estrechos, donde se muestran como iconos.",
+        en: "The model type filters in AI restoration and AI colorization stay visible in narrow side panels, where they appear as icons.",
+        fr: "Les filtres par type de modèle restent visibles dans les panneaux étroits de la restauration et de la colorisation par IA, où ils s’affichent sous forme d’icônes.",
+      },
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-12-13",
     highlights: [

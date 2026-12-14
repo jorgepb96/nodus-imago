@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import assert from "node:assert/strict";
+import sharp from "sharp";
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "imago-relations-e2e-"));
 const env = { ...process.env, IMAGO_DISABLE_UPDATES: "1", IMAGO_USER_DATA: path.join(root, "profile") };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -214,6 +215,65 @@ try {
   await poll(async () => /p\. 12/.test(await page.getByTestId("linked-records").innerText()), "the book shows the page");
   await page.locator(".record-panel>header").getByRole("button", { name: "Cerrar", exact: true }).click();
   checks.push("Page, figure and caption recorded on a link from the record panel, seen from the book, brought into the table; books found as you type and created from the search");
+
+  // The viewer uses the book's ordered list, including photos beyond the preview's limit.
+  const media = await call("addColumn", { databaseId: photos.database.id, name: "Imágenes", type: "attachment" });
+  const filler = await call("createRows", { databaseId: photos.database.id, count: 201 });
+  const tail = filler.at(-1);
+  const photoTitle = col(photos, "Título");
+  await call("setCell", { rowId: tail, columnId: photoTitle, value: "F206" });
+  await call("setCell", { rowId: bookIds[1], columnId: twin.id, value: JSON.stringify([photo("F4").id, photo("F3").id, photo("F2").id, ...filler]) });
+  const assets = Object.fromEntries([["F1.png", photo("F1").id], ["F2.png", photo("F2").id], ["F3.png", photo("F3").id], ["F206.png", tail]]);
+  for (const [i, name] of Object.keys(assets).entries()) {
+    await sharp({ create: { width: 240, height: 160, channels: 3, background: { r: 60 + i * 36, g: 110, b: 145 } } })
+      .png().toFile(path.join(root, name));
+  }
+  await app.evaluate(({ dialog }, files) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files });
+  }, Object.keys(assets).map((name) => path.join(root, name)));
+  const imagePlan = await call("imagePreview", { databaseId: photos.database.id, columnId: media.id, source: "files" });
+  await call("importImages", {
+    token: imagePlan.token, storage: "copy", createUnmatched: false,
+    assignments: imagePlan.matches.map((m) => ({ pathToken: m.pathToken, rowId: assets[m.fileName] })),
+  });
+  await poll(async () => !!(await call("getRow", { id: tail })).images.length, "linked photographs imported");
+  const [bookPhotos] = await call("linkedRecords", { rowId: bookIds[1], includePhotos: true });
+  assert.deepEqual(bookPhotos.photoIds, [photo("F3").id, photo("F2").id, tail]);
+  assert.equal(bookPhotos.rows.some((row) => row.id === tail), false);
+
+  await page.locator("tbody tr").getByRole("button", { name: "Abrir registro", exact: true }).nth(1).click();
+  const record = page.getByTestId("record-panel");
+  const openPhotos = linked.getByRole("button", { name: "Abrir fotos en el visor", exact: true });
+  await openPhotos.click();
+  const viewer = page.getByTestId("image-viewer");
+  const strip = viewer.getByRole("navigation", { name: "Álbum de viaje", exact: true });
+  const stripItems = strip.getByTestId("viewer-strip-item");
+  const currentPhoto = () => strip.locator('[data-testid="viewer-strip-item"][aria-current="true"]').getAttribute("aria-label");
+  await poll(async () => (await stripItems.count()) === 3, "the viewer shows all of the book's photos");
+  assert.deepEqual(await stripItems.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label"))), ["F3", "F2", "F206"]);
+  assert.equal(await currentPhoto(), "F3");
+  assert.equal(await strip.getByTestId("viewer-strip-count").innerText(), "1 / 3");
+  await page.keyboard.press("ArrowRight");
+  await poll(async () => (await currentPhoto()) === "F2", "the keyboard goes to the next linked photograph");
+  await stripItems.getByText("F206", { exact: true }).click();
+  await poll(async () => (await currentPhoto()) === "F206", "the strip opens a photograph beyond the book preview");
+  await viewer.locator(".viewer-close").click();
+  await viewer.waitFor({ state: "hidden" });
+  await openPhotos.waitFor();
+  assert.match(await record.locator("header").first().innerText(), /Álbum de viaje/);
+
+  await linked.getByRole("button", { name: "Abrir registro F2", exact: true }).click();
+  await poll(async () => /F2/.test(await record.locator("header").first().innerText()), "the linked tile opens its photo record");
+  assert.equal(await viewer.count(), 0);
+  await record.getByRole("button", { name: "Ampliar y anotar", exact: true }).click();
+  await poll(async () => (await currentPhoto()) === "F2", "the viewer starts on the photo chosen in the book");
+  assert.equal(await strip.getByTestId("viewer-strip-count").innerText(), "2 / 3");
+  await page.keyboard.press("ArrowLeft");
+  await poll(async () => (await currentPhoto()) === "F3", "the earlier linked photo is reachable");
+  await viewer.locator(".viewer-close").click();
+  await viewer.waitFor({ state: "hidden" });
+  await record.locator("header").first().getByRole("button", { name: "Cerrar", exact: true }).click();
+  checks.push("Both book entry points browse only its photos in link order, including photos beyond the preview");
 
   // People and events databases from the dialog.
   await page.getByRole("button", { name: "Nueva base de datos", exact: true }).first().click();
