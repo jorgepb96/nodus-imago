@@ -4,8 +4,12 @@ import type { UpdateStatus, UpdatePreferences } from "../../shared/updates";
 import type { Perform } from "./Properties";
 import { Button } from "./ui";
 import { useT } from "../i18n";
-import { installUpdate, updateStatusMessage } from "./UpdateBanner";
-export function UpdateSettings({ perform, onWhatsNew }: { perform: Perform; onWhatsNew?: () => void }) {
+import { updateStatusMessage, type UpdateInstallation } from "./UpdateBanner";
+export function UpdateSettings({ installation, perform, onWhatsNew }: {
+  installation: UpdateInstallation;
+  perform: Perform;
+  onWhatsNew?: () => void;
+}) {
   const t = useT(),
     [state, setState] = useState<UpdateStatus | null>(null);
   const [password, setPassword] = useState(""),
@@ -43,9 +47,8 @@ export function UpdateSettings({ perform, onWhatsNew }: { perform: Perform; onWh
       window.imago.call("updateConfigure", { ...state!.preferences, ...patch }),
     );
   if (!state) return null;
-  const busy = ["checking", "downloading", "backing-up", "installing"].includes(
-    state.status,
-  );
+  const installing = installation.requested || state.status === "installing" || state.status === "backing-up",
+    busy = installing || state.status === "checking" || state.status === "downloading";
   return (
     <section className="settings-section stack">
       <h2>{t("Actualizaciones y novedades")}</h2>
@@ -78,9 +81,7 @@ export function UpdateSettings({ perform, onWhatsNew }: { perform: Perform; onWh
       <label className="check-label">
         <input
           type="checkbox"
-          disabled={
-            state.status === "installing" || state.status === "backing-up"
-          }
+          disabled={installing}
           checked={state.preferences.beta}
           onChange={(e) => configure({ beta: e.target.checked })}
         />
@@ -111,7 +112,7 @@ export function UpdateSettings({ perform, onWhatsNew }: { perform: Perform; onWh
           </p>
         </>
       )}
-      <div role="status">{updateStatusMessage(state, t)}</div>
+      <div role="status">{updateStatusMessage(state, t, installation.requested)}</div>
       {state.backupWarning && (
         <p className="hint">
           {t("La copia previa no pudo completarse:")} {state.backupWarning}
@@ -143,6 +144,7 @@ export function UpdateSettings({ perform, onWhatsNew }: { perform: Perform; onWh
               <input
                 type="password"
                 autoComplete="off"
+                disabled={installing}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -152,6 +154,7 @@ export function UpdateSettings({ perform, onWhatsNew }: { perform: Perform; onWh
               <input
                 type="password"
                 autoComplete="off"
+                disabled={installing}
                 value={confirmation}
                 onChange={(e) => setConfirmation(e.target.value)}
               />
@@ -159,14 +162,11 @@ export function UpdateSettings({ perform, onWhatsNew }: { perform: Perform; onWh
             <Button
               primary
               disabled={
-                !!(password || confirmation) &&
-                (password.trim().length < 8 || password !== confirmation)
+                installing ||
+                (!!(password || confirmation) &&
+                  (password.trim().length < 8 || password !== confirmation))
               }
-              onClick={() =>
-                action(() =>
-                  installUpdate(password ? { password } : undefined),
-                )
-              }
+              onClick={() => void installation.request(password)}
             >
               {t("Instalar y reiniciar")}
             </Button>

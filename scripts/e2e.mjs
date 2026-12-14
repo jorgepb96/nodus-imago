@@ -153,6 +153,73 @@ try {
       exact: true,
     })
     .waitFor();
+  await app.evaluate(({ ipcMain, BrowserWindow }) => {
+    const handler = ipcMain._invokeHandlers.get("imago:call");
+    const installs = [Promise.withResolvers(), Promise.withResolvers()];
+    let attempts = 0;
+    ipcMain.removeHandler("imago:call");
+    ipcMain.handle("imago:call", async (event, command, input) => {
+      if (command === "latestCitation")
+        return { doi: "10.5281/zenodo.11111111", version: "0.99.0", year: "2026" };
+      if (command === "updateStatus")
+        return { ...(await handler(event, command, input)), status: "downloaded", version: "0.99.0" };
+      if (command === "updateInstall") {
+        const reply = Promise.withResolvers();
+        installs[attempts++].resolve(reply);
+        return reply.promise;
+      }
+      return handler(event, command, input);
+    });
+    globalThis.testUpdateInstalls = installs.map(({ promise }) => promise);
+    globalThis.restoreHeaderHandler = () => {
+      ipcMain.removeHandler("imago:call");
+      ipcMain.handle("imago:call", handler);
+    };
+    BrowserWindow.getAllWindows()[0].webContents.send("imago:changed", "jobs");
+  });
+  const about = page.getByRole("button", { name: "Acerca de Nodus Imago" });
+  const citation = page.getByRole("dialog", { name: "Acerca de Nodus Imago" });
+  await about.click();
+  await citation.getByRole("link", { name: /10\.5281\/zenodo\.11111111/ }).waitFor();
+  for (const [label, repo] of [
+    ["Nodus Imago", "nodus-imago"],
+    ["Nodus Research", "nodus-research"],
+    ["Nodus for Zotero", "nodus-for-zotero"],
+  ]) {
+    assert.equal(
+      await citation.getByRole("link", { name: new RegExp(`^${label}`) }).getAttribute("href"),
+      `https://github.com/jorgepb96/${repo}`,
+    );
+  }
+  await page.keyboard.press("Escape");
+  await citation.waitFor({ state: "hidden" });
+  await about.click();
+  await citation.waitFor();
+  await page.mouse.click(6, await page.evaluate(() => innerHeight - 8));
+  await citation.waitFor({ state: "hidden" });
+
+  await page.locator(".nodus-header").getByRole("button", { name: "Ajustes", exact: true }).click();
+  await page.locator('[data-tour="settings-tab-updates"]').click();
+  const banner = page.locator(".update-banner"),
+    updates = page.locator(".settings-section").filter({ has: page.getByRole("heading", { name: "Actualizaciones y novedades" }) }),
+    install = (scope) => scope.getByRole("button", { name: "Instalar y reiniciar" });
+  await install(updates).waitFor();
+  await install(banner).click();
+  assert.equal(await install(banner).isDisabled(), true);
+  assert.equal(await install(updates).isDisabled(), true);
+  await app.evaluate(async () => (await globalThis.testUpdateInstalls[0]).reject(new Error("Fallo de instalación simulado")));
+  await page.getByText("Fallo de instalación simulado", { exact: true }).waitFor();
+  assert.equal(await install(banner).isEnabled(), true);
+  await install(updates).click();
+  await app.evaluate(async () => (await globalThis.testUpdateInstalls[1]).resolve());
+  // The main process still reports a downloaded release after the IPC reply.
+  await page.evaluate(() => window.imago.call("updateStatus"));
+  assert.equal(await install(banner).isDisabled(), true);
+  assert.equal(await install(updates).isDisabled(), true);
+  await app.evaluate(() => globalThis.restoreHeaderHandler());
+  await page.reload();
+  await page.getByRole("heading", { name: "Tu espacio de investigación visual", exact: true }).waitFor();
+
   await page.screenshot({ path: "test-results/01-empty.png" });
   await page.getByTestId("header-notifications").click();
   const notifications = page.getByTestId("header-notifications-panel");

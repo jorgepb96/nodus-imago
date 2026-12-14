@@ -1,4 +1,5 @@
 import { UpdateSettings } from "./UpdateSettings";
+import type { UpdateInstallation } from "./UpdateBanner";
 import { version as APP_VERSION } from "../../package.json";
 import { BackupSettings } from "./BackupSettings";
 import { ModelPreparation } from "./ModelPreparation";
@@ -233,6 +234,7 @@ export function Jobs({
 }
 export function Settings({
   status,
+  updateInstallation,
   onChanged,
   perform,
   notify,
@@ -247,6 +249,7 @@ export function Settings({
   onWhatsNew?: () => void;
   onReplayTour?: () => void;
   status: Status;
+  updateInstallation: UpdateInstallation;
   onChanged: () => void;
   perform: Perform;
   notify: (s: string) => void;
@@ -344,7 +347,9 @@ export function Settings({
         ))}
       </aside>
       <div className="settings-content">
-        {tab === "updates" && <UpdateSettings perform={perform} onWhatsNew={onWhatsNew} />}
+        {tab === "updates" && (
+          <UpdateSettings installation={updateInstallation} perform={perform} onWhatsNew={onWhatsNew} />
+        )}
         {tab === "mcp" && <McpSettings perform={perform} />}
         {tab === "tasks" && (
           <div className="settings-section">
