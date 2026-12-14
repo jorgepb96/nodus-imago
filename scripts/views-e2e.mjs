@@ -125,6 +125,40 @@ try {
   await poll(async () => (await total()) === 6, "main table again");
   checks.push("Data source: the gallery and the map take a saved view's records, the table and saved views keep their own, back to the main table");
 
+  await app.evaluate(({ ipcMain }) => {
+    const handler = ipcMain._invokeHandlers.get("imago:call");
+    const requests = [];
+    let releaseDates;
+    const dates = new Promise((resolve) => { releaseDates = resolve; });
+    ipcMain.removeHandler("imago:call");
+    ipcMain.handle("imago:call", async (event, command, input) => {
+      if (command === "timelineCandidates" || command === "statisticCompute") requests.push(command);
+      if (command === "timelineCandidates") await dates;
+      return handler(event, command, input);
+    });
+    globalThis.statsRequests = requests;
+    globalThis.restoreStatsHandler = () => {
+      releaseDates();
+      ipcMain.removeHandler("imago:call");
+      ipcMain.handle("imago:call", handler);
+    };
+  });
+  await tab("Estadísticas").click();
+  const statistics = page.locator(".stats-view");
+  await statistics.getByText("Registros analizados", { exact: true }).waitFor();
+  assert.equal(await app.evaluate(() => globalThis.statsRequests[0]), "statisticCompute");
+  const property = statistics.getByRole("button", { name: "Propiedad", exact: true });
+  await property.click();
+  await statistics.getByRole("option", { name: "Tipo", exact: true }).click();
+  await statistics.locator(".stats-result").getByText("foto", { exact: true }).waitFor();
+  await property.click();
+  await statistics.getByRole("option", { name: "Lugar", exact: true }).click();
+  await statistics.locator(".stats-result").getByText("Granada", { exact: true }).waitFor();
+  assert.equal(await app.evaluate(() => globalThis.statsRequests.filter((command) => command === "statisticCompute").length), 2);
+  await app.evaluate(() => globalThis.restoreStatsHandler());
+  await tab("Tabla").click();
+  checks.push("Statistics open before date discovery finishes and reuse the result when selecting a previous property");
+
   // Featuring a saved view: the database opens in it.
   await (await menuFor("Granada")).getByTestId("view-feature").click();
   await tab("Granada").locator(".view-featured").waitFor();
