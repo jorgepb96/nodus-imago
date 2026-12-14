@@ -5,11 +5,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, Film, Link2, Loader2, Pencil, Unlink } from "lucide-react";
 import { LINK_FIELD_LABELS, LINK_FIELDS, LINK_ROLLUP_TARGETS, cleanLinkDetails, linkPlace, relationHasPlace, type DatabaseColumn, type DatabaseDetail, type LinkDetails } from "../../shared/databases";
-import type { RecordRow } from "../../shared/imago";
+import type { RecordRow, RecordStripItem } from "../../shared/imago";
 import { useT } from "../i18n";
 import { Button, Modal, Thumbnail } from "./ui";
 import type { Perform } from "./Properties";
-import type { BrowseList } from "./ViewerStrip";
 
 const KIND_LABELS: Partial<Record<NonNullable<DatabaseDetail["database"]["kind"]>, string>> = {
   sources: "Fuentes",
@@ -500,18 +499,24 @@ export function LinkDetailsForm({
 }
 
 type LinkedGroup = Awaited<ReturnType<typeof window.imago.call<"linkedRecords">>>[number];
-export type OpenLinkedPhoto = (rowId: string, browse: BrowseList, viewer: boolean) => void;
+export type LinkedRecordList = {
+  originId: string;
+  label: string;
+  items: RecordStripItem[];
+  photoIds: string[];
+};
+export type OpenLinkedRecord = (rowId: string, list: LinkedRecordList, viewer: boolean) => void;
 
 /** The records linked with a record: their images when they have them (a book's photographs). */
 export function LinkedRecords({
   row,
   onOpenRecord,
-  onOpenLinkedPhoto,
+  onOpenLinkedRecord,
   perform,
 }: {
   row: RecordRow;
   onOpenRecord?: (rowId: string) => void;
-  onOpenLinkedPhoto?: OpenLinkedPhoto;
+  onOpenLinkedRecord?: OpenLinkedRecord;
   /** Without it the details of each link are shown but not edited. */
   perform?: Perform;
 }) {
@@ -519,7 +524,7 @@ export function LinkedRecords({
   const [result, setResult] = useState<{ rowId: string; groups: LinkedGroup[] } | null>(null),
     [editing, setEditing] = useState<string | null>(null),
     [revision, setRevision] = useState(0);
-  const includePhotos = !!onOpenLinkedPhoto;
+  const includePhotos = !!onOpenLinkedRecord;
   useEffect(() => {
     let cancelled = false;
     void window.imago
@@ -538,10 +543,9 @@ export function LinkedRecords({
         const withImages = g.rows.some((r) => r.images.length);
         const photoIds = g.photoIds ?? [];
         const firstPhoto = photoIds[0];
-        const openPhoto = (id: string, viewer: boolean) => {
-          const index = photoIds.indexOf(id);
-          if (index >= 0 && onOpenLinkedPhoto) {
-            onOpenLinkedPhoto(id, { rowIds: photoIds, index, total: photoIds.length, label: row.title }, viewer);
+        const openLinked = (id: string, viewer = false) => {
+          if (onOpenLinkedRecord && g.stripItems) {
+            onOpenLinkedRecord(id, { originId: row.id, label: row.title, items: g.stripItems, photoIds }, viewer);
           } else onOpenRecord?.(id);
         };
         const key = (r: RecordRow) => `${g.columnId}:${g.direction}:${r.id}`;
@@ -569,8 +573,8 @@ export function LinkedRecords({
                   {g.total.toLocaleString()}
                 </small>
               </h4>
-              {onOpenLinkedPhoto && firstPhoto && (
-                <Button type="button" onClick={() => openPhoto(firstPhoto, true)}>
+              {onOpenLinkedRecord && firstPhoto && (
+                <Button type="button" onClick={() => openLinked(firstPhoto, true)}>
                   <Film size={14} aria-hidden="true" />
                   {t("Abrir fotos en el visor")}
                 </Button>
@@ -580,7 +584,7 @@ export function LinkedRecords({
               <div className="linked-grid">
                 {g.rows.slice(0, 60).map((r) => (
                   <div key={r.id} className="linked-tile-wrap">
-                    <button type="button" className="linked-tile" onClick={() => openPhoto(r.id, false)} aria-label={`${t("Abrir registro")} ${r.title}`} data-tooltip={r.title}>
+                    <button type="button" className="linked-tile" onClick={() => openLinked(r.id)} aria-label={`${t("Abrir registro")} ${r.title}`} data-tooltip={r.title}>
                       <Thumbnail id={r.images[0]?.id} revision={r.images[0]?.revision} alt={r.title} />
                       <small>{r.title}</small>
                       {linkPlace(g.details[r.id]) && <small className="linked-place">{linkPlace(g.details[r.id])}</small>}
@@ -593,7 +597,7 @@ export function LinkedRecords({
               <div className="linked-chips">
                 {g.rows.slice(0, 60).map((r) => (
                   <span key={r.id} className="linked-chip-wrap">
-                    <button type="button" className="linked-chip" onClick={() => onOpenRecord?.(r.id)}>
+                    <button type="button" className="linked-chip" onClick={() => openLinked(r.id)}>
                       {r.title}
                       {linkPlace(g.details[r.id]) && <small className="linked-place"> · {linkPlace(g.details[r.id])}</small>}
                     </button>

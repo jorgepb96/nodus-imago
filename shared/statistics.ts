@@ -142,11 +142,12 @@ export function categoryValues(
   column: DatabaseColumn,
   raw: string | null | undefined,
   display: string,
+  labels?: ReadonlyMap<string, string>,
 ): string[] {
   if (raw == null || raw === "") return column.type === "checkbox" ? ["no"] : [];
   if (column.type === "multi_select")
     return decodeMultiSelect(raw)
-      .map((id) => column.options.find((o) => o.id === id)?.label)
+      .map((id) => (labels ? labels.get(id) : column.options.find((o) => o.id === id)?.label))
       .filter((l): l is string => !!l);
   if (column.type === "checkbox") return [decodeCheckbox(raw) ? "sí" : "no"];
   // Relations arrive as the titles of the records they link to.

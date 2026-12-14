@@ -267,15 +267,28 @@ try {
   await linked.getByRole("button", { name: "Abrir registro F3", exact: true }).click();
   await poll(async () => /F3/.test(await record.locator("header").first().innerText()), "the linked tile opens its photo record");
   assert.equal(await viewer.count(), 0);
+  const recordStrip = record.getByTestId("record-strip");
+  assert.equal(await recordStrip.getByRole("button", { name: "F3", exact: true }).getAttribute("aria-current"), "true");
+  await recordStrip.getByRole("button", { name: "F4", exact: true }).click();
+  await poll(async () => /F4/.test(await record.locator("header").first().innerText()), "the record strip includes links with no image");
+  await recordStrip.getByRole("button", { name: "Z201", exact: true }).click();
+  await poll(async () => /Z201/.test(await record.locator("header").first().innerText()), "the record strip reaches links beyond the preview");
+  await recordStrip.getByRole("button", { name: "Volver a la ficha de origen", exact: true }).click();
+  await openPhotos.waitFor();
+  await linked.getByRole("button", { name: "Abrir registro F3", exact: true }).click();
+  await poll(async () => /F3/.test(await record.locator("header").first().innerText()), "return to the linked photo");
+  await record.locator("header").first().hover();
+  assert.equal(await record.locator(".record-image-tools").evaluate((node) => getComputedStyle(node).opacity), "1");
   await record.getByRole("button", { name: "Ampliar y anotar", exact: true }).click();
   await poll(async () => (await currentPhoto()) === "F3", "the viewer starts on the photo chosen in the book");
   assert.equal(await strip.getByTestId("viewer-strip-count").innerText(), "2 / 3");
   await page.keyboard.press("ArrowLeft");
   await poll(async () => (await currentPhoto()) === "F2", "the earlier linked photo is reachable");
-  await viewer.locator(".viewer-close").click();
+  await viewer.getByRole("button", { name: "Volver a la ficha de origen", exact: true }).click();
   await viewer.waitFor({ state: "hidden" });
+  await openPhotos.waitFor();
   await record.locator("header").first().getByRole("button", { name: "Cerrar", exact: true }).click();
-  checks.push("Both book entry points browse only its photos sorted by identifier, including photos beyond the preview");
+  checks.push("Linked records browse the full book group, and the photo viewer browses its photos. Both return to the book.");
 
   // People and events databases from the dialog.
   await page.getByRole("button", { name: "Nueva base de datos", exact: true }).first().click();

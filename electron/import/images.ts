@@ -6,7 +6,7 @@ import sharp, { type Sharp } from "sharp";
 import exifr from "exifr";
 import ExifReader from "exifreader";
 import { Repository, now } from "../db/repository";
-import { matchImages } from "../../shared/imageMatching";
+import { IMAGE_EXTENSIONS, matchImages } from "../../shared/imageMatching";
 import type { ImageView } from "../../shared/imageRotation";
 import type { ImagePlan } from "../../shared/imago";
 
@@ -14,17 +14,7 @@ import type { ImagePlan } from "../../shared/imago";
 // Windows, preventing users from moving/deleting linked originals or restoring.
 if (process.platform === "win32") sharp.cache({ files: 0 });
 
-export const IMAGE_EXTENSIONS = [
-  "jpg",
-  "jpeg",
-  "png",
-  "webp",
-  "tif",
-  "tiff",
-  "bmp",
-  "heic",
-  "heif",
-];
+export { IMAGE_EXTENSIONS };
 // sharp's bundled libheif has no HEVC decoder. HEIC/HEIF are decoded by the
 // small libheif WASM bundle in imagePipeline, then fed to sharp as raw RGBA.
 export const isImage = (p: string) =>

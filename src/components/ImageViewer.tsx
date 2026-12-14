@@ -4,6 +4,7 @@
 // so the literal and semantic searches find it.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -242,6 +243,7 @@ export function ImageViewer({
   initialIndex = 0,
   initialCrop = false,
   onClose,
+  onBackToOrigin,
   onChanged,
   onOptionsChanged,
   onAttachImage,
@@ -262,6 +264,7 @@ export function ImageViewer({
   /** Open straight into the crop editor. */
   initialCrop?: boolean;
   onClose: () => void;
+  onBackToOrigin?: () => void;
   onChanged: () => void;
   onOptionsChanged?: () => void;
   onAttachImage?: (columnId: string) => void;
@@ -1643,6 +1646,18 @@ export function ImageViewer({
   return (
     <dialog ref={dialog} className="image-viewer" aria-label={row.title} data-testid="image-viewer">
       <header className="viewer-bar">
+        {onBackToOrigin && (
+          <button
+            type="button"
+            className="viewer-annotate"
+            aria-label={t("Volver a la ficha de origen")}
+            data-tooltip={t("Volver a la ficha de origen")}
+            onClick={onBackToOrigin}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            {t("Volver a la ficha de origen")}
+          </button>
+        )}
         <div className="viewer-title">
           <strong>{row.title}</strong>
           <span>{image?.fileName}</span>
@@ -2282,6 +2297,8 @@ export function ImageViewer({
             items={stripItems}
             row={row}
             columns={columns}
+            perform={perform}
+            onChanged={onChanged}
             currentAssetId={imageId}
             queued={queuedTags}
             filters={stripFilters}

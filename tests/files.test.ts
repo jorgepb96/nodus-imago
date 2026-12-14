@@ -19,6 +19,7 @@ import { Archive } from "../electron/import/archive";
 import { importNodus } from "../electron/import/nodus";
 import { importNotion } from "../electron/import/notion";
 import { Service } from "../electron/service";
+import { legacyNotionImagePaths } from "../shared/notionAttachments";
 
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "imago-files-"));
@@ -341,8 +342,37 @@ test("Notion ZIP imports a CSV and safely resolves its referenced image", async 
     const result = await importNotion(f.repo, new Images(f.repo), file);
     assert.equal(result.databases, 1);
     assert.equal(result.attachments, 1);
-    assert.equal(f.repo.list()[0].name, "Archivo");
+    const database = f.repo.list()[0];
+    assert.equal(database.name, "Archivo");
     assert.equal(f.repo.stats().images, 1);
+    const [, photo] = f.repo.detail(database.id).columns;
+    assert.equal(photo.type, "attachment");
+    assert.equal(photo.name, "Foto");
+    const [row] = f.repo.literal({ databaseIds: [database.id] }).rows;
+    assert.equal(row.cells[photo.id], undefined);
+    assert.equal(row.images[0].columnId, photo.id);
+    assert.equal(row.images[0].fileName, "IMG001.jpg");
+
+    const legacy = f.repo.importCsv(
+      "Álbum de prueba",
+      ["Título", "Archivo"],
+      ["title", "text"],
+      [
+        ["R1", "%C3%81lbum%20de%20prueba/R1/1.jpg, %C3%81lbum%20de%20prueba/R1/2.png"],
+        ["R2", "Catalogue reference"],
+      ],
+    );
+    const archive = legacy.columns[1];
+    const [withPaths, withNote] = f.repo.literal({ databaseIds: [legacy.database.id] }).rows;
+    assert.deepEqual(legacyNotionImagePaths(archive, legacy.database.name, withPaths.cells[archive.id]), [
+      "Álbum de prueba/R1/1.jpg", "Álbum de prueba/R1/2.png",
+    ]);
+    assert.throws(() => f.repo.setCell(withPaths.id, archive.id, "Replacement"), /solo lectura/);
+    assert.throws(() => f.repo.clearTableCells({
+      databaseId: legacy.database.id, cells: [{ rowId: withPaths.id, columnId: archive.id }],
+    }), /solo lectura/);
+    f.repo.setCell(withNote.id, archive.id, "New catalogue reference");
+    assert.equal(f.repo.getRow(withNote.id).cells[archive.id], "New catalogue reference");
   } finally {
     await f.close();
   }

@@ -55,13 +55,15 @@ Imago checks for new versions and installs them when you choose to; in **Setting
 
 Choose the fields that matter to your study and edit them in the table, gallery or individual record. You can describe, date and locate an image, record its attribution and source, and classify it by subject. Write historical dates as you would in a catalogue, for example “c. 1860”, “[1930]”, “1950s” or “1939–1949”. Imago interprets those dates and periods for filters and timelines.
 
-Import records from CSV, Notion, Nodus, Tropy or IIIF. Imago can match image files to catalogue records by file name.
+Import records from CSV, Notion, Nodus, Tropy or IIIF. Imago can match image files to catalogue records by file name. Image-only columns in a Notion ZIP import as attachments when all their files are included. In older catalogues, recognised export paths are available under **Import references** in the record. Use the browser icon to open a complete HTTPS URL from a cell.
 
 ![A gallery of nineteenth-century photographs by Jean Laurent in Nodus Imago](docs/screenshots/readme-gallery.png)
 
 ### 2. Examine and annotate images
 
 Zoom in to read an inscription or inspect a small detail. In the viewer, choose **Inspect › Positive** to view part of a scanned negative through the magnifier, or apply the view to the whole image. Use **Annotate** to attach a note to a specific region. Click a saved annotation to return to the detail or search for it in other photographs. Use ← and → to move through the photo strip and ↑ and ↓ to focus each tag, annotation or heritage element in the open tab. Use the wheel or trackpad to move around a large image, the zoom controls or ⌘/Ctrl with + and − to zoom, and 0 to fit the image again.
+
+Click a pinned selection field in the viewer strip to edit the current record. When browsing linked records from a book, use **Back to the source record** to return to the book.
 
 With **Tagging**, draw a region around a person, a vehicle, a motif or any other element you want to study. Give it one or more labels from a dictionary you define for the collection. A visual tag property can reuse an existing vocabulary, distinguish images awaiting review from those reviewed with no tags, and count appearances in filters, statistics and the methodology report.
 

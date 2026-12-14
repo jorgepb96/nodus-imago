@@ -34,6 +34,47 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-14",
+    highlights: [
+      {
+        scope: "analysis",
+        category: "fix",
+        es: "Las estadísticas leen solo las propiedades necesarias para el cálculo y reutilizan los resultados recientes. Una actualización en segundo plano deja terminar el cálculo en curso antes de volver a actualizar el gráfico.",
+        en: "Statistics read only the fields needed for each calculation and reuse recent results. Background updates let the current calculation finish before refreshing the chart.",
+        fr: "Les statistiques lisent uniquement les propriétés nécessaires au calcul et réutilisent les résultats récents. Une actualisation en arrière-plan laisse le calcul en cours se terminer avant d’actualiser le graphique.",
+      },
+      {
+        scope: "catalogue",
+        category: "enhancement",
+        es: "Al abrir un registro enlazado desde un libro, la ficha muestra una cinta con todos los registros del mismo grupo. «Volver a la ficha de origen» devuelve al libro desde la ficha o el visor.",
+        en: "Opening a linked record from a book shows a strip with all records in that group. “Back to the source record” returns to the book from the record panel or the viewer.",
+        fr: "Ouvrir une fiche liée depuis un livre affiche un bandeau avec toutes les fiches du même groupe. « Revenir à la fiche d’origine » ramène au livre depuis la fiche ou la visionneuse.",
+      },
+      {
+        scope: "visual",
+        category: "enhancement",
+        es: "Los controles de giro, recorte y ampliación quedan visibles en la ficha. Las propiedades de selección, selección múltiple y estado fijadas en la cinta del visor se pueden editar desde la propia cinta.",
+        en: "Rotate, crop and enlarge controls stay visible on record images. Edit pinned select, multi-select and status fields directly from the viewer strip.",
+        fr: "Les commandes de rotation, de recadrage et d’agrandissement restent visibles sur les images de la fiche. Les champs de sélection, de sélection multiple et de statut épinglés se modifient depuis le bandeau de la visionneuse.",
+      },
+      {
+        scope: "catalogue",
+        category: "fix",
+        es: "Las rutas de imágenes reconocidas de antiguas exportaciones de Notion quedan en «Referencias de importación», en solo lectura. Las columnas de un ZIP de Notion que contienen únicamente imágenes incluidas en el archivo se importan como adjuntos.",
+        en: "Recognised image paths from older Notion exports appear under read-only Import references. Columns in a Notion ZIP that contain only references to included images are imported as attachments.",
+        fr: "Les chemins d’images reconnus des anciennes exportations Notion figurent dans les références d’importation, en lecture seule. Les colonnes d’un ZIP Notion qui ne contiennent que des références aux images incluses sont importées comme pièces jointes.",
+      },
+      {
+        scope: "catalogue",
+        category: "enhancement",
+        es: "Las celdas que contienen una URL HTTPS completa tienen un botón para abrirla en el navegador.",
+        en: "Cells containing a complete HTTPS URL have a button that opens it in the browser.",
+        fr: "Les cellules contenant une URL HTTPS complète disposent d’un bouton pour l’ouvrir dans le navigateur.",
+      },
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-12-14",
     highlights: [

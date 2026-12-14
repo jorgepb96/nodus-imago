@@ -229,11 +229,11 @@ export function compileViewFilters(
             ? `NOT EXISTS(SELECT 1 FROM json_each(${wanted}) wanted WHERE NOT EXISTS(SELECT 1 FROM json_each(${source}) j WHERE ${item}=wanted.value))`
             : `EXISTS(SELECT 1 FROM json_each(${source}) j JOIN json_each(${wanted}) wanted ON ${item}=wanted.value)`;
       } else if (kind === "relation") {
-        const membership = `EXISTS(SELECT 1 FROM db_relations d WHERE d.row_id=r.id AND d.column_id=${quote(column.id)} AND d.target_id=wanted.value)`;
+        const links = `SELECT 1 FROM db_relations d WHERE d.row_id=r.id AND d.column_id=${quote(column.id)}`;
         match =
           op === "all"
-            ? `NOT EXISTS(SELECT 1 FROM json_each(${wanted}) wanted WHERE NOT (${membership}))`
-            : `EXISTS(SELECT 1 FROM json_each(${wanted}) wanted WHERE ${membership})`;
+            ? `NOT EXISTS(SELECT 1 FROM json_each(${wanted}) wanted WHERE NOT EXISTS(${links} AND d.target_id=wanted.value))`
+            : `EXISTS(${links} AND d.target_id IN (SELECT value FROM json_each(${wanted})))`;
       } else {
         match =
           op === "all"

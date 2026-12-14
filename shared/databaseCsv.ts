@@ -58,6 +58,8 @@ function headerKind(header: string): 'description' | 'identifier' | 'file' | 'li
   return null;
 }
 
+export const isCsvFileHeader = (header: string) => headerKind(header) === 'file';
+
 const MULTI_SPLIT_RE = /[,;|]/;
 
 /** Split a multi-select cell's raw value into distinct trimmed option labels. */
