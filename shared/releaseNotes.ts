@@ -40,9 +40,9 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       {
         scope: "visual",
         category: "new",
-        es: "En la ficha de un libro, «Abrir fotos en el visor» abre la primera foto y muestra el resto en la tira inferior, en el orden de los registros enlazados. Si abres una de esas fotos y pulsas «Ampliar y anotar», el visor empieza en esa imagen con la misma tira.",
-        en: "From a book’s record, «Open photos in the viewer» starts with the first photo and shows the rest in the bottom strip in linked-record order. If you open one of those photos and choose «Enlarge and annotate», the viewer starts on that image with the same strip.",
-        fr: "Dans la fiche d’un livre, « Ouvrir les photos dans la visionneuse » affiche la première photo, puis toutes les autres dans le bandeau inférieur, dans l’ordre des fiches liées. Si vous ouvrez l’une de ces photos avec « Agrandir et annoter », la visionneuse affiche cette image et conserve le même bandeau.",
+        es: "Los registros enlazados se ordenan por su identificador, en orden numérico natural. En la ficha de un libro, «Abrir fotos en el visor» abre la primera foto y muestra el resto en la tira inferior con ese orden. Si abres una de esas fotos y pulsas «Ampliar y anotar», el visor empieza en esa imagen con la misma tira.",
+        en: "Linked records are sorted by their identifier, in natural numeric order. From a book’s record, «Open photos in the viewer» starts with the first photo and shows the rest in the bottom strip in that order. If you open one of those photos and choose «Enlarge and annotate», the viewer starts on that image with the same strip.",
+        fr: "Les fiches liées sont triées par identifiant, dans l’ordre numérique naturel. Dans la fiche d’un livre, « Ouvrir les photos dans la visionneuse » affiche la première photo, puis toutes les autres dans le bandeau inférieur dans cet ordre. Si vous ouvrez l’une de ces photos avec « Agrandir et annoter », la visionneuse affiche cette image et conserve le même bandeau.",
       },
       {
         scope: "visual",

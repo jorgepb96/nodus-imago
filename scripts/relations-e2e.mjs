@@ -221,9 +221,10 @@ try {
   const filler = await call("createRows", { databaseId: photos.database.id, count: 201 });
   const tail = filler.at(-1);
   const photoTitle = col(photos, "Título");
-  await call("setCell", { rowId: tail, columnId: photoTitle, value: "F206" });
+  await call("setCells", { cells: filler.slice(0, -1).map((rowId, i) => ({ rowId, columnId: photoTitle, value: `Z${String(i + 1).padStart(3, "0")}` })) });
+  await call("setCell", { rowId: tail, columnId: photoTitle, value: "Z201" });
   await call("setCell", { rowId: bookIds[1], columnId: twin.id, value: JSON.stringify([photo("F4").id, photo("F3").id, photo("F2").id, ...filler]) });
-  const assets = Object.fromEntries([["F1.png", photo("F1").id], ["F2.png", photo("F2").id], ["F3.png", photo("F3").id], ["F206.png", tail]]);
+  const assets = Object.fromEntries([["F1.png", photo("F1").id], ["F2.png", photo("F2").id], ["F3.png", photo("F3").id], ["Z201.png", tail]]);
   for (const [i, name] of Object.keys(assets).entries()) {
     await sharp({ create: { width: 240, height: 160, channels: 3, background: { r: 60 + i * 36, g: 110, b: 145 } } })
       .png().toFile(path.join(root, name));
@@ -238,7 +239,8 @@ try {
   });
   await poll(async () => !!(await call("getRow", { id: tail })).images.length, "linked photographs imported");
   const [bookPhotos] = await call("linkedRecords", { rowId: bookIds[1], includePhotos: true });
-  assert.deepEqual(bookPhotos.photoIds, [photo("F3").id, photo("F2").id, tail]);
+  assert.deepEqual(bookPhotos.photoIds, [photo("F2").id, photo("F3").id, tail]);
+  assert.deepEqual(bookPhotos.rows.slice(0, 4).map((row) => row.title), ["F2", "F3", "F4", "Z001"]);
   assert.equal(bookPhotos.rows.some((row) => row.id === tail), false);
 
   await page.locator("tbody tr").getByRole("button", { name: "Abrir registro", exact: true }).nth(1).click();
@@ -250,30 +252,30 @@ try {
   const stripItems = strip.getByTestId("viewer-strip-item");
   const currentPhoto = () => strip.locator('[data-testid="viewer-strip-item"][aria-current="true"]').getAttribute("aria-label");
   await poll(async () => (await stripItems.count()) === 3, "the viewer shows all of the book's photos");
-  assert.deepEqual(await stripItems.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label"))), ["F3", "F2", "F206"]);
-  assert.equal(await currentPhoto(), "F3");
+  assert.deepEqual(await stripItems.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label"))), ["F2", "F3", "Z201"]);
+  assert.equal(await currentPhoto(), "F2");
   assert.equal(await strip.getByTestId("viewer-strip-count").innerText(), "1 / 3");
   await page.keyboard.press("ArrowRight");
-  await poll(async () => (await currentPhoto()) === "F2", "the keyboard goes to the next linked photograph");
-  await stripItems.getByText("F206", { exact: true }).click();
-  await poll(async () => (await currentPhoto()) === "F206", "the strip opens a photograph beyond the book preview");
+  await poll(async () => (await currentPhoto()) === "F3", "the keyboard goes to the next linked photograph");
+  await stripItems.getByText("Z201", { exact: true }).click();
+  await poll(async () => (await currentPhoto()) === "Z201", "the strip opens a photograph beyond the book preview");
   await viewer.locator(".viewer-close").click();
   await viewer.waitFor({ state: "hidden" });
   await openPhotos.waitFor();
   assert.match(await record.locator("header").first().innerText(), /Álbum de viaje/);
 
-  await linked.getByRole("button", { name: "Abrir registro F2", exact: true }).click();
-  await poll(async () => /F2/.test(await record.locator("header").first().innerText()), "the linked tile opens its photo record");
+  await linked.getByRole("button", { name: "Abrir registro F3", exact: true }).click();
+  await poll(async () => /F3/.test(await record.locator("header").first().innerText()), "the linked tile opens its photo record");
   assert.equal(await viewer.count(), 0);
   await record.getByRole("button", { name: "Ampliar y anotar", exact: true }).click();
-  await poll(async () => (await currentPhoto()) === "F2", "the viewer starts on the photo chosen in the book");
+  await poll(async () => (await currentPhoto()) === "F3", "the viewer starts on the photo chosen in the book");
   assert.equal(await strip.getByTestId("viewer-strip-count").innerText(), "2 / 3");
   await page.keyboard.press("ArrowLeft");
-  await poll(async () => (await currentPhoto()) === "F3", "the earlier linked photo is reachable");
+  await poll(async () => (await currentPhoto()) === "F2", "the earlier linked photo is reachable");
   await viewer.locator(".viewer-close").click();
   await viewer.waitFor({ state: "hidden" });
   await record.locator("header").first().getByRole("button", { name: "Cerrar", exact: true }).click();
-  checks.push("Both book entry points browse only its photos in link order, including photos beyond the preview");
+  checks.push("Both book entry points browse only its photos sorted by identifier, including photos beyond the preview");
 
   // People and events databases from the dialog.
   await page.getByRole("button", { name: "Nueva base de datos", exact: true }).first().click();
