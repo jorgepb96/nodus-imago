@@ -2,7 +2,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 const output = path.resolve(process.env.IMAGO_PACKAGE_DIR || "release");
 const files = await fs.readdir(output);
 const run = (command, args, env = process.env) =>
@@ -27,6 +27,30 @@ const exercise = (executable) =>
     ...process.env,
     IMAGO_E2E_EXECUTABLE: executable,
   });
+/** Whether the DMG is still mounted, checking the resolved mountpoint too. */
+const mounted = async (mount) => {
+  const paths = [mount, await fs.realpath(mount).catch(() => null)];
+  let listing = "";
+  try {
+    listing = execFileSync("mount", { encoding: "utf8" });
+  } catch {
+    return false;
+  }
+  return paths.some((p) => p && listing.includes(` on ${p} (`));
+};
+/** The volume can stay busy for a moment while the app's processes exit. */
+const detach = async (mount) => {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    if (!(await mounted(mount))) return;
+    try {
+      await run("hdiutil", ["detach", mount]);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
+    }
+  }
+  if (await mounted(mount)) await run("hdiutil", ["detach", "-force", mount]);
+};
 const evidence = [];
 if (process.platform === "darwin") {
   const mount = path.join(temporary, "dmg");
@@ -45,7 +69,7 @@ if (process.platform === "darwin") {
     );
     evidence.push("DMG mounted read-only: all desktop flows");
   } finally {
-    await run("hdiutil", ["detach", mount]);
+    await detach(mount);
   }
   const zip = path.join(temporary, "zip");
   await fs.mkdir(zip);
