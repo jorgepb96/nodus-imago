@@ -8,8 +8,8 @@ import { Button } from "./ui";
 
 type Citation = NonNullable<Commands["latestCitation"]["result"]>;
 const archivedCitation: Citation = {
-  doi: "10.5281/zenodo.25202766",
-  version: "0.18.0",
+  doi: "10.5281/zenodo.25217396",
+  version: "0.18.1",
   year: "2026",
 };
 const projects = [
