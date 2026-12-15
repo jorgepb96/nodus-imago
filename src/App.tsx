@@ -169,6 +169,7 @@ import {
   SEARCH_MODE_KEY,
   saveSearchMode,
   storedSearchMode,
+  warmSearch,
   type DatabaseSearchState,
 } from "./components/DatabaseSearch";
 import {
@@ -291,7 +292,9 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     // the list, so a long one never keeps more than CONTINUOUS_MAX rows.
     [rowWindow, setRowWindow] = useState({ key: "", start: 0, count: 0 }),
     [sorts, setSorts] = useState<ViewSort[]>([]),
-    [executed, setExecuted] = useState<SearchInput>({}),
+    // The words and weight being searched: they follow the form after a short
+    // pause in the typing; every other control applies at once.
+    [settled, setSettled] = useState({ query: "", weight: 0.5 }),
     [filters, setFilters] = useState<PropertyFilter[]>([]),
     [filterGroups, setFilterGroups] = useState<PropertyFilterGroup[]>([]),
     [logic, setLogic] = useState<"and" | "or">("and"),
@@ -299,6 +302,48 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     [allDetails, setAllDetails] = useState<DatabaseDetail[]>([]),
     [saved, setSaved] = useState<SavedSearch[]>([]);
   const mode = status?.semanticReady ? chosenMode : "literal";
+  useEffect(() => {
+    if (query === settled.query && weight === settled.weight) return;
+    // An emptied box goes back to the whole list at once; a semantic query
+    // waits longer than a literal one because the model embeds it.
+    const timer = setTimeout(
+      () => setSettled({ query, weight }),
+      !query.trim() ? 0 : mode === "literal" ? 250 : 500,
+    );
+    return () => clearTimeout(timer);
+  }, [query, weight, settled, mode]);
+  // Entering Search, or leaving Literal in it, loads the model before the first query.
+  useEffect(() => {
+    if (area === "search" && mode !== "literal") warmSearch();
+  }, [area, mode]);
+  // What Search shows: every record in scope until there is something to look for.
+  const searchedWords = settled.query.trim(),
+    // The weight only matters when words are compared both ways.
+    searchedWeight = searchedWords && mode === "hybrid" ? settled.weight : undefined,
+    imageToken = imageQuery?.token;
+  const executed = useMemo<SearchInput>(() => {
+    const base: SearchInput = { databaseIds: scope, filters, filterLogic: logic, filterGroups, sorts };
+    const byImage = !!(imageToken || similarId);
+    if (!searchedWords && !byImage) return base;
+    return {
+      ...base,
+      query: searchedWords,
+      mode: byImage ? chosenMode : mode,
+      match,
+      imageToken,
+      similarAssetId: similarId,
+      semanticWeight: searchedWeight,
+      semanticSources: sources,
+    };
+  }, [searchedWords, searchedWeight, imageToken, similarId, chosenMode, mode, match, scope, filters, logic, filterGroups, sorts, sources]);
+  // Another search starts from its first page, with nothing selected.
+  const executedKey = JSON.stringify(executed),
+    [shownSearch, setShownSearch] = useState(executedKey);
+  if (area === "search" && shownSearch !== executedKey) {
+    setShownSearch(executedKey);
+    setOffset(0);
+    setSelected(new Set());
+  }
   const [modal, setModal] = useState<
       | "create"
       | "rename"
@@ -991,7 +1036,6 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       featuredSaved = savedIdOf(featured);
     pendingFeatured.current = featuredSaved ? { databaseId: id, viewId: featuredSaved } : null;
     setView(featuredSaved ? "table" : ((featured as DatabaseViewId | null) ?? "table"));
-    setExecuted({});
     setQuery("");
     setFilters([]);
     setSimilarId(undefined);
@@ -1133,23 +1177,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         );
       }
     });
+  // Enter or «Buscar»: without waiting for the pause, or again if already searched.
   const searchNow = () => {
-    setOffset(0);
-    setSelected(new Set());
-    setExecuted({
-      query,
-      mode,
-      match,
-      databaseIds: scope,
-      filters,
-      filterLogic: logic,
-      filterGroups,
-      sorts,
-      imageToken: imageQuery?.token,
-      similarAssetId: similarId,
-      semanticWeight: weight,
-      semanticSources: sources,
-    });
+    if (query === settled.query && weight === settled.weight) refresh();
+    else setSettled({ query, weight });
   };
   const similar = (id: string) => {
     setOpenRow(null);
@@ -1158,17 +1189,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     setQuery("");
     setSimilarId(id);
     setImageQuery(null);
-    setOffset(0);
-    setSelected(new Set());
-    setExecuted({
-      mode: "semantic",
-      databaseIds: scope,
-      similarAssetId: id,
-      filters,
-      filterLogic: logic,
-      filterGroups,
-      sorts,
-    });
+    setSettled((current) => ({ ...current, query: "" }));
   };
   const modelReady = !!status?.semanticReady;
   // Notion-style table columns: drag a header to move it (the order is saved
@@ -2013,13 +2034,6 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     setSorts(nextSorts);
     setOffset(0);
     setSelected(new Set());
-    if (area === "search")
-      setExecuted((previous) => ({
-        ...previous,
-        sortColumn: undefined,
-        descending: undefined,
-        sorts: nextSorts,
-      }));
   };
   const sortColumn = (columnId: string, direction: "asc" | "desc" | null) => {
     setSorts((current) => {
@@ -2520,7 +2534,6 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
               onClick={() => {
                 setArea("databases");
                 setDatabaseId("");
-                setExecuted({});
                 setQuery("");
                 setFilters([]);
               }}
@@ -3122,8 +3135,27 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                 : "Describe las imágenes que quieres encontrar…",
                             )}
                             value={query}
+                            onFocus={() => mode !== "literal" && warmSearch()}
                             onChange={(e) => setQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Escape" || !query) return;
+                              e.stopPropagation();
+                              setQuery("");
+                            }}
                           />
+                          {query && (
+                            <button
+                              type="button"
+                              className="database-search-clear"
+                              aria-label={t("Borrar búsqueda")}
+                              onClick={(e) => {
+                                setQuery("");
+                                e.currentTarget.parentElement?.querySelector("input")?.focus();
+                              }}
+                            >
+                              <X size={15} />
+                            </button>
+                          )}
                           <Button
                             icon
                             data-tour="search-image"
@@ -3301,8 +3333,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                               <button
                                 onClick={() => {
                                   const i = s.input;
-                                  setExecuted(i);
                                   setQuery(i.query ?? "");
+                                  setSettled({ query: i.query ?? "", weight: i.semanticWeight ?? 0.5 });
                                   setMode(i.mode ?? "literal");
                                   setScope(i.databaseIds);
                                   setFilters(i.filters ?? []);
@@ -3330,8 +3362,6 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                                   setSources(i.semanticSources ?? "both");
                                   setImageQuery(null);
                                   setSimilarId(i.similarAssetId);
-                                  setOffset(0);
-                                  setSelected(new Set());
                                 }}
                               >
                                 {s.name}
@@ -3669,7 +3699,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                       <ViewControls
                         openRequest={filterRequest}
                         sortRequest={sortRequest}
-                        deferred={area === "search"}
+                        inSearch={area === "search"}
                         details={visibleDetails}
                         filters={filters}
                         groups={filterGroups}

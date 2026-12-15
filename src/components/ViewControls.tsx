@@ -1228,7 +1228,7 @@ export function ViewControls({
   onChange,
   onSorts,
   equivalences = [],
-  deferred = false,
+  inSearch = false,
   openRequest = 0,
   sortRequest = 0,
 }: {
@@ -1244,7 +1244,7 @@ export function ViewControls({
   ) => void;
   onSorts: (sorts: ViewSort[]) => void;
   equivalences?: EquivalenceGroup[];
-  deferred?: boolean;
+  inSearch?: boolean;
   /** Bumped by the column menu's "Filter" to open the panel on the filters. */
   openRequest?: number;
   /** Bumped by the criteria bar to open the panel on the sorts. */
@@ -1344,8 +1344,8 @@ export function ViewControls({
           <footer>
             <span>
               {t(
-                deferred
-                  ? "Los filtros de Búsqueda se aplican al pulsar Buscar."
+                inSearch
+                  ? "Los filtros de Búsqueda se aplican al momento."
                   : "Se conserva al cambiar entre Tabla, Galería y Mapa.",
               )}
             </span>

@@ -1301,6 +1301,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   listProviderModels: z.object({ provider: providerSchema }).strict(),
   imageModelCatalog: z.object({ refresh: z.boolean().optional() }).strict(),
   savedSearches: z.undefined(),
+  warmSearch: z.undefined(),
   saveSearch: z.object({ name, input: searchSchema }).strict(),
   removeSearch: z.object({ id }).strict(),
 };

@@ -715,6 +715,8 @@ export class Service {
           input.imageToken ? this.queryImages.get(input.imageToken) : undefined,
         );
       }
+      case "warmSearch":
+        return this.engine.warmSearch();
       case "mapRecords":
         return this.repo.mapRecords(input);
       case "heritageMap":

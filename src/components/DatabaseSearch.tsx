@@ -31,6 +31,10 @@ export function saveSearchMode(key: string, mode: SearchMode) {
 }
 export const DATABASE_SEARCH_MODE_KEY = "imago.databaseSearch.mode";
 export const SEARCH_MODE_KEY = "imago.search.mode";
+/** Loads the search model ahead of the query. If it fails, the search itself says why. */
+export function warmSearch() {
+  void window.imago?.call("warmSearch").catch(() => {});
+}
 export const EMPTY_DATABASE_SEARCH: DatabaseSearchState = {
   query: "",
   mode: "hybrid",
@@ -79,6 +83,7 @@ export function DatabaseSearch({
               ? "Buscar en esta base de datos…"
               : "Describe lo que buscas: palabras, escenas, objetos…",
           )}
+          onFocus={() => mode !== "literal" && warmSearch()}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") onChange({ ...value, query: draft });
@@ -123,7 +128,10 @@ export function DatabaseSearch({
                         : "Palabras exactas más resultados por significado",
                   )
             }
-            onClick={() => onChange({ ...value, mode: m })}
+            onClick={() => {
+              if (m !== "literal") warmSearch();
+              onChange({ ...value, mode: m });
+            }}
           >
             {m !== "literal" && <Sparkles size={12} />}
             {t(m === "literal" ? "Literal" : m === "semantic" ? "Semántica" : "Híbrida")}

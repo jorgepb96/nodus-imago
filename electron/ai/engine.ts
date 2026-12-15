@@ -83,6 +83,9 @@ function targetLanguage(value: string): string {
   return LANGUAGE_NAMES[clean.toLocaleLowerCase()] ?? clean;
 }
 
+/** How long the search model stays in memory after the last search. */
+const SEARCH_KEEP_MS = 10 * 60_000;
+
 export class Engine {
   llama: LlamaPool;
   onnx = new OnnxHost();
@@ -707,6 +710,21 @@ export class Engine {
     this.columnCache.set(databaseId, { signature, columns });
     return columns;
   }
+  /** The local model that answers searches, if one is chosen (an API has nothing to load). */
+  private searchHost() {
+    const model = this.repo.getSettings().embeddingModel;
+    return model === ONNX_ID ? this.onnx : model === HARRIER_ID ? this.harrier : null;
+  }
+  /**
+   * Loads the search model before the first query and keeps it while the
+   * researcher searches. Indexing still frees it a minute after finishing.
+   */
+  async warmSearch() {
+    const host = this.searchHost();
+    if (!host) return;
+    host.keepFor(SEARCH_KEEP_MS);
+    if (host.pid === null) await this.embed([{ text: "imago", role: "query" }]);
+  }
   async search(input: SearchInput, queryImage?: string): Promise<Page> {
     if (!input.mode || input.mode === "literal")
       return this.repo.literal(input);
@@ -742,6 +760,7 @@ export class Engine {
     this.ready(this.repo.getSettings().embeddingModel);
     if (!input.query?.trim() && !queryImage && !input.similarAssetId)
       throw new Error("Escribe una consulta o adjunta una imagen.");
+    this.searchHost()?.keepFor(SEARCH_KEEP_MS);
     const settings = this.repo.getSettings(),
       contract = this.contract(),
       vectors: number[][] = [];

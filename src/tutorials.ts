@@ -471,7 +471,7 @@ export const TUTORIALS: Tutorial[] = [
         target: "search-input",
         area: "search",
         title: "Describe lo que buscas",
-        body: "Escribe, por ejemplo, «niños jugando en una plaza» y pulsa Buscar. En Híbrida o Semántica la encuentra aunque ningún registro diga «niños» ni «plaza».",
+        body: "Escribe, por ejemplo, «niños jugando en una plaza»: los resultados aparecen mientras escribes. En Híbrida o Semántica la encuentra aunque ningún registro diga «niños» ni «plaza».",
       },
     ],
   },
