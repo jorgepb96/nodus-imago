@@ -17,6 +17,9 @@ export type ColumnPrefs = {
   timelineBucket?: "auto" | "year" | "decade";
   /** Statistics: the saved statistic last open. */
   statistic?: string | null;
+  /** Statistics: the property a new one groups by as last chosen (null:
+   * records only; absent: the detected one). */
+  statisticGroup?: string | null;
   /** The view the database opens in, chosen with «Destacar» (null: Table):
    * a built-in id or «saved:<id>» for a saved view. */
   defaultView?: DatabaseViewId | `saved:${string}` | null;
@@ -62,6 +65,7 @@ export function readColumnPrefs(databaseId: string): ColumnPrefs {
         timelineColumn: parsed.timelineColumn ?? null,
         timelineBucket: parsed.timelineBucket ?? "auto",
         statistic: parsed.statistic ?? null,
+        ...(parsed.statisticGroup === null || typeof parsed.statisticGroup === "string" ? { statisticGroup: parsed.statisticGroup } : {}),
         defaultView: isView(parsed.defaultView) || isSavedKey(parsed.defaultView) ? parsed.defaultView : null,
         hiddenViews: keyList(parsed.hiddenViews),
         viewOrder: keyList(parsed.viewOrder),

@@ -8,6 +8,19 @@ import { uiLocale } from "../i18n";
 
 const format = (n: number) =>
   n.toLocaleString(uiLocale(), { maximumFractionDigits: 2 });
+const formatPercent = (n: number) =>
+  n.toLocaleString(uiLocale(), { style: "percent", maximumFractionDigits: 1 });
+/** A line's runs of known values, between its gaps. */
+function segments(values: (number | null)[]) {
+  const runs: { v: number; i: number }[][] = [];
+  values.forEach((v, i) => {
+    if (v === null) return;
+    const last = runs[runs.length - 1];
+    if (last && last[last.length - 1].i === i - 1) last.push({ v, i });
+    else runs.push([{ v, i }]);
+  });
+  return runs;
+}
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null),
@@ -35,33 +48,84 @@ function ticks(max: number, count = 4) {
   return out;
 }
 
+/**
+ * Horizontal bars. With `second`, each item has two bars on the same scale
+ * (the legend names them) and an axis; `aside` is a further figure, in a
+ * column of its own because it is not on that scale.
+ */
 export function BarList({
   items,
   valueLabel = (v: number) => format(v),
+  legend,
+  asideLabel,
 }: {
-  items: { label: string; value: number; note?: string }[];
+  items: { label: string; value: number; second?: number; note?: string; aside?: string; asideNote?: string }[];
   valueLabel?: (value: number) => string;
+  legend?: [string, string];
+  asideLabel?: string;
 }) {
-  const max = Math.max(1, ...items.map((i) => i.value));
+  const paired = !!legend,
+    axis = paired ? ticks(Math.max(0.01, ...items.flatMap((i) => [i.value, i.second ?? 0]))) : [],
+    max = paired ? axis[axis.length - 1] : Math.max(1, ...items.map((i) => i.value)),
+    fill = (value: number, className = "") => (
+      <span className="bar-track">
+        <span className={`bar-fill ${className}`} style={{ width: `${(value / max) * 100}%` }} />
+      </span>
+    );
   return (
-    <div className="bar-list" role="list">
-      {items.map((item) => (
-        <div
-          key={item.label}
-          className="bar-row"
-          role="listitem"
-          data-tooltip={`${item.label} · ${valueLabel(item.value)}${item.note ? ` · ${item.note}` : ""}`}
-          data-tooltip-instant=""
-        >
-          <span className="bar-label" title={item.label}>
-            {item.label}
-          </span>
-          <span className="bar-track">
-            <span className="bar-fill" style={{ width: `${(item.value / max) * 100}%` }} />
-          </span>
-          <span className="bar-value">{valueLabel(item.value)}</span>
+    <div className={`bar-list${paired ? " paired" : ""}${asideLabel ? " with-aside" : ""}`}>
+      {(legend || asideLabel) && (
+        <div className="bar-head">
+          {legend ? <Legend items={legend} /> : <span />}
+          {asideLabel && <span className="bar-aside-label">{asideLabel}</span>}
         </div>
-      ))}
+      )}
+      <div role="list">
+        {items.map((item) => (
+          <div
+            key={item.label}
+            className="bar-row"
+            role="listitem"
+            data-tooltip={`${item.label} · ${paired ? "" : valueLabel(item.value)}${item.note ? `${paired ? "" : " · "}${item.note}` : ""}`}
+            data-tooltip-instant=""
+          >
+            <span className="bar-label" title={item.label}>
+              {item.label}
+            </span>
+            {paired ? (
+              <span className="bar-pair">
+                {fill(item.value)}
+                <span className="bar-value">{valueLabel(item.value)}</span>
+                {fill(item.second ?? 0, "second")}
+                <span className="bar-value">{valueLabel(item.second ?? 0)}</span>
+              </span>
+            ) : (
+              <>
+                {fill(item.value)}
+                <span className="bar-value">{valueLabel(item.value)}</span>
+              </>
+            )}
+            {asideLabel && (
+              <span className="bar-aside">
+                <span className="bar-aside-name">{asideLabel}: </span>
+                <b>{item.aside}</b>
+                {item.asideNote && <small>{item.asideNote}</small>}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      {paired && (
+        <div className="bar-axis" aria-hidden="true">
+          <span>
+            {axis.map((v) => (
+              <i key={v} style={{ left: `${(v / max) * 100}%` }}>
+                {valueLabel(v)}
+              </i>
+            ))}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -70,7 +134,7 @@ export function ColumnChart({
   items,
   label,
 }: {
-  items: { label: string; value: number }[];
+  items: { label: string; value: number; note?: string }[];
   label: string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>(),
@@ -102,7 +166,7 @@ export function ColumnChart({
             h = Math.max(0, y(0) - y(item.value)),
             r = Math.min(4, bar / 2, h);
           return (
-            <g key={item.label} data-tooltip={`${item.label} · ${format(item.value)}`} data-tooltip-instant="">
+            <g key={item.label} data-tooltip={`${item.label} · ${item.note ?? format(item.value)}`} data-tooltip-instant="">
               {/* Hit target taller than the mark. */}
               <rect x={left + i * slot} y={top} width={slot} height={height - top - bottom} fill="transparent" />
               {h > 0 && (
@@ -129,10 +193,14 @@ export function LineChart({
   labels,
   series,
   label,
+  percent = false,
 }: {
   labels: string[];
-  series: { label: string; values: number[] }[];
+  /** A null value leaves a gap; `notes` replace the figure shown on hover. */
+  series: { label: string; values: (number | null)[]; notes?: string[] }[];
   label: string;
+  /** Values from 0 to 1, shown as percentages. */
+  percent?: boolean;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>(),
     [hover, setHover] = useState<number | null>(null),
@@ -141,8 +209,10 @@ export function LineChart({
     right = series.length > 1 && series.length <= 4 ? 110 : 12,
     bottom = 28,
     top = 12,
-    axis = ticks(Math.max(1, ...series.flatMap((s) => s.values))),
+    axis = ticks(Math.max(percent ? 0.01 : 1, ...series.flatMap((s) => s.values.map((v) => v ?? 0)))),
     max = axis[axis.length - 1] || 1,
+    show = (v: number) => (percent ? formatPercent(v) : format(v)),
+    wide = series.some((s) => s.notes),
     plot = width - left - right,
     x = (i: number) => left + (labels.length > 1 ? (plot * i) / (labels.length - 1) : plot / 2),
     y = (v: number) => top + (height - top - bottom) * (1 - v / max),
@@ -167,7 +237,7 @@ export function LineChart({
           <g key={v}>
             <line className="grid" x1={left} x2={left + plot} y1={y(v)} y2={y(v)} />
             <text className="tick" x={left - 6} y={y(v)} dy="0.32em" textAnchor="end">
-              {format(v)}
+              {show(v)}
             </text>
           </g>
         ))}
@@ -182,13 +252,17 @@ export function LineChart({
         {hover !== null && <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={top} y2={y(0)} />}
         {series.map((s, si) => (
           <g key={s.label} className={`series s${(si % 8) + 1}`}>
-            <polyline
-              className="line"
-              points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")}
-            />
-            {hover !== null && <circle className="dot" cx={x(hover)} cy={y(s.values[hover])} r={4} />}
+            {segments(s.values).map((run) =>
+              // A period alone between two gaps has no line to show it.
+              run.length === 1 && labels.length > 1 ? (
+                <circle key={run[0].i} className="dot" cx={x(run[0].i)} cy={y(run[0].v)} r={3} />
+              ) : (
+                <polyline key={run[0].i} className="line" points={run.map(({ v, i }) => `${x(i)},${y(v)}`).join(" ")} />
+              ),
+            )}
+            {hover !== null && s.values[hover] !== null && <circle className="dot" cx={x(hover)} cy={y(s.values[hover]!)} r={4} />}
             {right > 12 && (
-              <text className="direct-label" x={left + plot + 8} y={y(s.values[s.values.length - 1])} dy="0.32em">
+              <text className="direct-label" x={left + plot + 8} y={y(s.values.filter((v) => v !== null).pop() ?? 0)} dy="0.32em">
                 {s.label.length > 14 ? s.label.slice(0, 13) + "…" : s.label}
               </text>
             )}
@@ -197,8 +271,8 @@ export function LineChart({
       </svg>
       {hover !== null && (
         <div
-          className="chart-tooltip"
-          style={{ left: Math.min(x(hover) + 12, width - 180), top: top + 4 }}
+          className={`chart-tooltip${wide ? " wide" : ""}`}
+          style={{ left: Math.max(0, Math.min(x(hover) + 12, width - (wide ? 310 : 180))), top: top + 4 }}
           role="status"
         >
           <strong>{labels[hover]}</strong>
@@ -206,7 +280,7 @@ export function LineChart({
             <span key={s.label}>
               <i className={`swatch s${(si % 8) + 1}`} />
               {s.label}
-              <b>{format(s.values[hover])}</b>
+              <b>{s.notes?.[hover] ?? (s.values[hover] === null ? "—" : show(s.values[hover]!))}</b>
             </span>
           ))}
         </div>
