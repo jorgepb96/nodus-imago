@@ -17,6 +17,8 @@ import {
 import type { DatabaseColumn, DatabaseDetail } from "../../shared/databases";
 import type { Commands, SearchInput } from "../../shared/imago";
 import {
+  countsAppearances,
+  GROUP_TYPES,
   MULTI_TYPES,
   type SavedStatistic,
   type StatResult,
@@ -31,6 +33,8 @@ import { Button, Empty, Modal, Spinner } from "./ui";
 import { ActiveFilters } from "./ActiveFilters";
 
 type Kind = StatSpec["kind"];
+/** Which unit a table or an evolution shows; frequencies show both at once. */
+type Unit = "records" | "groups";
 type Calculation = { revision: number; result?: StatResult; error?: string };
 const RESULT_CACHE_SIZE = 12;
 const KINDS: { id: Kind; label: string; hint: string; icon: typeof Sigma }[] = [
@@ -118,21 +122,38 @@ export function StatisticsView({
     [readyForYears, setReadyForYears] = useState(false),
     [error, setError] = useState<string | null>(null),
     [confirmDelete, setConfirmDelete] = useState(false),
-    [copied, setCopied] = useState(false);
+    [copied, setCopied] = useState(false),
+    [unit, setUnit] = useState<Unit>("records"),
+    /** The property detected as the one that gathers the records. */
+    [detected, setDetected] = useState<string | null>(null);
   const columns = detail.columns,
     name = (id: string | null | undefined) => columns.find((c) => c.id === id)?.name ?? "—";
+
+  // Relations first: they say which record of another database each one belongs to.
+  const groupColumns = useMemo(
+    () => [...columns.filter((c) => c.type === "relation"), ...columns.filter((c) => c.type !== "relation" && GROUP_TYPES.includes(c.type))],
+    [columns],
+  );
+  /** A new statistic groups as last chosen in this database, or by the detected property. */
+  const withGroup = (spec: StatSpec | null, found = detected): StatSpec | null => {
+    const id = prefs.statisticGroup === undefined ? found : prefs.statisticGroup;
+    return spec && id && groupColumns.some((c) => c.id === id) && !countsAppearances(spec, columns) ? { ...spec, groupColumnId: id } : spec;
+  };
 
   const load = useCallback(() => api.call("statisticsList", { databaseId }), [api, databaseId]);
   useEffect(() => {
     let alive = true;
-    void load()
-      .then((list) => {
+    // Without a suggestion a new statistic counts records only.
+    const suggestion = api.call("statisticGroupSuggestion", { databaseId }).then((s) => s?.columnId ?? null, () => null);
+    void Promise.all([load(), suggestion])
+      .then(([list, found]) => {
         if (!alive) return;
         setSaved(list);
+        setDetected(found);
         const open = list.find((s) => s.id === prefs.statistic) ?? list[0];
         if (open) setDraft({ id: open.id, name: open.name, spec: open.spec });
         else {
-          const spec = defaultSpec("frequency", columns, null);
+          const spec = withGroup(defaultSpec("frequency", columns, null), found);
           setDraft({ id: null, name: spec ? `${t("Frecuencias")} · ${name(specColumn(spec))}` : "", spec });
           if (!spec) setReadyForYears(true);
         }
@@ -195,13 +216,24 @@ export function StatisticsView({
   const savedSpec = saved?.find((s) => s.id === draft.id),
     dirty = !savedSpec || savedSpec.name !== draft.name || JSON.stringify(savedSpec.spec) !== specKey;
   const setSpec = (change: Partial<StatSpec>) =>
-    setDraft((d) => (d.spec ? { ...d, spec: { ...d.spec, ...change } as StatSpec } : d));
+    setDraft((d) => {
+      if (!d.spec) return d;
+      const spec = { ...d.spec, ...change } as StatSpec;
+      // Appearances are regions: they have no groups.
+      if (countsAppearances(spec, columns)) delete spec.groupColumnId;
+      else if (countsAppearances(d.spec, columns)) return { ...d, spec: withGroup(spec) };
+      return { ...d, spec };
+    });
+  const setGroup = (id: string | null) => {
+    setSpec({ groupColumnId: id ?? undefined });
+    onPrefs((p) => ({ ...p, statisticGroup: id }));
+  };
   const choose = (s: SavedStatistic) => {
     setDraft({ id: s.id, name: s.name, spec: s.spec });
     onPrefs((p) => ({ ...p, statistic: s.id }));
   };
   const startNew = (kind: Kind = "frequency") => {
-    const spec = defaultSpec(kind, columns, years[0]?.columnId ?? null);
+    const spec = withGroup(defaultSpec(kind, columns, years[0]?.columnId ?? null));
     setDraft({
       id: null,
       name: spec ? `${t(KINDS.find((k) => k.id === kind)!.label)} · ${name(specColumn(spec))}` : t(KINDS.find((k) => k.id === kind)!.label),
@@ -232,6 +264,27 @@ export function StatisticsView({
 
   const kind = draft.spec?.kind ?? "frequency",
     spec = draft.spec;
+  const appearances = !!spec && countsAppearances(spec, columns),
+    group = groupColumns.find((c) => c.id === spec?.groupColumnId);
+  const unitSwitch = group && (
+    <div className="stat-field">
+      <span>{t("Unidad")}</span>
+      <div className="segmented" role="group" aria-label={t("Unidad")} data-testid="stats-unit">
+        {(["records", "groups"] as const).map((u) => (
+          <button
+            key={u}
+            type="button"
+            aria-pressed={unit === u}
+            className={unit === u ? "active" : ""}
+            onClick={() => setUnit(u)}
+            title={u === "records" ? t("Cada registro pesa lo mismo") : t("Cada grupo de «{name}» pesa lo mismo").replace("{name}", group.name)}
+          >
+            {t(u === "records" ? "Registros" : "Por grupo")}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
   const columnSelect = (label: string, value: string | null | undefined, options: DatabaseColumn[], onChange: (id: string) => void, extra?: { value: string; label: string }[]) => (
     <label className="stat-field">
       <span>{label}</span>
@@ -380,6 +433,7 @@ export function StatisticsView({
                   {columnSelect(t("Filas"), spec.rowColumnId, columns.filter(categorical), (id) => setSpec({ rowColumnId: id }))}
                   {columnSelect(t("Columnas"), spec.colColumnId, columns.filter(categorical), (id) => setSpec({ colColumnId: id }))}
                   {limitSelect(spec.limit, [6, 12, 20, 30])}
+                  {unitSwitch}
                   <div className="stat-field">
                     <span>{t("Colorear por")}</span>
                     <div className="segmented" role="group" aria-label={t("Qué colorea el mapa de calor")}>
@@ -387,15 +441,20 @@ export function StatisticsView({
                         <button
                           key={m}
                           type="button"
-                          aria-pressed={(spec.measure ?? "count") === m}
-                          className={(spec.measure ?? "count") === m ? "active" : ""}
+                          aria-pressed={shownMeasure(spec, !!group && unit === "groups") === m}
+                          className={shownMeasure(spec, !!group && unit === "groups") === m ? "active" : ""}
+                          disabled={m === "residual" && !!group && unit === "groups"}
                           onClick={() => setSpec({ measure: m })}
                           title={t(
-                            m === "residual"
+                            m === "residual" && !!group && unit === "groups"
+                              ? "Los residuos son una prueba por registros: no valen para la tabla por grupo."
+                              : m === "residual"
                               ? "Residuos tipificados: azul, más de lo esperado; rojo, menos. Más allá de ±1,96 la diferencia es significativa al 5 %."
                               : m === "row"
                                 ? "Porcentaje de cada fila"
-                                : "Número de registros",
+                                : group && unit === "groups"
+                                  ? "Número de grupos"
+                                  : "Número de registros",
                           )}
                         >
                           {t(m === "count" ? "Recuentos" : m === "row" ? "% por fila" : "Residuos")}
@@ -426,6 +485,7 @@ export function StatisticsView({
                     (id) => setSpec({ seriesColumnId: id || null }),
                     [{ value: "", label: t("Sin separar (total)") }],
                   )}
+                  {unitSwitch}
                   <div className="stat-field">
                     <span>{t("Agrupar por")}</span>
                     <div className="segmented" role="group" aria-label={t("Agrupar por")}>
@@ -463,6 +523,23 @@ export function StatisticsView({
               )}
               {spec.kind === "numeric" &&
                 columnSelect(t("Propiedad numérica"), spec.columnId, columns.filter((c) => c.type === "number"), (id) => setSpec({ columnId: id }))}
+              {appearances ? (
+                <p className="stat-note stat-group-note" data-testid="stats-group-none">
+                  {t("Las apariciones son regiones dibujadas, no registros: no se pueden contar por grupo. Elige «Fotografías» para agrupar.")}
+                </p>
+              ) : (
+                !!groupColumns.length && (
+                  <div data-testid="stats-group" data-tour="stats-group">
+                    {columnSelect(
+                      t("Contar también por"),
+                      group?.id ?? "",
+                      groupColumns.map((c) => (c.id === detected ? { ...c, name: `${c.name} · ${t("Detectada")}` } : c)),
+                      (id) => setGroup(id || null),
+                      [{ value: "", label: t("Solo registros") }],
+                    )}
+                  </div>
+                )
+              )}
               {spec.kind !== "numeric" &&
                 [
                   spec.kind === "crosstab" ? spec.rowColumnId : null,
@@ -525,7 +602,16 @@ export function StatisticsView({
         ) : (
           <div className="stats-result stat-viz" aria-busy={loading}>
             <ActiveFilters detail={detail} search={search} records={result.records} />
-            <ResultView result={result} spec={spec} name={name} />
+            {result.groupingLost && (
+              <p className="notice" data-testid="stats-group-lost">
+                {t(
+                  result.groupingLost === "deleted"
+                    ? "La propiedad por la que agrupaba esta estadística ya no existe: se cuenta solo por registros. Elige otra en «Contar también por»."
+                    : "La propiedad por la que agrupaba esta estadística ha cambiado de tipo y ya no puede agrupar: se cuenta solo por registros. Elige otra en «Contar también por».",
+                )}
+              </p>
+            )}
+            <ResultView result={result} spec={spec} name={name} unit={result.grouping ? unit : "records"} />
             {table && (
               <details className="stats-table">
                 <summary>
@@ -600,6 +686,12 @@ function specColumn(spec: StatSpec) {
   return spec.kind === "crosstab" ? spec.rowColumnId : spec.kind === "trend" ? spec.yearColumnId : spec.columnId;
 }
 
+/** Residuals test records against independence, so a table by group has none. */
+const shownMeasure = (spec: StatSpec, byGroup: boolean) => {
+  const measure = spec.kind === "crosstab" ? (spec.measure ?? "count") : "count";
+  return byGroup && measure === "residual" ? "count" : measure;
+};
+
 function Tiles({ items }: { items: [string, string][] }) {
   return (
     <dl className="stat-tiles">
@@ -617,13 +709,41 @@ function ResultView({
   result,
   spec,
   name,
+  unit,
 }: {
   result: StatResult;
   spec: StatSpec;
   name: (id: string | null | undefined) => string;
+  unit: Unit;
 }) {
   const t = useT(),
-    n = (v: number) => v.toLocaleString(uiLocale());
+    n = (v: number) => v.toLocaleString(uiLocale()),
+    share = (v: number | null | undefined) => (v == null ? "—" : pct(v)),
+    grouping = result.grouping,
+    groupName = grouping?.property?.name ?? "",
+    byGroup = !!grouping && unit === "groups",
+    // Indicators every grouped result carries, after the records analysed.
+    groupTiles: [string, string][] = grouping
+      ? [
+          [`${t("Grupos")} (${groupName})`, n(grouping.groups)],
+          [t("Registros sin grupo"), n(grouping.ungrouped)],
+        ]
+      : [],
+    ofGroups = (count: number, total: number) => t("{n} de {total} grupos").replace("{n}", n(count)).replace("{total}", n(total)),
+    groupNotes = grouping && (
+      <>
+        {!!grouping.ungrouped && (
+          <p className="stat-note">
+            {t("Los registros sin grupo cuentan en las medidas por registro, pero no en las medidas por grupo.")}
+          </p>
+        )}
+        {grouping.multi && (
+          <p className="stat-note warning">
+            {t("Algunos registros pertenecen a varios grupos: cada uno cuenta entero en todos los suyos.")}
+          </p>
+        )}
+      </>
+    );
   switch (result.kind) {
     case "frequency":
       return (
@@ -633,18 +753,50 @@ function ResultView({
               result.visual
                 ? [
                     [t("Registros analizados"), n(result.records)],
+                    ...groupTiles,
                     [t("Apariciones"), n(result.visual.total)],
                     [t("Sin revisar"), n(result.visual.unreviewed)],
                     [t("Revisadas, sin elementos"), n(result.visual.reviewedEmpty)],
                   ]
                 : [
                     [t("Registros analizados"), n(result.records)],
+                    ...groupTiles,
                     [t("Valores distintos"), n(result.distinct)],
                     [t("Sin valor"), `${n(result.empty)} (${pct(result.records ? result.empty / result.records : 0)})`],
                   ]
             }
           />
-          {result.categories.length ? (
+          {result.categories.length && grouping ? (
+            <>
+              <BarList
+                legend={[t("% de registros"), t("Media por grupo")]}
+                asideLabel={t("% de grupos que lo incluyen")}
+                valueLabel={pct}
+                items={result.categories.map((c) => ({
+                  label: c.label,
+                  value: c.share,
+                  second: c.groupMean ?? 0,
+                  aside: share(c.groupShare),
+                  asideNote: t("{n} de {total}").replace("{n}", n(c.groupCount ?? 0)).replace("{total}", n(grouping.groups)),
+                  note: [
+                    `${n(c.count)} ${t("registros")} (${pct(c.share)})`,
+                    `${t("Media por grupo")}: ${share(c.groupMean)}`,
+                    `${ofGroups(c.groupCount ?? 0, grouping.groups)} (${share(c.groupShare)})`,
+                    ...(result.visual ? [t("{n} apariciones").replace("{n}", n(result.visual.appearances[c.label] ?? 0))] : []),
+                  ].join(" · "),
+                }))}
+              />
+              {!!result.other && (
+                <p className="stat-note">
+                  {t("Los valores que no se muestran suman {n} recuentos más.").replace("{n}", n(result.other))}
+                </p>
+              )}
+              <p className="stat-note" data-testid="stats-group-explained">
+                {t("«% de grupos que lo incluyen» dice en cuántos grupos de «{name}» aparece el valor, aunque sea en un solo registro. «Media por grupo» dice qué parte de los registros ocupa, de media, en cada grupo: todos los grupos pesan igual, tengan muchos registros o pocos, y cuentan como 0 los que no lo tienen.").replace("{name}", groupName)}
+              </p>
+              {groupNotes}
+            </>
+          ) : result.categories.length ? (
             <BarList
               items={[
                 ...result.categories.map((c) => ({
@@ -681,9 +833,14 @@ function ResultView({
         </>
       );
     case "crosstab": {
-      const measure = spec.kind === "crosstab" ? (spec.measure ?? "count") : "count";
+      const measure = shownMeasure(spec, byGroup),
+        weighted = result.weighted;
       const values =
-        measure === "residual"
+        byGroup && weighted
+          ? measure === "row"
+            ? weighted.rowShares
+            : weighted.groupCounts
+          : measure === "residual"
           ? result.residuals
           : measure === "row"
             ? result.counts.map((r, i) => r.map((v) => (result.rowTotals[i] ? v / result.rowTotals[i] : 0)))
@@ -710,12 +867,20 @@ function ResultView({
           <Tiles
             items={[
               [t("Registros analizados"), n(result.records)],
-              [t("Chi cuadrado"), chi ? `χ² = ${chi.statistic.toLocaleString(uiLocale())} · ${t("gl")} = ${chi.df}` : "—"],
-              [t("Significación"), chi ? pValue(chi.p) : "—"],
+              ...groupTiles,
+              ...(byGroup
+                ? []
+                : ([
+                    [t("Chi cuadrado"), chi ? `χ² = ${chi.statistic.toLocaleString(uiLocale())} · ${t("gl")} = ${chi.df}` : "—"],
+                    [t("Significación"), chi ? pValue(chi.p) : "—"],
+                  ] as [string, string][])),
               [t("V de Cramér"), chi ? chi.cramersV.toLocaleString(uiLocale()) : "—"],
+              ...(weighted
+                ? ([[t("V de Cramér por grupo"), weighted.cramersV === null ? "—" : weighted.cramersV.toLocaleString(uiLocale())]] as [string, string][])
+                : []),
             ]}
           />
-          {chi && (
+          {chi && !byGroup && (
             <p className="stat-verdict">
               {chi.p < 0.05
                 ? `${t("Hay asociación entre")} ${name(spec.kind === "crosstab" ? spec.rowColumnId : null)} ${t("y")} ${name(spec.kind === "crosstab" ? spec.colColumnId : null)} (${pValue(chi.p)}), ${t("de intensidad")} ${t(strength!)}.`
@@ -746,6 +911,7 @@ function ResultView({
               return (
                 `${result.rows[r]} × ${result.cols[c]}: ${n(result.counts[r][c])} ${t("registros")}` +
                 ` · ${pct(result.rowTotals[r] ? result.counts[r][c] / result.rowTotals[r] : 0)} ${t("de la fila")} ${result.rows[r]}` +
+                (weighted ? ` · ${t("Por grupo")}: ${ofGroups(weighted.groupCounts[r][c], weighted.groups)}, ${pct(weighted.rowShares[r][c])} ${t("de la fila")}` : "") +
                 ` · ${t("residuo")} ${result.residuals[r][c].toLocaleString(uiLocale(), { maximumFractionDigits: 2 })}`
               );
             }}
@@ -755,12 +921,28 @@ function ResultView({
               {t("Azul: más registros de los esperados si no hubiera relación; rojo: menos. Más allá de ±1,96 la diferencia es significativa al 5 %.")}
             </p>
           )}
-          {chi && chi.lowExpected > 0.2 && (
+          {byGroup && (
+            <p className="stat-note">
+              {t(
+                measure === "row"
+                  ? "Cada registro pesa 1/n, donde n son los registros de su grupo con valor en las dos propiedades: así todos los grupos pesan igual. Los porcentajes son de cada fila."
+                  : "Cada celda cuenta los grupos que tienen algún registro con esa combinación. Elige «% por fila» para ver los porcentajes con todos los grupos pesando igual.",
+              )}{" "}
+              {t("La tabla por grupo no tiene chi cuadrado ni valor p: no sería una prueba válida.")}
+            </p>
+          )}
+          {grouping && chi && !byGroup && (
+            <p className="stat-note warning">
+              {t("El valor p supone que los registros son independientes, y los de un mismo grupo no lo son: tómalo como orientativo.")}
+            </p>
+          )}
+          {groupNotes}
+          {chi && !byGroup && chi.lowExpected > 0.2 && (
             <p className="stat-note warning">
               {`${pct(chi.lowExpected)} ${t("de las celdas esperan menos de 5 registros: la prueba es menos fiable. Reduce el número de valores o agrupa categorías.")}`}
             </p>
           )}
-          {result.multi && (
+          {result.multi && !byGroup && (
             <p className="stat-note warning">
               {t("Alguna propiedad tiene varias etiquetas por registro: cada combinación cuenta una vez y las celdas no son independientes, así que el valor p es orientativo.")}
             </p>
@@ -774,6 +956,7 @@ function ResultView({
           <Tiles
             items={[
               [t("Registros con etiquetas"), n(result.records)],
+              ...groupTiles,
               [t("Etiquetas mostradas"), n(result.labels.length)],
               [t("Pares distintos"), n(result.pairs.length)],
             ]}
@@ -788,7 +971,7 @@ function ResultView({
               tooltip={(i, j) =>
                 i === j
                   ? `${result.labels[i]}: ${n(result.singles[i])} ${t("registros")}`
-                  : `${result.labels[i]} + ${result.labels[j]}: ${n(result.matrix[i][j])} ${t("registros")}`
+                  : `${result.labels[i]} + ${result.labels[j]}: ${n(result.matrix[i][j])} ${t("registros")}${grouping && result.groupMatrix ? ` · ${ofGroups(result.groupMatrix[i][j], grouping.groups)}` : ""}`
               }
             />
           ) : (
@@ -798,15 +981,25 @@ function ResultView({
             <>
               <h4 className="stat-subtitle">{t("Pares más frecuentes")}</h4>
               <BarList
+                asideLabel={grouping ? t("Grupos con el par") : undefined}
                 items={result.pairs.slice(0, 15).map((p) => ({
                   label: `${p.a} + ${p.b}`,
                   value: p.count,
+                  ...(grouping
+                    ? { aside: n(p.groups ?? 0), asideNote: pct(grouping.groups ? (p.groups ?? 0) / grouping.groups : 0) }
+                    : {}),
                   note: `Jaccard ${p.jaccard.toLocaleString(uiLocale())} · lift ${p.lift.toLocaleString(uiLocale())}`,
                 }))}
               />
               <p className="stat-note">
                 {t("Lift mayor que 1: aparecen juntas más de lo que cabría esperar por azar. Jaccard: parte de los registros con alguna de las dos que tienen ambas.")}
               </p>
+              {grouping && (
+                <p className="stat-note">
+                  {t("Un par cuenta en un grupo cuando las dos etiquetas están juntas en un mismo registro de ese grupo.")}
+                </p>
+              )}
+              {groupNotes}
             </>
           )}
         </>
@@ -814,12 +1007,31 @@ function ResultView({
     case "trend": {
       const labels = result.buckets.map((b) => (result.bucket === "decade" ? `${b}s` : String(b)));
       const chart = spec.kind === "trend" ? (spec.chart ?? "line") : "line";
+      const groupTotals = result.groupTotals,
+        totals = byGroup && groupTotals ? groupTotals : result.totals,
+        unitName = t(byGroup ? "Grupos" : "Registros"),
+        totalNotes = grouping && groupTotals
+          ? result.totals.map((v, i) => `${n(v)} ${t("registros")} · ${n(groupTotals[i])} ${t("grupos")}`)
+          : undefined;
+      // With groups, a series is a share of each period in both units, so the
+      // two can be compared; the counts stay in the tooltip and the table.
+      const series = grouping
+        ? result.series.map((s) => ({
+            label: s.label,
+            values: (byGroup ? s.groupMeans : s.shares) ?? [],
+            notes: s.values.map(
+              (v, i) =>
+                `${share(s.shares?.[i])} (${n(v)}) · ${t("Por grupo")} ${share(s.groupMeans?.[i])} · ${ofGroups(s.groupCounts?.[i] ?? 0, groupTotals?.[i] ?? 0)}`,
+            ),
+          }))
+        : result.series;
       const peak = result.totals.length ? result.totals.indexOf(Math.max(...result.totals)) : -1;
       return (
         <>
           <Tiles
             items={[
               [t("Registros fechados"), n(result.records - result.undated)],
+              ...groupTiles,
               [t("Sin fecha"), n(result.undated)],
               [t("Periodo"), labels.length ? `${labels[0]} – ${labels[labels.length - 1]}` : "—"],
               [t("Máximo"), peak >= 0 ? `${labels[peak]} (${n(result.totals[peak])})` : "—"],
@@ -828,12 +1040,24 @@ function ResultView({
           {!labels.length ? (
             <p className="muted">{t("Ningún registro tiene fecha en esta propiedad.")}</p>
           ) : result.series.length ? (
-            <LineChart labels={labels} series={result.series} label={t("Evolución")} />
+            <LineChart labels={labels} series={series} label={t("Evolución")} percent={!!grouping} />
           ) : chart === "column" ? (
-            <ColumnChart items={labels.map((l, i) => ({ label: l, value: result.totals[i] }))} label={t("Evolución")} />
+            <ColumnChart items={labels.map((l, i) => ({ label: l, value: totals[i], note: totalNotes?.[i] }))} label={t("Evolución")} />
           ) : (
-            <LineChart labels={labels} series={[{ label: t("Registros"), values: result.totals }]} label={t("Evolución")} />
+            <LineChart labels={labels} series={[{ label: unitName, values: totals, notes: totalNotes }]} label={t("Evolución")} />
           )}
+          {grouping && !!labels.length && (
+            <p className="stat-note">
+              {t(
+                !result.series.length
+                  ? "Un grupo con registros de varios periodos cuenta en cada uno de ellos."
+                  : byGroup
+                    ? "Media por grupo: qué parte de los registros de cada periodo tiene el valor, de media entre los grupos presentes en él. Un periodo sin grupos deja un hueco."
+                    : "Porcentaje de los registros de cada periodo que tienen el valor. Un periodo sin registros deja un hueco.",
+              )}
+            </p>
+          )}
+          {groupNotes}
         </>
       );
     }
@@ -843,8 +1067,16 @@ function ResultView({
           <Tiles
             items={[
               [t("Con valor"), `${n(result.n)} / ${n(result.records)}`],
+              ...groupTiles,
               [t("Media"), result.mean !== null ? formatNumber(result.mean) : "—"],
               [t("Mediana"), result.median !== null ? formatNumber(result.median) : "—"],
+              ...(result.byGroup
+                ? ([
+                    [t("Grupos con valor"), n(result.byGroup.groups)],
+                    [t("Media de los grupos"), result.byGroup.mean !== null ? formatNumber(result.byGroup.mean) : "—"],
+                    [t("Mediana de los grupos"), result.byGroup.median !== null ? formatNumber(result.byGroup.median) : "—"],
+                  ] as [string, string][])
+                : []),
               [t("Desviación típica"), result.sd !== null ? formatNumber(result.sd) : "—"],
               [t("Mínimo – máximo"), result.min !== null ? `${formatNumber(result.min)} – ${formatNumber(result.max!)}` : "—"],
             ]}
@@ -860,6 +1092,12 @@ function ResultView({
           ) : (
             <p className="muted">{t("Ningún registro tiene valor en esta propiedad.")}</p>
           )}
+          {grouping && (
+            <p className="stat-note">
+              {t("«Media de los grupos» y «Mediana de los grupos» se calculan sobre la media de cada grupo, así que todos pesan igual. El gráfico cuenta registros.")}
+            </p>
+          )}
+          {groupNotes}
         </>
       );
   }
@@ -872,49 +1110,109 @@ function recordsOf(result: Extract<StatResult, { kind: "frequency" }>, label: st
 
 /** The figures behind a result, for the table view and the clipboard. */
 function resultTable(result: StatResult, t: (s: string) => string): { head: string[]; rows: string[][] } {
+  const grouping = result.grouping,
+    groupsHead = `${t("Grupos")}${grouping?.property ? ` (${grouping.property.name})` : ""}`,
+    share = (v: number | null | undefined) => (v == null ? "" : pct(v)),
+    // Both units side by side, in the same order as the chart.
+    valueHead = grouping ? [groupsHead, t("% de grupos que lo incluyen"), t("Media por grupo")] : [],
+    valueCells = (c: { groupCount?: number; groupShare?: number; groupMean?: number }) =>
+      grouping ? [String(c.groupCount ?? 0), share(c.groupShare), share(c.groupMean)] : [];
   switch (result.kind) {
     case "frequency":
       if (result.visual) {
         const visual = result.visual;
         return {
-          head: [t("Etiqueta"), t("Fotografías"), t("Apariciones"), t("Porcentaje")],
+          head: [t("Etiqueta"), t("Fotografías"), t("Apariciones"), t("Porcentaje"), ...valueHead],
           rows: [
-            ...result.categories.map((c) => [c.label, String(recordsOf(result, c.label)), String(visual.appearances[c.label] ?? 0), pct(c.share)]),
-            [t("Sin revisar"), String(visual.unreviewed), "", ""],
-            [t("Revisadas, sin elementos"), String(visual.reviewedEmpty), "", ""],
+            ...result.categories.map((c) => [c.label, String(recordsOf(result, c.label)), String(visual.appearances[c.label] ?? 0), pct(c.share), ...valueCells(c)]),
+            [t("Sin revisar"), String(visual.unreviewed), "", "", ...valueHead.map(() => "")],
+            [t("Revisadas, sin elementos"), String(visual.reviewedEmpty), "", "", ...valueHead.map(() => "")],
           ],
         };
       }
       return {
-        head: [t("Valor"), t("Registros"), t("Porcentaje")],
-        rows: result.categories.map((c) => [c.label, String(c.count), pct(c.share)]),
+        head: [t("Valor"), t("Registros"), t("Porcentaje"), ...valueHead],
+        rows: result.categories.map((c) => [c.label, String(c.count), pct(c.share), ...valueCells(c)]),
       };
-    case "crosstab":
+    case "crosstab": {
+      const weighted = result.weighted;
       return {
-        head: ["", ...result.cols, t("Total")],
+        head: [
+          "",
+          ...result.cols,
+          t("Total"),
+          ...(weighted
+            ? [
+                ...result.cols.map((c) => `${c} · ${t("Grupos")}`),
+                ...result.cols.map((c) => `${c} · ${t("peso por grupo")}`),
+                ...result.cols.map((c) => `${c} · ${t("% de la fila por grupo")}`),
+              ]
+            : []),
+        ],
         rows: [
-          ...result.rows.map((r, i) => [r, ...result.counts[i].map(String), String(result.rowTotals[i])]),
-          [t("Total"), ...result.colTotals.map(String), String(result.total)],
+          ...result.rows.map((r, i) => [
+            r,
+            ...result.counts[i].map(String),
+            String(result.rowTotals[i]),
+            ...(weighted ? [...weighted.groupCounts[i].map(String), ...weighted.counts[i].map(String), ...weighted.rowShares[i].map(share)] : []),
+          ]),
+          [
+            t("Total"),
+            ...result.colTotals.map(String),
+            String(result.total),
+            ...(weighted ? [...result.cols.map(() => ""), ...weighted.colTotals.map(String), ...result.cols.map(() => "")] : []),
+          ],
         ],
       };
+    }
     case "cooccurrence":
       return {
-        head: [t("Etiqueta A"), t("Etiqueta B"), t("Registros"), "Jaccard", "Lift"],
-        rows: result.pairs.map((p) => [p.a, p.b, String(p.count), String(p.jaccard), String(p.lift)]),
+        head: [t("Etiqueta A"), t("Etiqueta B"), t("Registros"), "Jaccard", "Lift", ...(grouping ? [groupsHead] : [])],
+        rows: result.pairs.map((p) => [p.a, p.b, String(p.count), String(p.jaccard), String(p.lift), ...(grouping ? [String(p.groups ?? 0)] : [])]),
       };
     case "trend":
       return {
-        head: [t("Periodo"), t("Total"), ...result.series.map((s) => s.label)],
+        head: [
+          t("Periodo"),
+          t("Total"),
+          ...result.series.map((s) => s.label),
+          ...(grouping
+            ? [
+                groupsHead,
+                ...result.series.flatMap((s) => [
+                  `${s.label} · ${t("% de registros")}`,
+                  `${s.label} · ${t("Grupos")}`,
+                  `${s.label} · ${t("% de grupos que lo incluyen")}`,
+                  `${s.label} · ${t("Media por grupo")}`,
+                ]),
+              ]
+            : []),
+        ],
         rows: result.buckets.map((b, i) => [
           result.bucket === "decade" ? `${b}s` : String(b),
           String(result.totals[i]),
           ...result.series.map((s) => String(s.values[i])),
+          ...(grouping
+            ? [
+                String(result.groupTotals?.[i] ?? 0),
+                ...result.series.flatMap((s) => [share(s.shares?.[i]), String(s.groupCounts?.[i] ?? 0), share(s.groupShares?.[i]), share(s.groupMeans?.[i])]),
+              ]
+            : []),
         ]),
       };
     case "numeric":
       return {
         head: [t("Desde"), t("Hasta"), t("Registros")],
-        rows: result.histogram.map((h) => [String(h.from), String(h.to), String(h.count)]),
+        rows: [
+          ...result.histogram.map((h) => [String(h.from), String(h.to), String(h.count)]),
+          ...(result.byGroup
+            ? [
+                [t("Grupos con valor"), "", String(result.byGroup.groups)],
+                [t("Media de los grupos"), "", String(result.byGroup.mean ?? "")],
+                [t("Mediana de los grupos"), "", String(result.byGroup.median ?? "")],
+              ]
+            : []),
+        ],
       };
   }
 }

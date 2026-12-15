@@ -60,14 +60,14 @@ Lectura (siempre):
 |---|---|
 | `imago_get_overview` | Versión, tamaño de la colección, cobertura del índice, permiso actual, tipos de propiedad y formato de valores |
 | `imago_list_databases` | Todas las bases con id, id corto, tipo, registros y propiedades |
-| `imago_get_database` | Propiedades: tipo, opciones, configuración, si se pueden escribir y operadores de filtro |
+| `imago_get_database` | Propiedades: tipo, opciones, configuración, si se pueden escribir y operadores de filtro; y `suggestedGroupProperty`, la propiedad que reúne los registros en unidades mayores, si se detecta |
 | `imago_query_records` | Registros con todas sus celdas como valores legibles; filtros, orden, búsqueda literal/semántica/híbrida, selección de propiedades, paginación |
 | `imago_get_record` | Un registro completo: propiedades, imágenes, anotaciones y registros vinculados |
 | `imago_search` | Búsqueda entre bases (literal, semántica con embeddings de texto e imagen, híbrida) con aviso cuando no hay nada indexado |
 | `imago_find_similar_images` | Registros con imágenes parecidas, o un detalle (región) dentro de otras imágenes |
 | `imago_get_image` | Las fotos (por imagen o por registro) como contenido de imagen para que el modelo las analice |
 | `imago_summarize_property` | Suma, media, mediana, mínimo, máximo, únicos, vacíos, fechas… sobre los registros filtrados |
-| `imago_compute_statistic` | Frecuencias, tablas cruzadas (recuentos, porcentajes, residuos), coocurrencias, tendencias y distribuciones |
+| `imago_compute_statistic` | Frecuencias, tablas cruzadas (recuentos, porcentajes, residuos), coocurrencias, tendencias y distribuciones; también por grupo (`groupProperty`) y sobre una vista guardada (`view`) |
 | `imago_count_values` | Todos los valores distintos de una propiedad con su recuento |
 | `imago_timeline` | Registros por año |
 | `imago_run_calculation` | JavaScript arbitrario sobre todos los registros en el proceso aislado del chat (sin ficheros, red ni módulos; 15 s) |
@@ -92,6 +92,32 @@ Escritura (solo con permiso):
 ### Valores
 
 Lectura y escritura usan el mismo formato: etiquetas de opción (no ids), números, booleanos, fechas `AAAA-MM-DD` o `{start,end,includeTime}`, fechas históricas como texto («c. 1930», «s. XIX») o `{text,start,end,certainty}`, personas como nombres, ubicaciones como `{name,address,latitude,longitude}`, relaciones como ids de registro (al escribir también títulos exactos; `imago_get_record` añade el título de cada registro enlazado y lo que guarda su vínculo) e imágenes como `{imageId,fileName}`. Bases y propiedades se nombran por id o por nombre exacto.
+
+### Estadísticas por registro y por grupo
+
+Por defecto cada registro pesa lo mismo, así que un grupo con 400 registros pesa más que uno con 10. `imago_compute_statistic` acepta dos parámetros opcionales más:
+
+- `groupProperty` (id o nombre exacto): la propiedad que reúne los registros en grupos. Admite `relation`, `select`, `status`, `person`, `multi_select` y `text`. `imago_get_database` propone una en `suggestedGroupProperty`: primero una relación con una base de tipo Fuentes, después otra relación y, si no hay, una propiedad con nombre de obra. Solo la propone si reúne de verdad los registros (hay menos grupos que registros). Con `saved`, sustituye la agrupación guardada.
+- `view` (id o nombre exacto): calcula sobre los registros de una vista guardada. Se resuelve y se combina con `filters` igual que en `imago_query_records`.
+
+Sin `groupProperty`, la respuesta es la de siempre. Con ella se añaden `grouping` (`property`, `groups`, `ungrouped`, `multi`), las medidas por grupo y `measures`, con la definición de cada una. Las proporciones van de 0 a 1.
+
+| Medida | Qué es | Cuándo usarla |
+|---|---|---|
+| `share` | Registros con el valor / registros analizados | Cuánto pesa en el conjunto del material |
+| `groupShare` | Grupos con algún registro que tiene el valor / grupos analizados | Si está extendido: en cuántos grupos aparece, aunque sea una vez |
+| `groupMean` | En cada grupo, registros con el valor / todos sus registros; después, la media entre todos los grupos (0 donde no aparece) | Cuánto ocupa en un grupo cuando todos pesan igual |
+
+`groupShare` y `groupMean` no son intercambiables. Ejemplo: el grupo A tiene 10 registros (9 X y 1 Y) y el B tiene 2 (los dos Y). Y tiene `share` 0,25, `groupShare` 1 y `groupMean` 0,55.
+
+Según el tipo:
+
+- **crosstab**: `weighted` es la tabla en la que cada registro pesa 1/n, siendo n los registros de su grupo con valor en las dos propiedades. Da `rowShares`, `groupCounts` y `cramersV`. No da p ni χ², que no serían válidos. La p por registros supone independencia, y los registros de un mismo grupo no son independientes.
+- **trend**: `groupTotals` por periodo y, en cada serie, `shares`, `groupCounts`, `groupShares` y `groupMeans` entre los grupos presentes en ese periodo (`null` si no hay ninguno).
+- **cooccurrence**: `groups` en cada par, y `groupMatrix`.
+- **numeric**: `byGroup` con los grupos con valor y la media y la mediana de las medias por grupo.
+
+Los registros sin grupo (`ungrouped`) solo quedan fuera de las medidas por grupo. Un registro con varios grupos cuenta entero en cada uno (`multi`). Las relaciones se agrupan por el registro enlazado y las selecciones por la opción, nunca por el texto. Las etiquetas visuales contadas por apariciones no se pueden agrupar: devuelven un error. Si la propiedad de agrupación de una estadística guardada se ha borrado o ha cambiado a un tipo que no agrupa, se calcula por registros y la respuesta lleva `groupingLost` y `warning`.
 
 ## ChatGPT: túnel seguro de OpenAI
 
