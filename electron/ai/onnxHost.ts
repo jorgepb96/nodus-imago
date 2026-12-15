@@ -2,6 +2,8 @@ import { fork, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
 const REQUEST_TIMEOUT = 10 * 60_000;
+/** An idle model leaves memory after this long, unless `keepFor` asked for more. */
+const IDLE_MS = 60_000;
 /** Characters of the worker's stderr kept to explain why it stopped. */
 const STDERR_TAIL = 4000;
 
@@ -46,6 +48,7 @@ export class OnnxHost {
   private key = "";
   private nextId = 0;
   private idle?: ReturnType<typeof setTimeout>;
+  private keepUntil = 0;
   private pending = new Map<
     number,
     {
@@ -58,6 +61,18 @@ export class OnnxHost {
   private terminating: Promise<unknown> = Promise.resolve();
   get pid() {
     return this.worker?.pid ?? null;
+  }
+  /** Keeps the loaded model in memory at least this long from now. */
+  keepFor(ms: number) {
+    this.keepUntil = Date.now() + ms;
+    if (this.worker && !this.pending.size) this.armIdle();
+  }
+  private armIdle() {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(
+      () => void this.close(),
+      Math.max(IDLE_MS, this.keepUntil - Date.now()),
+    );
   }
   /** Stops the worker. Waiting requests fail with `reason`; when `culprit`
    * names the request that caused the stop, the others fail as retryable. */
@@ -177,10 +192,7 @@ export class OnnxHost {
         item.cleanup();
         if (message.ok) item.resolve(message.result);
         else item.reject(new Error(message.error));
-        if (!this.pending.size)
-          this.idle = setTimeout(() => {
-            void this.close();
-          }, 60_000);
+        if (!this.pending.size) this.armIdle();
       });
       worker.on("error", (error) => {
         if (worker.exitCode === null && worker.signalCode === null)

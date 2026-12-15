@@ -42,8 +42,11 @@ try {
   await point.getByTestId("restore-point-return").click();
   const dialog = page.getByRole("dialog", { name: "Volver a un punto de restauración" });
   assert.match(await dialog.innerText(), /Antes se guarda un punto con el estado actual/);
+  // The interface reloads once the collection is back. The sidebar can list the
+  // database just before that, so wait for the new page, not only for its name.
+  const reloaded = page.waitForEvent("framenavigated", { timeout: 60000 });
   await dialog.getByTestId("restore-point-confirm").click();
-  // The interface reloads once the collection is back.
+  await reloaded;
   await page.locator(".sidebar-databases > button", { hasText: "Postales" }).waitFor({ timeout: 60000 });
   const restored = (await call("listDatabases")).find((d) => d.name === "Postales");
   assert.equal(restored.rowCount, 5);
