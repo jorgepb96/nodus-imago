@@ -4,11 +4,17 @@
 // maths is unit-tested apart from storage.
 import { decodeHistoricalDate, parseHistoricalDate, representativeYear } from "./historicalDate";
 import { decodeCheckbox, decodeMultiSelect, type DatabaseColumn } from "./databases";
-import { decodeDatabaseDate } from "./databaseProperties";
+import { decodeDatabaseDate, decodeDatabasePeople } from "./databaseProperties";
 
 export type StatChart = "bar" | "column" | "line" | "heatmap" | "table";
 /** Heritage properties: count elements, their types or their groups; parts in their wholes. */
 export type HeritageStatOptions = { heritageLevel?: "element" | "type" | "group"; includeParts?: boolean };
+/**
+ * A second unit of analysis: the property whose values gather the records
+ * (the work a photograph was printed in, an archive, a person…). Absent, a
+ * statistic counts records only.
+ */
+export type GroupOptions = { groupColumnId?: string };
 export type StatSpec = (
   | {
       kind: "frequency";
@@ -38,7 +44,8 @@ export type StatSpec = (
     }
   | { kind: "numeric"; columnId: string; bins?: number; chart?: StatChart }
 ) &
-  HeritageStatOptions;
+  HeritageStatOptions &
+  GroupOptions;
 export type SavedStatistic = {
   id: string;
   databaseId: string;
@@ -49,8 +56,32 @@ export type SavedStatistic = {
   updatedAt: string;
 };
 
-export type Category = { label: string; count: number; share: number };
-export type FrequencyResult = {
+/** The groups behind a result, present only when it was also counted by group. */
+export type Grouping = {
+  /** The property that gathers the records; `compute` fills it in. */
+  property?: { id: string; name: string; type: string };
+  /** Groups among the records analysed. */
+  groups: number;
+  /** Records in no group: out of the measures by group only. */
+  ungrouped: number;
+  /** Some records belong to several groups and count in full in each. */
+  multi: boolean;
+};
+/** A statistic keeps a property to group by that no longer works: it counted records only. */
+export type GroupingLost = "deleted" | "unsupported";
+type Grouped = { grouping?: Grouping; groupingLost?: GroupingLost };
+
+export type Category = {
+  label: string;
+  count: number;
+  share: number;
+  /** Groups with at least one record holding the value, and their share of the groups. */
+  groupCount?: number;
+  groupShare?: number;
+  /** The value's share within each group, averaged over every group (0 where absent). */
+  groupMean?: number;
+};
+export type FrequencyResult = Grouped & {
   kind: "frequency";
   records: number;
   empty: number;
@@ -82,7 +113,24 @@ export type ChiSquare = {
   /** Share of cells whose expected count is under 5 (test less reliable). */
   lowExpected: number;
 };
-export type CrosstabResult = {
+/**
+ * A contingency table where every group weighs the same: each record counts
+ * 1/n, n being its group's records with a value in both properties. It has no
+ * p nor χ²: weighted records are not independent observations.
+ */
+export type WeightedCrosstab = {
+  /** Groups with some record that has a value in both properties. */
+  groups: number;
+  counts: number[][];
+  rowTotals: number[];
+  colTotals: number[];
+  total: number;
+  rowShares: number[][];
+  /** Groups with some record in each cell. */
+  groupCounts: number[][];
+  cramersV: number | null;
+};
+export type CrosstabResult = Grouped & {
   kind: "crosstab";
   records: number;
   rows: string[];
@@ -95,25 +143,39 @@ export type CrosstabResult = {
   chi: ChiSquare | null;
   /** Some records hold several labels: cells are not independent. */
   multi: boolean;
+  weighted?: WeightedCrosstab;
 };
-export type CooccurrenceResult = {
+export type CooccurrenceResult = Grouped & {
   kind: "cooccurrence";
   records: number;
   labels: string[];
   singles: number[];
   matrix: number[][];
-  pairs: { a: string; b: string; count: number; jaccard: number; lift: number }[];
+  /** `groups`: those with some record that holds both labels. */
+  pairs: { a: string; b: string; count: number; jaccard: number; lift: number; groups?: number }[];
+  groupMatrix?: number[][];
 };
-export type TrendResult = {
+/** A period with no record, or no group, has no share: null, not 0. */
+export type TrendSeries = {
+  label: string;
+  values: number[];
+  shares?: (number | null)[];
+  groupCounts?: number[];
+  groupShares?: (number | null)[];
+  groupMeans?: (number | null)[];
+};
+export type TrendResult = Grouped & {
   kind: "trend";
   records: number;
   undated: number;
   bucket: "year" | "decade";
   buckets: number[];
   totals: number[];
-  series: { label: string; values: number[] }[];
+  series: TrendSeries[];
+  /** Groups with some record in each period. */
+  groupTotals?: number[];
 };
-export type NumericResult = {
+export type NumericResult = Grouped & {
   kind: "numeric";
   records: number;
   n: number;
@@ -126,6 +188,8 @@ export type NumericResult = {
   q1: number | null;
   q3: number | null;
   histogram: { from: number; to: number; count: number }[];
+  /** Over each group's own mean: groups with some value, and their mean and median. */
+  byGroup?: { groups: number; mean: number | null; median: number | null };
 };
 export type StatResult =
   | FrequencyResult
@@ -160,6 +224,50 @@ export function categoryValues(
     }
   const text = display.trim();
   return text && !NULLISH.test(text) ? [text] : [];
+}
+
+/** Property types that can gather records into groups. */
+export const GROUP_TYPES = ["relation", "select", "status", "person", "multi_select", "text"];
+/** «Etiquetas visuales» counted by appearances: they are regions, not records, so they have no groups. */
+export const countsAppearances = (spec: StatSpec, columns: Pick<DatabaseColumn, "id" | "config">[]) =>
+  spec.kind === "frequency" &&
+  spec.count === "appearances" &&
+  !!columns.find((c) => c.id === spec.columnId)?.config.visualTags;
+export const linkedIds = (raw: string | null | undefined): string[] => {
+  try {
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+/**
+ * The groups a record belongs to, by identity and never by their text: two
+ * linked records with the same title are two groups. `exists` tells which
+ * linked records are still there.
+ */
+export function groupKeys(
+  column: Pick<DatabaseColumn, "type">,
+  raw: string | null | undefined,
+  options: { has(id: string): boolean },
+  exists: { has(id: string): boolean },
+): string[] {
+  if (raw == null || raw === "") return [];
+  switch (column.type) {
+    case "relation":
+      return [...new Set(linkedIds(raw))].filter((id) => exists.has(id));
+    case "select":
+    case "status":
+      return options.has(raw) ? [raw] : [];
+    case "multi_select":
+      return [...new Set(decodeMultiSelect(raw))].filter((id) => options.has(id));
+    case "person":
+      return [...new Set(decodeDatabasePeople(raw).map((p) => p.id))];
+    default: {
+      const text = raw.trim();
+      return text && !NULLISH.test(text) ? [text] : [];
+    }
+  }
 }
 
 const ROMAN: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100 };
@@ -357,7 +465,29 @@ function topLabels(counts: Map<string, number>, limit: number) {
     .map(([label]) => label);
 }
 
-export function frequency(values: string[][], limit = 20): FrequencyResult {
+/** Each record's groups as numbers, and how many records every group has. */
+function indexGroups(groups: string[][]) {
+  const index = new Map<string, number>(),
+    sizes: number[] = [];
+  let ungrouped = 0,
+    multi = false;
+  const of = groups.map((keys) => {
+    const own = [...new Set(keys)];
+    if (!own.length) ungrouped++;
+    if (own.length > 1) multi = true;
+    return own.map((key) => {
+      let g = index.get(key);
+      if (g === undefined) index.set(key, (g = sizes.push(0) - 1));
+      sizes[g]++;
+      return g;
+    });
+  });
+  const grouping: Grouping = { groups: sizes.length, ungrouped, multi };
+  return { of, sizes, grouping };
+}
+const bump = <K>(map: Map<K, number>, key: K, by = 1) => map.set(key, (map.get(key) ?? 0) + by);
+
+export function frequency(values: string[][], limit = 20, groups?: string[][]): FrequencyResult {
   const counts = new Map<string, number>();
   let empty = 0,
     mentions = 0,
@@ -372,6 +502,27 @@ export function frequency(values: string[][], limit = 20): FrequencyResult {
   }
   const top = topLabels(counts, limit),
     shown = top.reduce((a, l) => a + counts.get(l)!, 0);
+  // Every record of a group is in its denominator, also those without a value.
+  const by = groups && indexGroups(groups),
+    held = new Map(top.map((l) => [l, new Map<number, number>()]));
+  if (by) values.forEach((labels, i) => {
+    for (const l of new Set(labels)) {
+      const own = held.get(l);
+      if (own) for (const g of by.of[i]) bump(own, g);
+    }
+  });
+  const byGroup = (label: string) => {
+    if (!by) return {};
+    const own = held.get(label)!,
+      total = by.sizes.length;
+    let sum = 0;
+    for (const [g, n] of own) sum += n / by.sizes[g];
+    return {
+      groupCount: own.size,
+      groupShare: total ? round(own.size / total) : 0,
+      groupMean: total ? round(sum / total) : 0,
+    };
+  };
   return {
     kind: "frequency",
     records: values.length,
@@ -385,11 +536,18 @@ export function frequency(values: string[][], limit = 20): FrequencyResult {
       label,
       count: counts.get(label)!,
       share: values.length ? round(counts.get(label)! / values.length) : 0,
+      ...byGroup(label),
     })),
+    ...(by ? { grouping: by.grouping } : {}),
   };
 }
 
-export function crosstab(rowsValues: string[][], colsValues: string[][], limit = 12): CrosstabResult {
+export function crosstab(
+  rowsValues: string[][],
+  colsValues: string[][],
+  limit = 12,
+  groups?: string[][],
+): CrosstabResult {
   const rowCounts = new Map<string, number>(),
     colCounts = new Map<string, number>();
   let multi = false;
@@ -422,6 +580,43 @@ export function crosstab(rowsValues: string[][], colsValues: string[][], limit =
   const rowTotals = counts.map((r) => r.reduce((a, b) => a + b, 0)),
     colTotals = cols.map((_, j) => counts.reduce((a, r) => a + r[j], 0));
   const { chi, residuals } = chiSquare(counts);
+  const by = groups && indexGroups(groups);
+  let weighted: WeightedCrosstab | undefined;
+  if (by) {
+    // The weights come from every value; the table, its row percentages and V
+    // cover the values shown, like those by record.
+    const both = rowsValues.map((r, i) => !!r.length && !!colsValues[i].length),
+      sizes = by.sizes.map(() => 0);
+    by.of.forEach((own, i) => {
+      if (both[i]) for (const g of own) sizes[g]++;
+    });
+    const cells = rows.map(() => cols.map(() => 0)),
+      present = rows.map(() => cols.map(() => new Set<number>()));
+    rowsValues.forEach((r, i) => {
+      if (!both[i] || !by.of[i].length) return;
+      const weight = by.of[i].reduce((a, g) => a + 1 / sizes[g], 0);
+      for (const a of new Set(r))
+        for (const b of new Set(colsValues[i])) {
+          const x = rowIndex.get(a),
+            y = colIndex.get(b);
+          if (x === undefined || y === undefined) continue;
+          cells[x][y] += weight;
+          for (const g of by.of[i]) present[x][y].add(g);
+        }
+    });
+    const rowSums = cells.map((r) => r.reduce((a, b) => a + b, 0));
+    weighted = {
+      groups: sizes.filter((n) => n > 0).length,
+      counts: cells.map((r) => r.map((v) => round(v))),
+      rowTotals: rowSums.map((v) => round(v)),
+      colTotals: cols.map((_, j) => round(cells.reduce((a, r) => a + r[j], 0))),
+      total: round(rowSums.reduce((a, b) => a + b, 0)),
+      rowShares: cells.map((r, i) => r.map((v) => (rowSums[i] ? round(v / rowSums[i]) : 0))),
+      groupCounts: present.map((r) => r.map((s) => s.size)),
+      // V does not depend on the table's scale, unlike χ² and its p.
+      cramersV: chiSquare(cells).chi?.cramersV ?? null,
+    };
+  }
   return {
     kind: "crosstab",
     records,
@@ -434,10 +629,11 @@ export function crosstab(rowsValues: string[][], colsValues: string[][], limit =
     residuals,
     chi,
     multi,
+    ...(by ? { grouping: by.grouping, weighted } : {}),
   };
 }
 
-export function cooccurrence(values: string[][], limit = 15): CooccurrenceResult {
+export function cooccurrence(values: string[][], limit = 15, groups?: string[][]): CooccurrenceResult {
   const counts = new Map<string, number>();
   for (const labels of values) for (const l of new Set(labels)) counts.set(l, (counts.get(l) ?? 0) + 1);
   const labels = topLabels(counts, limit),
@@ -450,6 +646,17 @@ export function cooccurrence(values: string[][], limit = 15): CooccurrenceResult
     for (const i of present) for (const j of present) matrix[i][j]++;
   }
   const singles = labels.map((_, i) => matrix[i][i]);
+  const by = groups && indexGroups(groups);
+  let groupMatrix: number[][] | undefined;
+  if (by) {
+    // Both labels in one record: a group that holds them apart does not count.
+    const present = labels.map(() => labels.map(() => new Set<number>()));
+    values.forEach((set, r) => {
+      const own = [...new Set(set)].map((l) => index.get(l)).filter((i): i is number => i !== undefined);
+      for (const g of by.of[r]) for (const i of own) for (const j of own) present[i][j].add(g);
+    });
+    groupMatrix = present.map((r) => r.map((s) => s.size));
+  }
   const pairs: CooccurrenceResult["pairs"] = [];
   for (let i = 0; i < labels.length; i++)
     for (let j = i + 1; j < labels.length; j++)
@@ -461,9 +668,13 @@ export function cooccurrence(values: string[][], limit = 15): CooccurrenceResult
           jaccard: round(matrix[i][j] / (singles[i] + singles[j] - matrix[i][j]), 3),
           // Above 1: they appear together more often than chance would give.
           lift: round((matrix[i][j] * values.length) / (singles[i] * singles[j]), 2),
+          ...(groupMatrix ? { groups: groupMatrix[i][j] } : {}),
         });
   pairs.sort((a, b) => b.count - a.count || b.lift - a.lift);
-  return { kind: "cooccurrence", records, labels, singles, matrix, pairs: pairs.slice(0, 50) };
+  return {
+    kind: "cooccurrence", records, labels, singles, matrix, pairs: pairs.slice(0, 50),
+    ...(by ? { grouping: by.grouping, groupMatrix } : {}),
+  };
 }
 
 export function trend(
@@ -471,11 +682,16 @@ export function trend(
   series: string[][] | null,
   bucket: "year" | "decade" = "year",
   limit = 6,
+  groups?: string[][],
 ): TrendResult {
   const key = (y: number) => (bucket === "decade" ? Math.floor(y / 10) * 10 : y);
-  const dated = years.filter((y): y is number => y !== null);
+  const dated = years.filter((y): y is number => y !== null),
+    by = groups && indexGroups(groups);
   if (!dated.length)
-    return { kind: "trend", records: years.length, undated: years.length, bucket, buckets: [], totals: [], series: [] };
+    return {
+      kind: "trend", records: years.length, undated: years.length, bucket, buckets: [], totals: [], series: [],
+      ...(by ? { grouping: by.grouping, groupTotals: [] } : {}),
+    };
   const min = key(Math.min(...dated)),
     max = key(Math.max(...dated)),
     step = bucket === "decade" ? 10 : 1,
@@ -504,7 +720,41 @@ export function trend(
       }
     });
   }
-  return { kind: "trend", records: years.length, undated: years.length - dated.length, bucket, buckets, totals, series: lines };
+  // Within each period: its groups, and how many of its records each has there.
+  const sizes = buckets.map(() => new Map<number, number>());
+  if (by) {
+    years.forEach((y, i) => {
+      if (y !== null) for (const g of by.of[i]) bump(sizes[at(y)], g);
+    });
+    const held = new Map(lines.map((l) => [l.label, buckets.map(() => new Map<number, number>())]));
+    series?.forEach((labels, i) => {
+      const y = years[i];
+      if (y === null) return;
+      for (const l of new Set(labels)) {
+        const own = held.get(l)?.[at(y)];
+        if (own) for (const g of by.of[i]) bump(own, g);
+      }
+    });
+    lines = lines.map((line) => {
+      const own = held.get(line.label)!;
+      return {
+        ...line,
+        shares: line.values.map((v, b) => (totals[b] ? round(v / totals[b]) : null)),
+        groupCounts: own.map((m) => m.size),
+        groupShares: own.map((m, b) => (sizes[b].size ? round(m.size / sizes[b].size) : null)),
+        groupMeans: own.map((m, b) => {
+          if (!sizes[b].size) return null;
+          let sum = 0;
+          for (const [g, n] of m) sum += n / sizes[b].get(g)!;
+          return round(sum / sizes[b].size);
+        }),
+      };
+    });
+  }
+  return {
+    kind: "trend", records: years.length, undated: years.length - dated.length, bucket, buckets, totals, series: lines,
+    ...(by ? { grouping: by.grouping, groupTotals: sizes.map((m) => m.size) } : {}),
+  };
 }
 
 const quantile = (sorted: number[], q: number) => {
@@ -513,13 +763,30 @@ const quantile = (sorted: number[], q: number) => {
     hi = Math.ceil(pos);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 };
-export function numeric(values: (number | null)[], bins = 12): NumericResult {
+export function numeric(values: (number | null)[], bins = 12, groups?: string[][]): NumericResult {
+  const by = groups && indexGroups(groups);
+  let grouped: Pick<NumericResult, "grouping" | "byGroup"> = {};
+  if (by) {
+    const sums = by.sizes.map(() => ({ sum: 0, n: 0 }));
+    values.forEach((v, i) => {
+      if (v !== null && Number.isFinite(v)) for (const g of by.of[i]) (sums[g].sum += v), sums[g].n++;
+    });
+    const means = sums.filter((s) => s.n).map((s) => s.sum / s.n).sort((a, b) => a - b);
+    grouped = {
+      grouping: by.grouping,
+      byGroup: {
+        groups: means.length,
+        mean: means.length ? round(means.reduce((a, b) => a + b, 0) / means.length, 3) : null,
+        median: means.length ? round(quantile(means, 0.5), 3) : null,
+      },
+    };
+  }
   const nums = values.filter((v): v is number => v !== null && Number.isFinite(v)).sort((a, b) => a - b);
   const n = nums.length;
   if (!n)
     return {
       kind: "numeric", records: values.length, n: 0, empty: values.length,
-      mean: null, median: null, sd: null, min: null, max: null, q1: null, q3: null, histogram: [],
+      mean: null, median: null, sd: null, min: null, max: null, q1: null, q3: null, histogram: [], ...grouped,
     };
   const mean = nums.reduce((a, b) => a + b, 0) / n,
     sd = n > 1 ? Math.sqrt(nums.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : 0,
@@ -546,6 +813,7 @@ export function numeric(values: (number | null)[], bins = 12): NumericResult {
     q1: round(quantile(nums, 0.25), 3),
     q3: round(quantile(nums, 0.75), 3),
     histogram,
+    ...grouped,
   };
 }
 

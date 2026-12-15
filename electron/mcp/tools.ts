@@ -38,6 +38,7 @@ import {
   type McpAccess,
   type McpActivity,
 } from "../../shared/mcp";
+import { GROUP_TYPES, type StatResult, type StatSpec } from "../../shared/statistics";
 import { PROVIDERS, type ApiProvider, type ModelChoice, type ProviderModel } from "../../shared/aiConfig";
 import { agreementColumn, defaultAgreementConfig, type AgreementResult } from "../../shared/agreement";
 
@@ -152,6 +153,58 @@ const sortsSchema = z
 const viewRef = z.string().min(1).max(300).describe("Saved view id or exact name (imago_list_saved lists them).");
 const VIEW_KINDS_HELP =
   "How the view shows its records: table, gallery, map, tree (needs a hierarchy property), timeline, stats, variants, network or visualmap.";
+
+/** What each measure of a grouped statistic means, so a model does not mix them up. */
+const GROUP_MEASURES: Record<StatResult["kind"], Record<string, string>> = {
+  frequency: {
+    share: "Records with the value / records analysed.",
+    groupCount: "Groups with at least one record that has the value.",
+    groupShare: "groupCount / groups analysed: how widespread the value is. It says nothing about how much of each group it takes up.",
+    groupMean: "Within each group, records with the value / all its analysed records; then the plain mean over ALL groups, 0 where the value is absent: how prominent it is when every group weighs the same.",
+  },
+  crosstab: {
+    counts: "Records in each cell.",
+    "weighted.counts": "The same table with each record weighing 1/n, n being its group's records with a value in both properties, so every group weighs the same.",
+    "weighted.rowShares": "Row proportions of the weighted table, over the columns shown.",
+    "weighted.groupCounts": "Groups with at least one record in each cell.",
+    "weighted.cramersV": "Cramér's V of the weighted table. It has no p or chi-square: they would not be valid.",
+    "chi.p": "Assumes independent records. Records of one group are not independent, so p is likely too small: do not present it as a firm test.",
+  },
+  trend: {
+    totals: "Records in each period.",
+    groupTotals: "Groups with some record in each period (a group can be in several).",
+    "series.values": "Records of the period with the value.",
+    "series.shares": "values / records of that period; null when it has none.",
+    "series.groupShares": "Groups of the period with at least one such record / groups present in the period.",
+    "series.groupMeans": "The value's proportion among each group's records of the period, averaged over the groups present in it.",
+  },
+  cooccurrence: {
+    "pairs.count": "Records with both labels.",
+    "pairs.groups": "Groups with at least one record that has both labels itself.",
+  },
+  numeric: {
+    mean: "Over records with a value.",
+    "byGroup.groups": "Groups with some value.",
+    "byGroup.mean": "Mean of the groups' own means: every group weighs the same.",
+    "byGroup.median": "Median of the groups' own means.",
+  },
+};
+function groupingNotes(result: StatResult) {
+  if (result.groupingLost)
+    return {
+      warning:
+        result.groupingLost === "deleted"
+          ? "The property this statistic was grouped by has been deleted: only records were counted. Pass groupProperty to group by another one."
+          : "The property this statistic was grouped by changed to a type that cannot group: only records were counted. Pass groupProperty to group by another one.",
+    };
+  if (!result.grouping) return {};
+  const { ungrouped, multi } = result.grouping,
+    notes = [
+      ...(ungrouped ? [`${ungrouped} records have no group: they count in the measures by record and not in those by group.`] : []),
+      ...(multi ? ["Some records belong to several groups and count in full in each one."] : []),
+    ];
+  return { measures: GROUP_MEASURES[result.kind], ...(notes.length ? { notes } : {}) };
+}
 
 export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, options: { access: McpAccess }) {
   const run = (command: string, input?: unknown): Promise<any> =>
@@ -370,6 +423,25 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         : {}),
     };
   }
+  /**
+   * The search of a call that can name a saved view: the view's records,
+   * narrowed by the filters given with it, and its sort.
+   */
+  async function viewSearch(
+    detail: DatabaseDetail,
+    args: { view?: string } & Parameters<typeof searchInput>[1],
+  ): Promise<{ saved: SavedView | null; input: SearchInput; sorts: ViewSort[] }> {
+    const own = searchInput(detail, args);
+    if (!args.view) return { saved: null, input: own, sorts: [] };
+    const saved = await resolveView(detail, args.view);
+    const criteria = liveCriteria(detail, saved.criteria);
+    const both = combineCriteria(criteria, { filters: own.filters ?? [], filterLogic: own.filterLogic ?? "and", filterGroups: [] });
+    return {
+      saved,
+      input: { ...own, filters: both.filters, filterLogic: both.filterLogic, filterGroups: both.filterGroups },
+      sorts: criteria.sorts,
+    };
+  }
   function coverage(page: Page, mode: string | undefined) {
     if (!mode || mode === "literal") return {};
     const warning =
@@ -561,7 +633,9 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     handler("imago_get_database", "read", async ({ database }: { database: string }) => {
       const detail = await resolveDatabase(database),
         list = await listDatabases(),
-        decisions: { markdown: string; updatedAt: string | null } = await run("decisionsGet", { databaseId: detail.database.id });
+        decisions: { markdown: string; updatedAt: string | null } = await run("decisionsGet", { databaseId: detail.database.id }),
+        suggested: { columnId: string } | null = await run("statisticGroupSuggestion", { databaseId: detail.database.id }),
+        group = detail.columns.find((c) => c.id === suggested?.columnId);
       return {
         id: detail.database.id,
         shortId: detail.database.shortId,
@@ -572,6 +646,8 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         methodologicalDecisions: decisions.updatedAt
           ? { markdown: decisions.markdown, updatedAt: decisions.updatedAt, note: "Criteria the user set for this database: follow them." }
           : null,
+        // The property that gathers the records, for statistics by group.
+        suggestedGroupProperty: group ? { id: group.id, name: group.name, use: "groupProperty of imago_compute_statistic" } : null,
         properties: detail.columns.map((c) => describeColumn(c, list)),
       };
     }),
@@ -613,26 +689,13 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         offset?: number;
       }) => {
         const detail = await resolveDatabase(args.database);
-        const saved = args.view ? await resolveView(detail, args.view) : null;
-        const own = searchInput(detail, args);
-        let input: SearchInput = {
+        const { saved, input: own, sorts } = await viewSearch(detail, args);
+        const input: SearchInput = {
           ...own,
-          sorts: compileSorts(detail, args.sorts),
+          sorts: args.sorts?.length ? compileSorts(detail, args.sorts) : sorts,
           limit: args.limit ?? 50,
           offset: args.offset ?? 0,
         };
-        if (saved) {
-          // The view's records, narrowed by the filters given here.
-          const criteria = liveCriteria(detail, saved.criteria);
-          const both = combineCriteria(criteria, { filters: own.filters ?? [], filterLogic: own.filterLogic ?? "and", filterGroups: [] });
-          input = {
-            ...input,
-            filters: both.filters,
-            filterLogic: both.filterLogic,
-            filterGroups: both.filterGroups,
-            sorts: args.sorts?.length ? input.sorts : criteria.sorts,
-          };
-        }
         const page: Page = await run("search", input);
         const only = args.properties?.length ? new Set(args.properties.map((p) => resolveProperty(detail, p).id)) : undefined;
         // The user's criteria come with the first page, so a model that starts
@@ -874,10 +937,13 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Compute a statistic",
       description:
-        "Imago's statistics over the records that match, the same as its Statistics view: frequency of a property's values, a crosstab of two properties (count, row percentages or standardised residuals), co-occurrence of tags, a trend over years or decades (optionally split by a series) and the distribution of a number. Heritage properties can be counted by element, type or group. «saved» runs a statistic the user saved (imago_list_saved lists them).",
+        "Imago's statistics over the records that match, the same as its Statistics view: frequency of a property's values, a crosstab of two properties (count, row percentages or standardised residuals), co-occurrence of tags, a trend over years or decades (optionally split by a series) and the distribution of a number. Heritage properties can be counted by element, type or group. «saved» runs a statistic the user saved (imago_list_saved lists them); «view» computes over the records of a saved view.\n" +
+        "By default every record weighs the same, so a group with 400 records outweighs one with 10. «groupProperty» adds a second unit: the property that gathers the records (imago_get_database suggests one as suggestedGroupProperty). Both units come together; «measures» defines each one. Choose by the question: share = how much of the material (of all the records); groupShare = in how many groups it appears at all, even once (how widespread); groupMean = how much of a typical group it takes up, every group weighing the same (how prominent). groupShare and groupMean are not interchangeable: a value found in a single record of every large group has groupShare 1 and a groupMean near 0. Always say which unit a figure refers to.",
       inputSchema: {
         database: databaseRef,
         saved: z.string().min(1).max(300).optional().describe("Id or exact name of a saved statistic: runs it as saved (kind and properties are then not needed)."),
+        view: viewRef.optional().describe("Saved view, by id or exact name: computes over its records, narrowed by any filters given here (imago_list_saved lists them)."),
+        groupProperty: propertyRef.optional().describe("Also count by the groups this property makes (relation, select, status, person, multi_select or text), by id or exact name. With «saved» it replaces the saved grouping. Not available for visual tags counted by appearances."),
         kind: z.enum(["frequency", "crosstab", "cooccurrence", "trend", "numeric"]).optional().describe("Required unless «saved» is given."),
         property: propertyRef.optional().describe("frequency, cooccurrence and numeric: the property."),
         rowProperty: propertyRef.optional().describe("crosstab: rows."),
@@ -899,11 +965,23 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     },
     handler("imago_compute_statistic", "read", async (args: any) => {
       const detail = await resolveDatabase(args.database);
+      const { saved: view, input: search } = await viewSearch(detail, args);
+      let groupColumnId: string | undefined;
+      if (args.groupProperty) {
+        const column = resolveProperty(detail, args.groupProperty);
+        if (!GROUP_TYPES.includes(column.type))
+          throw new ToolError(`«${column.name}» (${column.type}) no puede agrupar registros. Usa una propiedad de tipo ${GROUP_TYPES.join(", ")}.`);
+        groupColumnId = column.id;
+      }
+      const compute = async (spec: StatSpec) => {
+        const result: StatResult = await run("statisticCompute", { search, spec: groupColumnId ? { ...spec, groupColumnId } : spec });
+        return { ...(view ? { view: { id: view.id, name: view.name } } : {}), ...result, ...groupingNotes(result) };
+      };
       if (args.saved) {
-        const list: { id: string; name: string; spec: unknown }[] = await run("statisticsList", { databaseId: detail.database.id });
+        const list: { id: string; name: string; spec: StatSpec }[] = await run("statisticsList", { databaseId: detail.database.id });
         const saved = list.find((s) => s.id === args.saved) ?? list.find((s) => optionKey(s.name) === optionKey(args.saved));
         if (!saved) throw new ToolError(`No hay ninguna estadística guardada «${args.saved}» en esta base de datos.`);
-        return { saved: saved.name, ...(await run("statisticCompute", { search: searchInput(detail, args), spec: saved.spec })) };
+        return { saved: saved.name, ...(await compute(saved.spec)) };
       }
       if (!args.kind) throw new ToolError("Indica «kind» o el nombre de una estadística guardada en «saved».");
       const heritage = { heritageLevel: args.heritageLevel, includeParts: args.includeParts };
@@ -929,7 +1007,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
                 }
               : { kind: "numeric", columnId: id(args.property, "property"), bins: args.bins };
       for (const key of Object.keys(spec)) if ((spec as Record<string, unknown>)[key] === undefined) delete (spec as Record<string, unknown>)[key];
-      return run("statisticCompute", { search: searchInput(detail, args), spec });
+      return compute(spec as StatSpec);
     }),
   );
 

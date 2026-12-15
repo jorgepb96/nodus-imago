@@ -7,6 +7,7 @@ const entries = [
   "scripts/map-e2e.mjs",
   "scripts/criteria-e2e.mjs",
   "scripts/views-e2e.mjs",
+  "scripts/statistics-groups-e2e.mjs",
   "scripts/variants-e2e.mjs",
   "scripts/relations-e2e.mjs",
   "scripts/methodology-e2e.mjs",

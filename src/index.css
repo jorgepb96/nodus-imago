@@ -7142,7 +7142,7 @@ body.resizing-column * {
   padding-left: 10px;
   font-variant-numeric: tabular-nums;
 }
-.bar-list {
+.bar-list > [role="list"] {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -7180,6 +7180,160 @@ body.resizing-column * {
   text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+/* Two units in one list: a pair of bars on one percentage scale, and a
+   further figure in its own column, which goes under them when narrow. */
+.bar-list.paired,
+.bar-list.with-aside {
+  --aside: 0px;
+  container-type: inline-size;
+}
+.bar-list.with-aside {
+  --aside: 118px;
+}
+.bar-list.with-aside .bar-row {
+  grid-template-columns: minmax(90px, 220px) minmax(0, 1fr) 64px var(--aside);
+}
+.bar-list.paired .bar-row {
+  grid-template-columns: minmax(90px, 200px) minmax(0, 1fr);
+  padding: 5px 0;
+}
+.bar-list.paired.with-aside .bar-row {
+  grid-template-columns: minmax(90px, 200px) minmax(0, 1fr) var(--aside);
+}
+.bar-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 2px 8px;
+}
+.bar-pair .bar-track {
+  height: 10px;
+}
+.bar-fill.second {
+  background: var(--viz-2);
+}
+.bar-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.bar-head .chart-legend {
+  margin: 0;
+}
+.bar-aside-label {
+  width: var(--aside);
+  flex: none;
+  padding-right: 6px;
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: right;
+  color: var(--muted);
+}
+.bar-aside {
+  padding-right: 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bar-aside b {
+  font-weight: 600;
+}
+.bar-aside small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+}
+.bar-aside-name {
+  display: none;
+  color: var(--muted);
+}
+.bar-axis {
+  display: grid;
+  grid-template-columns: minmax(90px, 200px) minmax(0, 1fr) calc(52px + var(--aside) + 10px);
+  gap: 10px;
+  height: 18px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.bar-axis > span {
+  position: relative;
+  grid-column: 2;
+  border-top: 1px solid var(--line);
+}
+.bar-axis i {
+  position: absolute;
+  top: 3px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+}
+.bar-axis i:first-child {
+  transform: none;
+}
+@container (max-width: 520px) {
+  .bar-list.paired.with-aside .bar-row {
+    grid-template-columns: minmax(70px, 26%) minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+  .bar-list.with-aside:not(.paired) .bar-row {
+    grid-template-columns: minmax(80px, 40%) minmax(0, 1fr) 54px;
+  }
+  .bar-aside {
+    grid-column: 2 / -1;
+    padding: 0;
+    text-align: left;
+  }
+  .bar-aside small {
+    display: inline;
+    margin-left: 6px;
+    white-space: nowrap;
+  }
+  .bar-aside-name {
+    display: inline;
+  }
+  .bar-aside-label {
+    display: none;
+  }
+  .bar-axis {
+    grid-template-columns: minmax(70px, 26%) minmax(0, 1fr) 52px;
+  }
+}
+.chart-tooltip.wide {
+  max-width: min(310px, 100%);
+}
+.chart-tooltip table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.chart-tooltip th,
+.chart-tooltip td {
+  position: static;
+  min-width: 0;
+  height: auto;
+  padding: 2px 0 2px 12px;
+  border: 0;
+  background: none;
+  font-weight: 400;
+  text-align: right;
+  text-transform: none;
+  letter-spacing: 0;
+  vertical-align: top;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.chart-tooltip thead th {
+  font-size: 10px;
+  color: var(--muted);
+}
+.chart-tooltip td {
+  white-space: nowrap;
+}
+.chart-tooltip tbody th {
+  padding-left: 0;
+  text-align: left;
 }
 .heatmap-scroll {
   overflow: auto;

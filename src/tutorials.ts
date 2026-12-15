@@ -640,7 +640,7 @@ export const TUTORIALS: Tutorial[] = [
     summary: "Calcula frecuencias y tablas cruzadas de tus propiedades, con gráficos que puedes guardar y exportar.",
     level: "research",
     minutes: 2,
-    keywords: ["estadísticas", "frecuencias", "tabla cruzada", "gráfico", "contar", "statistics", "frequencies", "crosstab", "chart", "count"],
+    keywords: ["estadísticas", "frecuencias", "tabla cruzada", "gráfico", "contar", "grupo", "media por grupo", "statistics", "frequencies", "crosstab", "chart", "count", "group"],
     steps: [
       {
         target: "view-stats",
@@ -648,6 +648,13 @@ export const TUTORIALS: Tutorial[] = [
         title: "Pulsa Estadísticas",
         body: "Elige una propiedad para ver cuántos registros hay de cada valor, o dos para cruzarlas (por ejemplo, lugar por década). Guarda los análisis que quieras repetir.",
         missing: OPEN_DATABASE,
+      },
+      {
+        target: "stats-group",
+        area: "databases",
+        title: "Cuenta también por grupo",
+        body: "Si tus registros pertenecen a algo mayor (la obra en la que se publicó cada foto, un archivo, un fondo), elígelo en «Contar también por». Imago propone la propiedad que los reúne y puedes cambiarla o dejar «Solo registros». Verás a la vez el % de registros y la media por grupo, en la que todos los grupos pesan igual aunque unos tengan muchos más registros que otros.",
+        missing: "Abre la vista Estadísticas de una base de datos con alguna propiedad de relación, selección, persona o texto.",
       },
     ],
   },

@@ -164,3 +164,36 @@ test("the document has a cover, contents, numbered sections, charts and the runn
     await fs.mkdir("test-results", { recursive: true });
     await fs.writeFile("test-results/methodology-sample.html", es);
   }));
+
+test("a statistic saved with groups shows its measures by group, in the three languages", () =>
+  withStudy(({ repo, photos, books }) => {
+    const columns = repo.detail(photos).columns;
+    const id = (name: string) => columns.find((c) => c.name === name)!.id;
+    const size = repo.addColumn(photos, "Copias", "number", {}).id,
+      tags = repo.addColumn(photos, "Marcas", "multi_select", {}).id;
+    const stats = new Statistics(repo);
+    const group = { groupColumnId: id("Publicada en") };
+    stats.save({ databaseId: photos, name: "G1", spec: { kind: "frequency", columnId: id("Tema"), ...group } });
+    stats.save({ databaseId: photos, name: "G2", spec: { kind: "crosstab", rowColumnId: id("Tema"), colColumnId: id("Fecha"), ...group } });
+    stats.save({ databaseId: photos, name: "G3", spec: { kind: "trend", yearColumnId: id("Fecha"), seriesColumnId: id("Tema"), bucket: "decade", ...group } });
+    stats.save({ databaseId: photos, name: "G4", spec: { kind: "numeric", columnId: size, ...group } });
+    stats.save({ databaseId: photos, name: "G5", spec: { kind: "cooccurrence", columnId: tags, ...group } });
+    const data = collect(repo, [photos, books]);
+    const only = (name: string) => ({ ...data, statistics: data.statistics.filter((s) => s.name === name) });
+    const frequency = data.statistics.find((s) => s.name === "G1")!.result!;
+    assert.deepEqual([frequency.grouping!.groups, frequency.grouping!.ungrouped], [1, 3]);
+    const asked = new Set<string>();
+    const es = (name: string) => renderMethodologyHtml(only(name), (s) => (asked.add(s), s));
+    assert.doesNotMatch(es("Temas"), /Media por grupo/, "only those saved with groups");
+    assert.match(es("G1"), /Los grupos son los valores de «Publicada en»: 1 grupos\. 3 registros no tienen grupo/);
+    assert.match(es("G1"), /<th>Media por grupo<\/th>/);
+    assert.match(es("G2"), /V de Cramér ponderada/);
+    assert.match(es("G3"), /entre los grupos presentes en él/);
+    assert.match(es("G4"), /Mediana de los grupos/);
+    assert.match(es("G5"), /Un par cuenta en un grupo/);
+    for (const language of ["en", "fr"] as const)
+      assert.deepEqual([...asked].filter((s) => /grupo/i.test(s) && translate(s, language) === s), [], language);
+    repo.deleteColumn(id("Publicada en"));
+    const lost = collect(repo, [photos, books]);
+    assert.match(renderMethodologyHtml(lost, (s) => s), /ya no existe o ya no puede agrupar/);
+  }));

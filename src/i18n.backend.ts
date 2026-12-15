@@ -47,6 +47,7 @@ export const backendEn: Record<string, string> = {
   "Estadística no encontrada.": "Statistic not found.",
   "Vista no encontrada.": "View not found.",
   "Ya hay una vista con ese nombre.": "There is already a view with that name.",
+  "Las apariciones de las etiquetas visuales son regiones, no registros: no se pueden contar por grupo. Cuenta registros o quita la agrupación.": "The appearances of visual tags are regions, not records: they cannot be counted by group. Count records or remove the grouping.",
   "La propiedad no pertenece a esta base de datos.": "The property does not belong to this database.",
   "La configuración del modelo ha cambiado. Crea una nueva tarea de indexación.": "The model configuration has changed. Create a new indexing task.",
   "El original ha cambiado. Vuelve a importarlo antes de indexar.": "The original has changed. Import it again before indexing.",

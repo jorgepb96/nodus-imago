@@ -9,18 +9,24 @@ import { decodeHistoricalDate, periodLabel } from "../../shared/historicalDate";
 import {
   categoryValues,
   cooccurrence,
+  countsAppearances,
   crosstab,
   frequency,
+  GROUP_TYPES,
+  groupKeys,
+  linkedIds,
   numeric,
   trend,
   yearCoverage,
   yearOf,
   yearSpan,
   type FrequencyResult,
+  type GroupingLost,
   type SavedStatistic,
   type StatResult,
   type StatSpec,
 } from "../../shared/statistics";
+import { namedLikeWork, sourceRelations } from "./appearances";
 
 const now = () => new Date().toISOString();
 type Values = { raw: string | null; display: string }[];
@@ -40,6 +46,7 @@ export class Statistics {
   }
   save(input: { id?: string; databaseId: string; name: string; spec: StatSpec }): SavedStatistic {
     this.columns(input.databaseId, specColumns(input.spec));
+    this.groupColumn(input.databaseId, input.spec);
     const at = now();
     if (input.id) {
       const done = this.repo.db
@@ -71,6 +78,55 @@ export class Statistics {
       return column;
     });
   }
+  /**
+   * The property a statistic groups by, or why it cannot any more: deleted,
+   * or converted to a type that does not gather records. A saved statistic
+   * then counts records and says so. It is apart from `specColumns`, whose
+   * order the calculation depends on.
+   */
+  private groupColumn(databaseId: string, spec: StatSpec): { column?: DatabaseColumn; lost?: GroupingLost } {
+    if (!spec.groupColumnId) return {};
+    const columns = this.repo.detail(databaseId).columns;
+    if (countsAppearances(spec, columns))
+      throw new Error("Las apariciones de las etiquetas visuales son regiones, no registros: no se pueden contar por grupo. Cuenta registros o quita la agrupación.");
+    const column = columns.find((c) => c.id === spec.groupColumnId);
+    if (column) return GROUP_TYPES.includes(column.type) ? { column } : { lost: "unsupported" };
+    if (this.repo.db.prepare("SELECT 1 FROM db_columns WHERE id=?").get(spec.groupColumnId))
+      throw new Error("La propiedad no pertenece a esta base de datos.");
+    return { lost: "deleted" };
+  }
+  /** The groups of each record. */
+  private groups(rows: DatabaseRow[], column: DatabaseColumn): string[][] {
+    const exists = new Set<string>();
+    if (column.type === "relation") {
+      const targets = [...new Set(rows.flatMap((row) => linkedIds(row.cells[column.id])))];
+      for (const { id } of this.repo.db
+        .prepare("SELECT id FROM db_rows WHERE id IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(targets)) as { id: string }[])
+        exists.add(id);
+    }
+    const options = optionLabels(column);
+    return rows.map((row) => groupKeys(column, row.cells[column.id], options, exists));
+  }
+  /**
+   * The property that most likely gathers the records: a relation to a
+   * Sources database, then any other relation, then a property named like a
+   * work. It must really gather them, with fewer groups than records: the
+   * other side of a relation (the records of each source) does not.
+   */
+  groupSuggestion(databaseId: string): { columnId: string } | null {
+    const detail = this.repo.detail(databaseId);
+    const read = this.repo.db.prepare("SELECT row_id id,value_text value FROM db_cells WHERE column_id=?");
+    for (const column of [...sourceRelations(this.repo, detail), ...namedLikeWork(detail.columns, GROUP_TYPES)]) {
+      const rows = (read.all(column.id) as { id: string; value: string | null }[]).map(
+        ({ id, value }) => ({ id, cells: { [column.id]: value } }) as unknown as DatabaseRow,
+      );
+      const groups = this.groups(rows, column).filter((own) => own.length);
+      if (new Set(groups.flat()).size < groups.length) return { columnId: column.id };
+    }
+    return null;
+  }
+
   /** Read the cells in the analysis without preparing the full records for display. */
   private propertyRows(ids: string[], columns: DatabaseColumn[], visualDetails: boolean): DatabaseRow[] {
     const needsDetails = visualDetails || columns.some((c) => c.type === "attachment" || c.type === "files");
@@ -126,19 +182,11 @@ export class Statistics {
   ): Values[] {
     const out: Values[] = columns.map(() => []);
     // A relation counts the titles of the records it links to.
-    const linked = (raw: string | null | undefined): string[] => {
-      try {
-        const list = raw ? JSON.parse(raw) : [];
-        return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
-      } catch {
-        return [];
-      }
-    };
     const relations = columns.filter((c) => c.type === "relation");
     const targets = new Set<string>();
     for (const column of relations)
       for (const row of rows)
-        for (const id of linked(row.cells[column.id])) targets.add(id);
+        for (const id of linkedIds(row.cells[column.id])) targets.add(id);
     const titles = new Map<string, string>();
     const hydrated: ReturnType<typeof this.repo.hydrate> = [];
     const targetIds = [...targets];
@@ -165,7 +213,7 @@ export class Statistics {
       columns.forEach((column, c) => {
         const raw = row.cells[column.id] ?? null;
         if (column.type === "relation") {
-          const names = linked(raw).flatMap((id) => (titles.has(id) ? [titles.get(id)!] : []));
+          const names = linkedIds(raw).flatMap((id) => (titles.has(id) ? [titles.get(id)!] : []));
           out[c].push({ raw: names.length ? JSON.stringify(names) : null, display: names.join("; ") });
         } else {
           const display = column.type === "multi_select" && !displayMultiSelect ? "" : exportCellText(column, row, options[c]);
@@ -176,9 +224,17 @@ export class Statistics {
   }
 
   compute(databaseId: string, ids: string[], spec: StatSpec): StatResult {
+    const { column, lost } = this.groupColumn(databaseId, spec);
+    const result = this.calculate(databaseId, ids, spec, column);
+    if (lost) result.groupingLost = lost;
+    if (result.grouping && column) result.grouping.property = { id: column.id, name: column.name, type: column.type };
+    return result;
+  }
+  private calculate(databaseId: string, ids: string[], spec: StatSpec, groupColumn?: DatabaseColumn): StatResult {
     const columns = this.columns(databaseId, specColumns(spec));
     const visualDetails = (spec.kind === "frequency" || spec.kind === "trend") && !!columns[0].config.visualTags;
-    const rows = this.propertyRows(ids, columns, visualDetails);
+    const rows = this.propertyRows(ids, groupColumn ? [...columns, groupColumn] : columns, visualDetails);
+    const groups = groupColumn && this.groups(rows, groupColumn);
     const options = columns.map(optionLabels);
     const values = this.values(rows, columns, options, spec.kind === "trend");
     // Heritage properties can count types, groups, or parts in their wholes.
@@ -215,21 +271,22 @@ export class Statistics {
       });
     switch (spec.kind) {
       case "frequency": {
-        const result = frequency(labels(0), spec.limit ?? 20);
+        const result = frequency(labels(0), spec.limit ?? 20, groups);
         return visualDetails
           ? this.visualFrequency(result, ids, rows, values[0], columns[0], options[0], spec.count ?? "records")
           : result;
       }
       case "crosstab":
-        return crosstab(labels(0), labels(1), spec.limit ?? 12);
+        return crosstab(labels(0), labels(1), spec.limit ?? 12, groups);
       case "cooccurrence":
-        return cooccurrence(labels(0), spec.limit ?? 15);
+        return cooccurrence(labels(0), spec.limit ?? 15, groups);
       case "trend":
         return trend(
           values[0].map((v) => yearOf(columns[0], v.raw, v.display)),
           columns[1] ? labels(1) : null,
           spec.bucket ?? "year",
           spec.limit ?? 6,
+          groups,
         );
       case "numeric":
         return numeric(
@@ -239,6 +296,7 @@ export class Statistics {
             return Number.isFinite(n) ? n : null;
           }),
           spec.bins ?? 12,
+          groups,
         );
     }
   }

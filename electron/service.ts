@@ -663,6 +663,8 @@ export class Service {
       }
       case "timelineCandidates":
         return this.statistics.yearCandidates(input.databaseId);
+      case "statisticGroupSuggestion":
+        return this.statistics.groupSuggestion(input.databaseId);
       case "timeline": {
         const databaseId = singleDatabase(input.search);
         return this.statistics.timeline(databaseId, await this.selected(input.search), input.columnId);
