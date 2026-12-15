@@ -194,13 +194,15 @@ export function LineChart({
   series,
   label,
   percent = false,
+  noteHeads,
 }: {
   labels: string[];
-  /** A null value leaves a gap; `notes` replace the figure shown on hover. */
-  series: { label: string; values: (number | null)[]; notes?: string[] }[];
+  /** A null value leaves a gap; `notes` are the figures shown on hover instead, one per heading. */
+  series: { label: string; values: (number | null)[]; notes?: string[][] }[];
   label: string;
   /** Values from 0 to 1, shown as percentages. */
   percent?: boolean;
+  noteHeads?: string[];
 }) {
   const [ref, width] = useWidth<HTMLDivElement>(),
     [hover, setHover] = useState<number | null>(null),
@@ -212,7 +214,7 @@ export function LineChart({
     axis = ticks(Math.max(percent ? 0.01 : 1, ...series.flatMap((s) => s.values.map((v) => v ?? 0)))),
     max = axis[axis.length - 1] || 1,
     show = (v: number) => (percent ? formatPercent(v) : format(v)),
-    wide = series.some((s) => s.notes),
+    wide = !!noteHeads,
     plot = width - left - right,
     x = (i: number) => left + (labels.length > 1 ? (plot * i) / (labels.length - 1) : plot / 2),
     y = (v: number) => top + (height - top - bottom) * (1 - v / max),
@@ -276,13 +278,36 @@ export function LineChart({
           role="status"
         >
           <strong>{labels[hover]}</strong>
-          {series.map((s, si) => (
-            <span key={s.label}>
-              <i className={`swatch s${(si % 8) + 1}`} />
-              {s.label}
-              <b>{s.notes?.[hover] ?? (s.values[hover] === null ? "—" : show(s.values[hover]!))}</b>
-            </span>
-          ))}
+          {noteHeads ? (
+            <table>
+              <thead>
+                <tr>
+                  <td />
+                  {noteHeads.map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {series.map((s, si) => (
+                  <tr key={s.label}>
+                    <th>
+                      <i className={`swatch s${(si % 8) + 1}`} /> {s.label}
+                    </th>
+                    {s.notes?.[hover].map((note, n) => <td key={n}>{note}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            series.map((s, si) => (
+              <span key={s.label}>
+                <i className={`swatch s${(si % 8) + 1}`} />
+                {s.label}
+                <b>{s.values[hover] === null ? "—" : show(s.values[hover]!)}</b>
+              </span>
+            ))
+          )}
         </div>
       )}
     </div>

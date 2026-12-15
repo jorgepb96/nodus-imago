@@ -1019,13 +1019,15 @@ function ResultView({
         ? result.series.map((s) => ({
             label: s.label,
             values: (byGroup ? s.groupMeans : s.shares) ?? [],
-            notes: s.values.map(
-              (v, i) =>
-                `${share(s.shares?.[i])} (${n(v)}) · ${t("Por grupo")} ${share(s.groupMeans?.[i])} · ${ofGroups(s.groupCounts?.[i] ?? 0, groupTotals?.[i] ?? 0)}`,
-            ),
+            notes: s.values.map((v, i) => [
+              `${share(s.shares?.[i])} (${n(v)})`,
+              share(s.groupMeans?.[i]),
+              t("{n} de {total}").replace("{n}", n(s.groupCounts?.[i] ?? 0)).replace("{total}", n(groupTotals?.[i] ?? 0)),
+            ]),
           }))
         : result.series;
-      const peak = result.totals.length ? result.totals.indexOf(Math.max(...result.totals)) : -1;
+      const noteHeads = grouping && (result.series.length ? [t("% de registros"), t("Media por grupo"), t("Grupos")] : [t("Registros"), t("Grupos")]);
+      const peak = totals.length ? totals.indexOf(Math.max(...totals)) : -1;
       return (
         <>
           <Tiles
@@ -1034,17 +1036,17 @@ function ResultView({
               ...groupTiles,
               [t("Sin fecha"), n(result.undated)],
               [t("Periodo"), labels.length ? `${labels[0]} – ${labels[labels.length - 1]}` : "—"],
-              [t("Máximo"), peak >= 0 ? `${labels[peak]} (${n(result.totals[peak])})` : "—"],
+              [t("Máximo"), peak >= 0 ? `${labels[peak]} (${n(totals[peak])}${grouping ? ` ${t(byGroup ? "grupos" : "registros")}` : ""})` : "—"],
             ]}
           />
           {!labels.length ? (
             <p className="muted">{t("Ningún registro tiene fecha en esta propiedad.")}</p>
           ) : result.series.length ? (
-            <LineChart labels={labels} series={series} label={t("Evolución")} percent={!!grouping} />
+            <LineChart labels={labels} series={series} label={t("Evolución")} percent={!!grouping} noteHeads={noteHeads} />
           ) : chart === "column" ? (
             <ColumnChart items={labels.map((l, i) => ({ label: l, value: totals[i], note: totalNotes?.[i] }))} label={t("Evolución")} />
           ) : (
-            <LineChart labels={labels} series={[{ label: unitName, values: totals, notes: totalNotes }]} label={t("Evolución")} />
+            <LineChart labels={labels} series={[{ label: unitName, values: totals, notes: groupTotals && result.totals.map((v, i) => [n(v), n(groupTotals[i])]) }]} label={t("Evolución")} noteHeads={noteHeads} />
           )}
           {grouping && !!labels.length && (
             <p className="stat-note">

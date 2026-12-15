@@ -7273,11 +7273,12 @@ body.resizing-column * {
   transform: none;
 }
 @container (max-width: 520px) {
-  .bar-list.with-aside .bar-row {
-    grid-template-columns: minmax(80px, 34%) minmax(0, 1fr);
+  .bar-list.paired.with-aside .bar-row {
+    grid-template-columns: minmax(70px, 26%) minmax(0, 1fr);
+    gap: 4px 10px;
   }
   .bar-list.with-aside:not(.paired) .bar-row {
-    grid-template-columns: minmax(80px, 34%) minmax(0, 1fr) 54px;
+    grid-template-columns: minmax(80px, 40%) minmax(0, 1fr) 54px;
   }
   .bar-aside {
     grid-column: 2 / -1;
@@ -7287,6 +7288,7 @@ body.resizing-column * {
   .bar-aside small {
     display: inline;
     margin-left: 6px;
+    white-space: nowrap;
   }
   .bar-aside-name {
     display: inline;
@@ -7295,19 +7297,43 @@ body.resizing-column * {
     display: none;
   }
   .bar-axis {
-    grid-template-columns: minmax(80px, 34%) minmax(0, 1fr) 52px;
+    grid-template-columns: minmax(70px, 26%) minmax(0, 1fr) 52px;
   }
 }
 .chart-tooltip.wide {
-  width: 310px;
-  max-width: 100%;
+  max-width: min(310px, 100%);
 }
-.chart-tooltip.wide span {
-  align-items: baseline;
+.chart-tooltip table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 11px;
 }
-.chart-tooltip.wide b {
-  font-weight: 500;
+.chart-tooltip th,
+.chart-tooltip td {
+  position: static;
+  min-width: 0;
+  height: auto;
+  padding: 2px 0 2px 12px;
+  border: 0;
+  background: none;
+  font-weight: 400;
   text-align: right;
+  text-transform: none;
+  letter-spacing: 0;
+  vertical-align: top;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.chart-tooltip thead th {
+  font-size: 10px;
+  color: var(--muted);
+}
+.chart-tooltip td {
+  white-space: nowrap;
+}
+.chart-tooltip tbody th {
+  padding-left: 0;
+  text-align: left;
 }
 .heatmap-scroll {
   overflow: auto;
