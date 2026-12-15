@@ -29,6 +29,7 @@ import {
 import type { DatabaseDetail } from "../../shared/databases";
 import type { RecordRow, RecordStripItem } from "../../shared/imago";
 import { Button, Thumbnail } from "./ui";
+import { RecordTitle } from "./RecordTitle";
 import { RecordVariants } from "./RecordVariants";
 import { RecordFacts } from "./RecordFacts";
 import type { OpenLinkedRecord } from "./RelationTools";
@@ -140,6 +141,8 @@ export function RecordPanel({
       if (e.key !== "Escape" || e.defaultPrevented) return;
       // A window opened over the panel (the image viewer) closes on its own.
       if ((e.target as HTMLElement).closest("dialog") !== d) return;
+      // Escape in the title's field only cancels the edit (React hears it after this listener).
+      if ((e.target as HTMLElement).closest(".record-title-input")) return;
       e.preventDefault();
       closeRef.current();
     };
@@ -170,6 +173,7 @@ export function RecordPanel({
     if (viewerOnly) setViewer("view");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const titleColumn = detail.columns.find((c) => c.type === "title");
   const image = row.images[Math.min(imageIndex, row.images.length - 1)];
   // How many versions the image has, for the tab's label.
   const imageId = image?.id;
@@ -229,7 +233,21 @@ export function RecordPanel({
         <header>
           <span>
             <span className="muted">{row.databaseName}</span>
-            <strong>{row.title}</strong>
+            {titleColumn ? (
+              <RecordTitle
+                key={row.id}
+                title={row.title}
+                value={row.cells[titleColumn.id] ?? null}
+                onSave={(value) =>
+                  void perform(async () => {
+                    await window.imago.call("setCell", { rowId: row.id, columnId: titleColumn.id, value });
+                    onChanged();
+                  })
+                }
+              />
+            ) : (
+              <strong>{row.title}</strong>
+            )}
           </span>
           {citation && (
             <Button
@@ -484,16 +502,18 @@ export function RecordPanel({
                   </ul>
                 </div>
               )}
-              <div className="row wrap">
+              {/* Short labels in equal cells; the tooltip and the accessible name say the rest. */}
+              <div className="record-image-actions">
                 {onWorkshop && (
                   <Button
                     primary
                     data-testid="record-workshop"
+                    aria-label={t("Abrir en el Editor")}
                     data-tooltip={t("Trata esta imagen con herramientas, recetas o IA. El original no se modifica: el resultado se guarda como una versión.")}
                     onClick={() => onWorkshop(image.id, null)}
                   >
                     <SlidersHorizontal size={15} />
-                    {t("Abrir en el Editor")}
+                    {t("Editor")}
                   </Button>
                 )}
                 {onThenNow && (
@@ -506,30 +526,39 @@ export function RecordPanel({
                     {t("Antes y ahora")}
                   </Button>
                 )}
-                <Button data-tour="record-similar" onClick={() => onSimilar(image.id)}>
+                <Button
+                  data-tour="record-similar"
+                  aria-label={t("Buscar imágenes similares")}
+                  data-tooltip={t("Busca en la colección las imágenes más parecidas a esta, ordenadas por parecido.")}
+                  onClick={() => onSimilar(image.id)}
+                >
                   <ScanSearch size={15} />
-                  {t("Buscar imágenes similares")}
+                  {t("Similares")}
                 </Button>
                 {onRestore && (
                   <Button
                     data-tour="record-restore"
+                    aria-label={t("Restaurar con IA")}
                     data-tooltip={t("Abre Restauración IA con esta imagen. El original no se modifica.")}
                     onClick={() => onRestore(image.id)}
                   >
                     <Wand2 size={15} />
-                    {t("Restaurar con IA")}
+                    {t("Restaurar")}
                   </Button>
                 )}
                 {onUpscale && (
                   <Button
+                    aria-label={t("Escalar con IA")}
                     data-tooltip={t("Abre Escalado IA con esta imagen. El original no se modifica.")}
                     onClick={() => onUpscale(image.id)}
                   >
                     <ImageUpscale size={15} />
-                    {t("Escalar con IA")}
+                    {t("Escalar")}
                   </Button>
                 )}
                 <Button
+                  aria-label={t("Volver a vincular original")}
+                  data-tooltip={t("Si has movido o renombrado el archivo original, elige dónde está ahora. Solo se acepta el mismo archivo, sin cambios.")}
                   onClick={() =>
                     void perform(async () => {
                       await window.imago.call("relinkImage", { id: image.id });
@@ -537,20 +566,21 @@ export function RecordPanel({
                     })
                   }
                 >
-                  <Link2 size={14} />
-                  {t("Volver a vincular original")}
+                  <Link2 size={15} />
+                  {t("Vincular original")}
                 </Button>
                 <Button
-                  icon
-                  title={t("Registro")}
+                  aria-label={t("Mover a otro registro")}
+                  aria-expanded={moving}
+                  data-tooltip={t("Pasa esta imagen, o todas las del registro, a otro registro de la misma base de datos.")}
                   onClick={() => setMoving(!moving)}
                 >
                   <MoveRight size={15} />
+                  {t("Mover")}
                 </Button>
                 <Button
-                  icon
                   aria-label={t("Quitar del registro")}
-                  title={t("Quitar del registro")}
+                  data-tooltip={t("Quita esta imagen del registro. El archivo original no se elimina.")}
                   onClick={() => {
                     if (
                       !window.confirm(
@@ -568,6 +598,7 @@ export function RecordPanel({
                   }}
                 >
                   <Trash2 size={15} />
+                  {t("Quitar")}
                 </Button>
               </div>
               {moving && (
