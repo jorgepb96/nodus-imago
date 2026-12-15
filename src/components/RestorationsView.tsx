@@ -879,7 +879,7 @@ export function RestorationsView({
               {t(
                 colorMode
                   ? "Elige una foto en blanco y negro de cualquier base de datos, o ábrela desde el Editor. Puedes colorear la imagen entera o una zona que hayas marcado."
-                  : "Elige una imagen de cualquier base de datos, o pulsa «Restaurar con IA» en la ficha de un registro. Puedes restaurar la imagen entera o una zona que hayas marcado.",
+                  : "Elige una imagen de cualquier base de datos, o pulsa «Restaurar» en la ficha de un registro. Puedes restaurar la imagen entera o una zona que hayas marcado.",
               )}
             </p>
             <Button primary onClick={() => setPicking(true)}>

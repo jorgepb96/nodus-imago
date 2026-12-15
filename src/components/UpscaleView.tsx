@@ -942,7 +942,7 @@ export function UpscaleView({
             <h2>{t("Escalado IA")}</h2>
             <p>
               {t(
-                "Elige una o varias imágenes de cualquier base de datos, o pulsa «Escalar con IA» en la ficha de un registro. Puedes ampliar la imagen entera o solo un detalle.",
+                "Elige una o varias imágenes de cualquier base de datos, o pulsa «Escalar» en la ficha de un registro. Puedes ampliar la imagen entera o solo un detalle.",
               )}
             </p>
             <Button primary onClick={() => setPicking(true)}>

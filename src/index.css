@@ -3219,6 +3219,48 @@ thead th:last-child {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The title in the header is edited where it is read; the negative margins
+   keep its text aligned with the database's name above. */
+.record-panel header strong:has(> .record-title-button) {
+  overflow: visible;
+}
+.record-title-button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  margin: -3px -7px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: text;
+}
+.record-title-button:hover {
+  background: var(--hover);
+}
+.record-title-button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.record-title-button > svg {
+  flex: none;
+  color: var(--muted);
+}
+.record-title-input {
+  display: block;
+  width: 420px;
+  max-width: 100%;
+  margin: -4px -8px;
+  padding: 3px 7px;
+  font-size: 14px;
+  font-weight: 550;
+}
 .record-body {
   padding: 22px 26px 35px;
 }
@@ -3257,6 +3299,21 @@ thead th:last-child {
 }
 .record-body > .row .button {
   font-size: 10px;
+}
+/* What can be done with the image: every button the same size, four to a row. */
+.record-image-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 720px;
+}
+.record-image-actions .button {
+  min-width: 0;
+  padding-inline: 8px;
+  font-size: 10px;
+}
+.record-image-actions .button svg {
+  flex: none;
 }
 .record-body > h2 {
   font-size: 14px;

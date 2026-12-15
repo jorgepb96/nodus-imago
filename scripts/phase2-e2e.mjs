@@ -82,18 +82,21 @@ try {
   await editor.fill("Una nota visual");
   await editor.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
   await record.getByRole("button", { name: "Negrita", exact: true }).click();
-  await record.locator("header strong").click();
+  await record.locator("header .muted").click();
   await pollNative(async () =>
     /\*\*Una nota visual\*\*/.test(
       (await call("getRow", { id: row.id })).cells[rich.id] ?? "",
     ),
   );
-  await editor.focus();
-  await editor.press("End");
-  await editor.press("Shift+ArrowLeft");
-  await pollNative(async () =>
-    editor.evaluate((e) => !e.editor.state.selection.empty),
-  );
+  // On macOS End may leave the caret where it was, and the editor restores its
+  // selection a moment after the focus: go to the end and select until it holds.
+  await pollNative(async () => {
+    await editor.focus();
+    await editor.press(process.platform === "darwin" ? "Meta+ArrowDown" : "End");
+    await editor.press("Shift+ArrowLeft");
+    await page.waitForTimeout(50);
+    return editor.evaluate((e) => !e.editor.state.selection.empty);
+  });
   await record.getByRole("button", { name: "Enlace", exact: true }).click();
   await record
     .getByLabel("URL HTTPS", { exact: true })
@@ -101,7 +104,7 @@ try {
   await record
     .getByRole("button", { name: "Guardar enlace", exact: true })
     .click();
-  await record.locator("header strong").click();
+  await record.locator("header .muted").click();
 
   await pollNative(async () =>
     (await call("getRow", { id: row.id })).cells[rich.id].includes(
@@ -122,7 +125,7 @@ try {
   await record
     .getByLabel("Anotaciones", { exact: true })
     .fill("# Archivo\n\n- Padre\n  - Hijo\n\n> Fuente");
-  await record.locator("header strong").click();
+  await record.locator("header .muted").click();
   await record.getByText("Árbol de bloques", { exact: true }).click();
   await record
     .locator(".block-outline")
