@@ -34,6 +34,54 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-15",
+    highlights: [
+      {
+        scope: "analysis",
+        category: "new",
+        es: "Estadísticas cuenta también por grupo. Elige en «Contar también por» la propiedad que reúne tus registros (Imago propone una) y verás juntos el % de registros, el % de grupos que incluyen cada valor y la media por grupo, en la que todos los grupos pesan igual. Funciona en los cinco tipos de estadística y en el informe metodológico.",
+        en: "Statistics also count by group. In “Also count by”, choose the property that gathers your records (Imago suggests one) to see together the % of records, the % of groups that include each value and the mean per group, where every group weighs the same. It works in all five kinds of statistic and in the methodology report.",
+        fr: "Les statistiques comptent aussi par groupe. Dans « Compter aussi par », choisissez la propriété qui réunit vos fiches (Imago en propose une) pour voir ensemble le % de fiches, le % de groupes qui incluent chaque valeur et la moyenne par groupe, où tous les groupes ont le même poids. Cela fonctionne dans les cinq types de statistique et dans le rapport méthodologique.",
+      },
+      {
+        scope: "search",
+        category: "new",
+        es: "Buscar muestra resultados mientras escribes. Al vaciar el campo, con el botón de borrar o con Escape vuelve la lista completa, y los cambios de modo, fuentes, bases de datos y filtros se aplican al momento.",
+        en: "Search shows results as you type. Emptying the box, the clear button or Escape brings back the whole list, and changes to the mode, sources, databases and filters apply right away.",
+        fr: "La recherche affiche les résultats au fil de la saisie. Vider le champ, le bouton d’effacement ou Échap rétablit la liste complète, et les changements de mode, de sources, de bases de données et de filtres s’appliquent aussitôt.",
+      },
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "Pulsa el título en la cabecera de la ficha para editarlo. Se guarda con Intro o al salir del campo, y Escape cancela el cambio.",
+        en: "Click the title in the record panel’s header to edit it. Enter or leaving the field saves it, and Escape cancels the change.",
+        fr: "Cliquez sur le titre dans l’en-tête de la fiche pour le modifier. Entrée ou la sortie du champ l’enregistre, et Échap annule la modification.",
+      },
+      {
+        scope: "search",
+        category: "enhancement",
+        es: "El modelo local de búsqueda por significado se carga al entrar en Buscar o al pulsar un campo de búsqueda, salvo en modo Literal, y sigue en memoria hasta 10 minutos después de la última búsqueda.",
+        en: "The local model for searching by meaning loads when you open Search or click a search box, except in Literal mode, and stays in memory until 10 minutes after the last search.",
+        fr: "Le modèle local de recherche par le sens se charge à l’ouverture de la recherche ou au clic dans un champ de recherche, sauf en mode littéral, et reste en mémoire jusqu’à 10 minutes après la dernière recherche.",
+      },
+      {
+        scope: "visual",
+        category: "enhancement",
+        es: "Las acciones de imagen de la ficha son ahora botones del mismo tamaño, con nombres cortos y una explicación al pasar el cursor.",
+        en: "The image actions in the record panel are now buttons of equal size, with short names and an explanation on hover.",
+        fr: "Les actions sur les images de la fiche sont désormais des boutons de même taille, avec des noms courts et une explication au survol.",
+      },
+      {
+        scope: "ai",
+        category: "enhancement",
+        es: "Por MCP, un modelo puede pedir las estadísticas por grupo y calcularlas sobre una vista guardada. La respuesta define cada medida.",
+        en: "Over MCP, a model can ask for statistics by group and compute them over a saved view. The answer defines each measure.",
+        fr: "Par MCP, un modèle peut demander les statistiques par groupe et les calculer sur une vue enregistrée. La réponse définit chaque mesure.",
+      },
+    ],
+  },
+  {
     version: "0.18.1",
     date: "2026-12-14",
     highlights: [
