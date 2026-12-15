@@ -20,10 +20,10 @@ The interface is available in Spanish, English and French. You can change the la
 
 ## Cite Nodus Imago
 
-Use **Cite this repository** on GitHub for APA and BibTeX, or copy the citation below for version 0.13.1.
+Use **Cite this repository** on GitHub for APA and BibTeX, or copy the citation below for version 0.18.1.
 
 ```text
-Pérez Burgueño, J. (2026). Nodus Imago (Version 0.13.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24720117
+Pérez Burgueño, J. (2026). Nodus Imago (Version 0.18.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25217396
 ```
 
 All versions on Zenodo
