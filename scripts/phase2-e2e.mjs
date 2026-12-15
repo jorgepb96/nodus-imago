@@ -88,12 +88,15 @@ try {
       (await call("getRow", { id: row.id })).cells[rich.id] ?? "",
     ),
   );
-  await editor.focus();
-  await editor.press("End");
-  await editor.press("Shift+ArrowLeft");
-  await pollNative(async () =>
-    editor.evaluate((e) => !e.editor.state.selection.empty),
-  );
+  // On macOS End may leave the caret where it was, and the editor restores its
+  // selection a moment after the focus: go to the end and select until it holds.
+  await pollNative(async () => {
+    await editor.focus();
+    await editor.press(process.platform === "darwin" ? "Meta+ArrowDown" : "End");
+    await editor.press("Shift+ArrowLeft");
+    await page.waitForTimeout(50);
+    return editor.evaluate((e) => !e.editor.state.selection.empty);
+  });
   await record.getByRole("button", { name: "Enlace", exact: true }).click();
   await record
     .getByLabel("URL HTTPS", { exact: true })
