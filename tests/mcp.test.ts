@@ -537,6 +537,85 @@ test("figures: summaries, statistics, counts, timeline and an isolated calculati
   }
 });
 
+test("figures by group: groupProperty, saved statistics and saved views", async () => {
+  const client = await connect();
+  const name = "Láminas sintéticas";
+  // Group A: 10 records (9 X, 1 Y). Group B: 2 records (both Y).
+  const values = [...Array(9).fill("X"), "Y", "Y", "Y"];
+  try {
+    const sources = await service.run("createDatabase", { name: "Volúmenes", kind: "sources" });
+    const sourcesId = sources.database.id;
+    const made = await ok(client, "imago_create_records", {
+      database: sourcesId,
+      records: [{ values: { Título: "Mismo título" } }, { values: { Título: "Mismo título" } }],
+    });
+    const [a, b] = made.records.map((r: { id: string }) => r.id);
+    const created = await ok(client, "imago_create_database", { name, kind: "custom" });
+    const db = created.id ?? created.database.id;
+    await ok(client, "imago_add_property", { database: db, name: "Tema", type: "select" });
+    await ok(client, "imago_add_property", { database: db, name: "Año", type: "number" });
+    await ok(client, "imago_add_property", { database: db, name: "Conservada en", type: "relation", relation: { targetDatabase: sourcesId } });
+    await ok(client, "imago_create_records", {
+      database: db,
+      records: values.map((v, i) => ({ values: { Título: `L${i}`, Tema: v, Año: 1950 + (i % 2), "Conservada en": [i < 10 ? a : b] } })),
+    });
+    const schema = await ok(client, "imago_get_database", { database: db });
+    assert.equal(schema.suggestedGroupProperty.name, "Conservada en");
+    assert.equal((await ok(client, "imago_get_database", { database: photos })).suggestedGroupProperty, null);
+
+    const ask = { database: db, kind: "frequency", property: "Tema" };
+    const plain = await ok(client, "imago_compute_statistic", ask);
+    assert.equal("grouping" in plain || "measures" in plain, false, "without groupProperty the answer is as before");
+    const grouped = await ok(client, "imago_compute_statistic", { ...ask, groupProperty: "Conservada en" });
+    assert.deepEqual(
+      grouped.categories.map((c: Record<string, unknown>) => [c.label, c.share, c.groupCount, c.groupShare, c.groupMean]),
+      [["X", 0.75, 1, 0.5, 0.45], ["Y", 0.25, 2, 1, 0.55]],
+    );
+    const { property, ...counts } = grouped.grouping;
+    assert.equal(property.name, "Conservada en");
+    assert.deepEqual(counts, { groups: 2, ungrouped: 0, multi: false });
+    assert.deepEqual(Object.keys(grouped.measures), ["share", "groupCount", "groupShare", "groupMean"]);
+    assert.deepEqual(await ok(client, "imago_compute_statistic", { ...ask, groupProperty: property.id }), grouped, "by id too");
+    const wrong = await callTool(client, "imago_compute_statistic", { ...ask, groupProperty: "Año" });
+    assert.equal(wrong.isError, true);
+    assert.match(wrong.data.error, /no puede agrupar/);
+
+    // A saved statistic keeps its grouping, and groupProperty replaces it.
+    const theme = schema.properties.find((p: { name: string }) => p.name === "Tema").id;
+    await service.run("statisticSave", { databaseId: db, name: "Temas", spec: { kind: "frequency", columnId: theme, groupColumnId: theme } });
+    const asSaved = await ok(client, "imago_compute_statistic", { database: db, saved: "Temas" });
+    assert.equal(asSaved.grouping.property.name, "Tema");
+    const replaced = await ok(client, "imago_compute_statistic", { database: db, saved: "Temas", groupProperty: "Conservada en" });
+    assert.equal(replaced.saved, "Temas");
+    assert.deepEqual(replaced.categories, grouped.categories);
+
+    // A saved view, resolved and combined with filters as imago_query_records does.
+    await ok(client, "imago_create_view", { database: db, name: "Los Y", kind: "table", filters: [{ property: "Tema", op: "any", value: ["Y"] }] });
+    const inView = await ok(client, "imago_compute_statistic", { ...ask, view: "Los Y", groupProperty: "Conservada en" });
+    assert.equal(inView.view.name, "Los Y");
+    assert.equal(inView.records, 3);
+    assert.equal(inView.categories[0].groupMean, 1);
+    const narrowing = { view: "Los Y", filters: [{ property: "Año", op: "equals", value: "1950" }] };
+    const narrowed = await ok(client, "imago_compute_statistic", { ...ask, ...narrowing });
+    assert.equal(narrowed.records, (await ok(client, "imago_query_records", { database: db, ...narrowing })).total);
+    assert.equal(narrowed.records, 1);
+    assert.equal((await ok(client, "imago_compute_statistic", { database: db, saved: "Temas", view: "Los Y" })).records, 3);
+    assert.equal((await callTool(client, "imago_compute_statistic", { ...ask, view: "Ninguna" })).isError, true);
+
+    // Its property deleted: by record, with a warning.
+    await service.run("statisticSave", { databaseId: db, name: "Por volumen", spec: { kind: "frequency", columnId: theme, groupColumnId: property.id } });
+    await service.run("deleteColumn", { id: property.id });
+    const lost = await ok(client, "imago_compute_statistic", { database: db, saved: "Por volumen" });
+    assert.deepEqual([lost.groupingLost, lost.categories], ["deleted", plain.categories]);
+    assert.match(lost.warning, /deleted/);
+
+    await service.run("deleteDatabase", { id: db });
+    await service.run("deleteDatabase", { id: sourcesId });
+  } finally {
+    await client.close();
+  }
+});
+
 test("images: import, look at a photograph, annotate it and find it by its record", async () => {
   const client = await connect();
   try {

@@ -18,6 +18,7 @@ import type {
   MethodologyStatistic,
   MethodologyView,
 } from "./methodology";
+import type { StatResult } from "./statistics";
 
 /** Spanish text in, the interface language out (the app's own translator). */
 export type Translate = (text: string) => string;
@@ -586,9 +587,89 @@ ${a.prompts.length ? `<h4>${esc(t("Instrucciones completas enviadas al modelo"))
     const head = `<h3>${esc(s.name)} <small>${esc(s.database)} · ${esc(s.properties.join(" × "))}</small></h3>`;
     const res = s.result;
     if (!res) return head + `<p class="muted">${esc(t(s.error ?? "No se pudo calcular."))}</p>`;
+    return head + byRecord(s, res) + byGroup(res);
+  }
+  /** The same statistic with the groups as the unit, when it was saved with one. */
+  function byGroup(res: StatResult) {
+    if (res.groupingLost) return `<p class="muted">${esc(t("La propiedad por la que agrupaba ya no existe o ya no puede agrupar: solo se cuentan registros."))}</p>`;
+    const grouping = res.grouping;
+    if (!grouping) return "";
+    const share = (v: number | null | undefined) => (v == null ? "—" : pct(v, 1));
+    const intro =
+      `<h4>${esc(t("Por grupo"))}</h4><div class="prose">${p(
+        fill(t("Los grupos son los valores de «{property}»: {groups} grupos. {ungrouped} registros no tienen grupo y quedan fuera de estas medidas."), {
+          property: esc(grouping.property?.name ?? "—"),
+          groups: num(grouping.groups),
+          ungrouped: num(grouping.ungrouped),
+        }),
+      )}${grouping.multi ? p(t("Algunos registros pertenecen a varios grupos: cada uno cuenta entero en todos los suyos.")) : ""}`;
+    const measures = t("El porcentaje de grupos cuenta los que tienen algún registro con el valor. La media por grupo es la proporción de registros con el valor dentro de cada grupo, promediada entre todos los grupos (0 en los que no lo tienen).");
+    switch (res.kind) {
+      case "frequency":
+        return (
+          intro + p(measures) + "</div>" +
+          table(
+            [t("Valor"), t("% de registros"), t("Grupos"), t("% de grupos que lo incluyen"), t("Media por grupo")],
+            res.categories.slice(0, 15).map((c) => [esc(c.label), esc(share(c.share)), esc(num(c.groupCount ?? 0)), esc(share(c.groupShare)), esc(share(c.groupMean))]),
+            "compact",
+          )
+        );
+      case "crosstab": {
+        const w = res.weighted;
+        if (!w) return intro + "</div>";
+        return (
+          intro +
+          p(
+            fill(t("Tabla ponderada: cada registro pesa 1/n, siendo n los registros de su grupo con valor en las dos propiedades. Cada casilla da el porcentaje de la fila y, a su lado, cuántos grupos la incluyen. V de Cramér ponderada = {v}. No tiene chi cuadrado ni p, que no serían válidos; y la p por registros supone una independencia que los registros de un mismo grupo no tienen."), {
+              v: w.cramersV === null ? "—" : dec(w.cramersV, 3),
+            }),
+          ) +
+          "</div>" +
+          table(
+            ["", ...res.cols.slice(0, 8)],
+            res.rows.slice(0, 12).map((label, i) => [esc(label), ...w.rowShares[i].slice(0, 8).map((v, j) => esc(`${share(v)} · ${num(w.groupCounts[i][j])}`))]),
+            "compact",
+          )
+        );
+      }
+      case "trend": {
+        const series = res.series.slice(0, 6);
+        const rows = res.buckets.flatMap((b, i) =>
+          res.totals[i]
+            ? [[
+                esc(String(b)),
+                esc(num(res.totals[i])),
+                esc(num(res.groupTotals?.[i] ?? 0)),
+                ...series.map((x) => esc(`${share(x.shares?.[i])} · ${share(x.groupShares?.[i])} · ${share(x.groupMeans?.[i])}`)),
+              ]]
+            : [],
+        );
+        return (
+          intro +
+          (series.length ? p(`${measures} ${t("En cada periodo se dan, en este orden, el porcentaje de registros, el de grupos que lo incluyen y la media por grupo, entre los grupos presentes en él.")}`) : "") +
+          "</div>" +
+          table([t("Periodo"), t("Registros"), t("Grupos"), ...series.map((x) => x.label)], rows, "compact")
+        );
+      }
+      case "cooccurrence":
+        return (
+          intro + p(t("Un par cuenta en un grupo cuando las dos etiquetas están juntas en un mismo registro de ese grupo.")) + "</div>" +
+          table([t("Par"), t("Registros"), t("Grupos")], res.pairs.slice(0, 15).map((x) => [esc(`${x.a} + ${x.b}`), esc(num(x.count)), esc(num(x.groups ?? 0))]), "compact")
+        );
+      case "numeric":
+        return (
+          intro + p(t("La media y la mediana se calculan sobre la media de cada grupo, así que todos pesan igual.")) + "</div>" +
+          table(
+            [t("Grupos con valor"), t("Media de los grupos"), t("Mediana de los grupos")],
+            [[esc(num(res.byGroup?.groups ?? 0)), esc(dec(res.byGroup?.mean ?? null, 2)), esc(dec(res.byGroup?.median ?? null, 2))]],
+            "compact",
+          )
+        );
+    }
+  }
+  function byRecord(s: MethodologyStatistic, res: StatResult) {
     if (res.kind === "frequency")
       return (
-        head +
         `<div class="prose">${p(
           fill(t("Frecuencias sobre {records} registros ({empty} sin valor, {distinct} categorías distintas)."), { records: num(res.records), empty: num(res.empty), distinct: num(res.distinct) }),
         )}</div>` +
@@ -596,14 +677,12 @@ ${a.prompts.length ? `<h4>${esc(t("Instrucciones completas enviadas al modelo"))
       );
     if (res.kind === "trend")
       return (
-        head +
         `<div class="prose">${p(fill(t("Evolución por {bucket} sobre {records} registros ({undated} sin fecha)."), { bucket: t(res.bucket === "decade" ? "década" : "año"), records: num(res.records), undated: num(res.undated) }))}</div>` +
         fig(columns(res.buckets.map(String), res.totals), fill(t("Registros por {bucket}."), { bucket: t(res.bucket === "decade" ? "década" : "año") }))
       );
     if (res.kind === "crosstab") {
       const rows = res.rows.slice(0, 12).map((label, i) => [esc(label), ...res.counts[i].slice(0, 8).map((n) => esc(num(n))), esc(num(res.rowTotals[i]))]);
       return (
-        head +
         table(["", ...res.cols.slice(0, 8), t("Total")], rows, "compact") +
         `<div class="prose">${p(
           res.chi
@@ -619,9 +698,8 @@ ${a.prompts.length ? `<h4>${esc(t("Instrucciones completas enviadas al modelo"))
       );
     }
     if (res.kind === "cooccurrence")
-      return head + table([t("Par"), t("Registros"), "Jaccard", "Lift"], res.pairs.slice(0, 15).map((x) => [esc(`${x.a} + ${x.b}`), esc(num(x.count)), esc(dec(x.jaccard, 2)), esc(dec(x.lift, 2))]), "compact");
+      return table([t("Par"), t("Registros"), "Jaccard", "Lift"], res.pairs.slice(0, 15).map((x) => [esc(`${x.a} + ${x.b}`), esc(num(x.count)), esc(dec(x.jaccard, 2)), esc(dec(x.lift, 2))]), "compact");
     return (
-      head +
       table(
         ["n", t("Media"), t("Mediana"), t("Desviación típica"), t("Mínimo"), t("Máximo")],
         [[esc(num(res.n)), esc(dec(res.mean, 2)), esc(dec(res.median, 2)), esc(dec(res.sd, 2)), esc(dec(res.min, 2)), esc(dec(res.max, 2))]],

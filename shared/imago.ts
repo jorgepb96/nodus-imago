@@ -572,6 +572,8 @@ export type Commands = {
     input: { search: SearchInput; spec: import("./statistics").StatSpec };
     result: import("./statistics").StatResult;
   };
+  /** The property that most likely tells which work, source or container each record belongs to. */
+  statisticGroupSuggestion: { input: { databaseId: string }; result: { columnId: string } | null };
   timelineCandidates: {
     input: { databaseId: string };
     result: { columnId: string; name: string; type: string; dated: number; share: number; score: number }[];
