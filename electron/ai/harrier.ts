@@ -9,6 +9,9 @@ import {
 } from "../../shared/embeddingBackends";
 import { normalizeVector } from "../../shared/vectors";
 
+/** An idle model leaves memory after this long, unless `keepFor` asked for more. */
+const IDLE_MS = 60_000;
+
 /** Nodus llama-server embedding protocol: 8192-token physical batch, last pooling.
  * CPU is explicit. The loopback endpoint is authenticated with an ephemeral key. */
 export class HarrierHost {
@@ -16,6 +19,8 @@ export class HarrierHost {
   private starting?: Promise<string>;
   private token = "";
   private idle?: ReturnType<typeof setTimeout>;
+  private keepUntil = 0;
+  private active = 0;
   private stderr = "";
   private generation = 0;
   get pid() {
@@ -23,6 +28,18 @@ export class HarrierHost {
   }
   private chain: Promise<unknown> = Promise.resolve();
   constructor(private models: Models) {}
+  /** Keeps the loaded model in memory at least this long from now. */
+  keepFor(ms: number) {
+    this.keepUntil = Date.now() + ms;
+    if (this.child && !this.active) this.armIdle();
+  }
+  private armIdle() {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(
+      () => this.close(),
+      Math.max(IDLE_MS, this.keepUntil - Date.now()),
+    );
+  }
   close() {
     this.generation++;
     clearTimeout(this.idle);
@@ -124,6 +141,7 @@ export class HarrierHost {
       .then(async () => {
         if (signal?.aborted) throw new Error("Embedding cancelado.");
         clearTimeout(this.idle);
+        this.active++;
         const abort = () => this.close();
         signal?.addEventListener("abort", abort, { once: true });
         try {
@@ -154,7 +172,8 @@ export class HarrierHost {
           return normalizeVector(payload?.data?.[0]?.embedding ?? [], 1024);
         } finally {
           signal?.removeEventListener("abort", abort);
-          if (this.child) this.idle = setTimeout(() => this.close(), 60_000);
+          this.active--;
+          if (this.child) this.armIdle();
         }
       });
     this.chain = task;

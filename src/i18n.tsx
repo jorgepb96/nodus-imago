@@ -683,8 +683,8 @@ const en: Record<string, string> = {
   Ordenamientos: "Sorts",
   "Se conserva al cambiar entre Tabla, Galería y Mapa.":
     "Preserved when switching between Table, Gallery and Map.",
-  "Los filtros de Búsqueda se aplican al pulsar Buscar.":
-    "Search filters are applied when you press Search.",
+  "Los filtros de Búsqueda se aplican al momento.":
+    "Search filters are applied right away.",
   Restablecer: "Reset",
   "Bases de datos de la búsqueda": "Search databases",
   "Seleccionar bases de datos…": "Select databases…",
@@ -2497,7 +2497,7 @@ const en: Record<string, string> = {
   "Elige el tipo de búsqueda": "Choose the kind of search",
   "Híbrida, la que viene elegida, combina las palabras exactas con el significado. Semántica busca solo por significado y compara también con lo que se ve en las imágenes. Literal busca las palabras exactas en títulos y propiedades.": "Hybrid, selected by default, combines exact words with meaning. Semantic searches by meaning alone and also compares with what the images show. Literal looks for the exact words in titles and properties.",
   "Describe lo que buscas": "Describe what you are looking for",
-  "Escribe, por ejemplo, «niños jugando en una plaza» y pulsa Buscar. En Híbrida o Semántica la encuentra aunque ningún registro diga «niños» ni «plaza».": "Type, for example, “children playing in a square” and click Search. In Hybrid or Semantic mode it finds it even if no record says “children” or “square”.",
+  "Escribe, por ejemplo, «niños jugando en una plaza»: los resultados aparecen mientras escribes. En Híbrida o Semántica la encuentra aunque ningún registro diga «niños» ni «plaza».": "Type, for example, “children playing in a square”: results appear as you type. In Hybrid or Semantic mode it finds it even if no record says “children” or “square”.",
   "Filtrar y ordenar registros": "Filter and sort records",
   "Muestra solo los registros que cumplen unas condiciones y ordénalos por una o varias propiedades.": "Show only the records that meet some conditions and sort them by one or more properties.",
   "Abre Filtrar y ordenar": "Open Filter and sort",
