@@ -104,25 +104,15 @@ jobs:
           echo "npm_config_python=${{ steps.gyp-python.outputs.python-path }}" >> "$GITHUB_ENV"
       - if: steps.release.outputs.skip != 'true'
         run: npm ci
+      # Only the renderer/main build is needed before packaging. The source
+      # checks and the real CPU inference audit run after the signed package
+      # has been validated: launching the unsigned audit build first left the
+      # runner unable to create the signed app's window, so the validation
+      # never finished. Validating the signed app in a clean environment first
+      # and then running the audit against that same signed app keeps both
+      # checks real.
       - if: steps.release.outputs.skip != 'true'
-        run: npm run verify
-      - if: steps.release.outputs.skip != 'true'
-        run: npm run test:desktop:all
-      # The release's quality gate leaves Intel out, so the real CPU
-      # inference audit from CI runs here, on a clean profile, before signing.
-      - name: Build an unsigned native application for the inference audit
-        if: steps.release.outputs.skip != 'true'
-        run: npx electron-builder --dir --config build/electron-builder.cjs --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      - name: Clean profile, actual downloads and real CPU inference
-        if: steps.release.outputs.skip != 'true'
-        run: node scripts/native-ai-ci.mjs
-        env:
-          IMAGO_TEST_PACKAGED_AI: 1
-      - name: Remove the unsigned audit build
-        if: steps.release.outputs.skip != 'true'
-        run: rm -rf release
+        run: npm run build
       - name: Import macOS signing certificate and notary key
         if: steps.release.outputs.skip != 'true'
         shell: bash
@@ -188,6 +178,18 @@ jobs:
       - name: Validate the installed package
         if: steps.release.outputs.skip != 'true'
         run: node scripts/packaged-e2e.mjs
+      - if: steps.release.outputs.skip != 'true'
+        run: npm run verify
+      - if: steps.release.outputs.skip != 'true'
+        run: npm run test:desktop:all
+      # The release's quality gate leaves Intel out, so the real CPU
+      # inference audit from CI runs here, on a clean profile, against the
+      # signed application validated above.
+      - name: Clean profile, actual downloads and real CPU inference
+        if: steps.release.outputs.skip != 'true'
+        run: node scripts/native-ai-ci.mjs
+        env:
+          IMAGO_TEST_PACKAGED_AI: 1
       - name: Remove temporary macOS credentials
         if: always()
         shell: bash
