@@ -6,8 +6,8 @@ authors:
     given-names: "Jorge"
     orcid: "https://orcid.org/0000-0002-1150-1930"
 type: software
-version: "0.13.1"
-date-released: "2026-12-01"
+version: "0.18.1"
+date-released: "2026-12-15"
 license: "AGPL-3.0-only"
 repository-code: "https://github.com/jorgepb96/nodus-imago"
-doi: "10.5281/zenodo.24720117"
+doi: "10.5281/zenodo.25217396"
