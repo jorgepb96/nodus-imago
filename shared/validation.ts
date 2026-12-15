@@ -174,8 +174,10 @@ const limit = z.number().int().min(2).max(60).optional();
 /** Heritage properties: count elements, their types or their groups; parts in their wholes. */
 const heritageLevel = z.enum(["element", "type", "group"]).optional();
 const includeParts = z.boolean().optional();
+/** Statistics: the property that gathers records into groups, counted besides the records. */
+const groupColumnId = id.optional();
 export const statSpec = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("frequency"), columnId: id, limit, chart, heritageLevel, includeParts, count: z.enum(["records", "appearances"]).optional() }).strict(),
+  z.object({ kind: z.literal("frequency"), columnId: id, limit, chart, heritageLevel, includeParts, groupColumnId, count: z.enum(["records", "appearances"]).optional() }).strict(),
   z
     .object({
       kind: z.literal("crosstab"),
@@ -186,9 +188,10 @@ export const statSpec = z.discriminatedUnion("kind", [
       chart,
       heritageLevel,
       includeParts,
+      groupColumnId,
     })
     .strict(),
-  z.object({ kind: z.literal("cooccurrence"), columnId: id, limit, chart, heritageLevel, includeParts }).strict(),
+  z.object({ kind: z.literal("cooccurrence"), columnId: id, limit, chart, heritageLevel, includeParts, groupColumnId }).strict(),
   z
     .object({
       kind: z.literal("trend"),
@@ -199,6 +202,7 @@ export const statSpec = z.discriminatedUnion("kind", [
       chart,
       heritageLevel,
       includeParts,
+      groupColumnId,
     })
     .strict(),
   z
@@ -207,6 +211,7 @@ export const statSpec = z.discriminatedUnion("kind", [
       columnId: id,
       bins: z.number().int().min(2).max(60).optional(),
       chart,
+      groupColumnId,
     })
     .strict(),
 ]);
@@ -1121,6 +1126,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
     .strict(),
   chatFolderDelete: z.object({ id }).strict(),
   timelineCandidates: z.object({ databaseId: id }).strict(),
+  statisticGroupSuggestion: z.object({ databaseId: id }).strict(),
   timeline: z.object({ search: searchSchema, columnId: id }).strict(),
   visualMap: z.object({ search: searchSchema, colorColumnId: id.nullable().optional() }).strict(),
   network: z
