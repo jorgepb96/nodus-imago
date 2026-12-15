@@ -445,6 +445,14 @@ test("statistics count photographs or appearances, over the records a filter kee
     // Cross with another property, by records.
     const cross = stats.compute(db, ids(), { kind: "crosstab", rowColumnId: column.id, colColumnId: rel.id });
     assert.equal(cross.kind, "crosstab");
+    // By group: records can be gathered, regions cannot.
+    const grouped = stats.compute(db, ids(), { kind: "frequency", columnId: column.id, groupColumnId: rel.id });
+    if (grouped.kind !== "frequency") return;
+    assert.deepEqual(grouped.categories.map((c) => [c.label, c.groupCount, c.groupMean]), [["Toro", 2, 0.75], ["Barco", 1, 0.25]]);
+    assert.deepEqual(grouped.visual, records.visual);
+    const regions = { kind: "frequency", columnId: column.id, count: "appearances", groupColumnId: rel.id } as const;
+    assert.throws(() => stats.compute(db, ids(), regions), /no se pueden contar por grupo/);
+    assert.throws(() => stats.save({ databaseId: db, name: "x", spec: regions }), /no se pueden contar por grupo/);
   }));
 
 test("the methodology and backups keep visual tags, annotations and heritage with their positions", () =>
