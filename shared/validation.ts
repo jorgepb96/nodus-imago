@@ -459,6 +459,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   announcementsClear: z.undefined(),
   announcementsConfigure: z.object({ enabled: z.boolean() }).strict(),
   announcementsRefresh: z.undefined(),
+  latestCitation: z.undefined(),
   openExternalLink: z
     .object({
       url: z

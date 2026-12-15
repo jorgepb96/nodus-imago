@@ -17,25 +17,20 @@ function firstCheckThisSession() {
   }
 }
 
-/** The sentence for a state, in the interface language (main sends Spanish). */
-/**
- * Installing closes Imago before it can answer the window that asked for it:
- * Electron then reports «reply was never sent». That is the restart starting,
- * not a failure (real failures arrive as the update's error status).
- */
-export function installUpdate(input?: { password: string }) {
-  return window.imago.call("updateInstall", input).catch((error: unknown) => {
-    if (/reply was never sent/i.test(error instanceof Error ? error.message : String(error))) return;
-    throw error;
-  });
-}
+export type UpdateInstallation = {
+  requested: boolean;
+  request: (password?: string) => Promise<void>;
+};
 
+/** The sentence for a state, in the interface language (main sends Spanish). */
 export function updateStatusMessage(
   update: UpdateStatus,
   t: (s: string) => string,
+  installRequested: boolean,
 ): string {
-  const version = update.version ?? "";
-  switch (update.status) {
+  const version = update.version ?? "",
+    status = installRequested && update.status === "downloaded" ? "installing" : update.status;
+  switch (status) {
     case "checking":
       return t("Buscando actualizaciones…");
     case "available":
@@ -77,17 +72,16 @@ const busy = (u: UpdateStatus | null) =>
   u?.status === "backing-up" || u?.status === "installing";
 
 export function UpdateBanner({
+  installation,
   onRecovery,
-  onError,
 }: {
+  installation: UpdateInstallation;
   onRecovery: () => void;
-  onError: (message: string) => void;
 }) {
   const t = useT(),
     [update, setUpdate] = useState<UpdateStatus | null>(null),
     [startup, setStartup] = useState(false),
     [deferred, setDeferred] = useState<string | null>(null),
-    [requesting, setRequesting] = useState(false),
     started = useRef(false);
   useEffect(() => {
     let alive = true;
@@ -148,24 +142,13 @@ export function UpdateBanner({
     needsRecovery =
       update.errorCode === "pre-update-backup-required" ||
       update.errorCode === "pre-update-backup-failed",
-    working = requesting || busy(update),
+    working = installation.requested || busy(update),
     visible = working || startup || (key !== null && deferred !== key);
   if (!visible) return null;
   const downloading =
       update.status === "downloading" || update.status === "available",
     progress = Math.round(Math.max(0, Math.min(100, update.progress ?? 0))),
-    failed = update.status === "error" || !!update.errorCode;
-  const install = async () => {
-    if (working) return;
-    setRequesting(true);
-    try {
-      await installUpdate();
-    } catch (error) {
-      onError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setRequesting(false);
-    }
-  };
+    failed = !working && (update.status === "error" || !!update.errorCode);
   return (
     <aside
       className={"update-banner" + (failed ? " failed" : "")}
@@ -180,7 +163,7 @@ export function UpdateBanner({
         <Download size={16} />
       )}
       <div className="update-banner-text">
-        <p role="status">{updateStatusMessage(update, t)}</p>
+        <p role="status">{updateStatusMessage(update, t, installation.requested)}</p>
         {downloading && (
           <div
             className="update-banner-progress"
@@ -194,11 +177,11 @@ export function UpdateBanner({
           </div>
         )}
       </div>
-      {needsRecovery && (
+      {needsRecovery && !working && (
         <Button onClick={onRecovery}>{t("Configurar copias")}</Button>
       )}
       {ready && (
-        <Button primary disabled={working} onClick={() => void install()}>
+        <Button primary disabled={working} onClick={() => void installation.request()}>
           {t("Instalar y reiniciar")}
         </Button>
       )}
