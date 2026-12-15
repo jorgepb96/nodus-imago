@@ -1250,6 +1250,8 @@ export type Commands = {
   mcpTunnelForget: { input: void; result: import("./mcpTunnel").McpTunnelStatus };
   mcpTunnelDiagnostics: { input: void; result: void };
   savedSearches: { input: void; result: SavedSearch[] };
+  /** Loads the search model ahead of the first query. */
+  warmSearch: { input: void; result: void };
   saveSearch: { input: { name: string; input: SearchInput }; result: void };
   removeSearch: { input: { id: string }; result: void };
 };

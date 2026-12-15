@@ -18,6 +18,10 @@ El presupuesto visual se fija en 280 tokens y forma parte del contrato. No se ut
 
 Mediciones reales: indexación en frío de tres imágenes 19,6 s (incluye carga del modelo); consulta textual en caliente 93 ms; consulta por imagen 3,0 s; texto+imagen/híbrida 3,4 s. La recuperación textual española devolvió el puente como primer resultado y la consulta por imagen devolvió la misma imagen con similitud ~1,0. Son tres imágenes, no un benchmark de calidad.
 
+### Cuánto tiempo sigue en memoria
+
+El modelo local de búsqueda (EmbeddingGemma 2 ONNX o Harrier) se carga al entrar en Búsqueda o al hacer clic en el buscador de una base, salvo en modo Literal, y se descarga tras 10 minutos sin búsquedas. Cada búsqueda por significado renueva ese plazo. Si solo se ha usado para indexar, se descarga tras 60 s. Con embeddings por API no se precarga nada ni se envía ninguna consulta.
+
 ## LFM3-VL-2B
 
 Modelo principal de descripción/clasificación, de acuerdo con la aclaración del encargo. Se ofrecen el [GGUF oficial de Liquid AI](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF), Q4_K_M, y su proyector F16, descargados por separado del motor llama.cpp. La variante elegida ocupa aproximadamente 1,48 GB de descarga; el consumo de memoria de inferencia no se ha medido con precisión.
