@@ -555,7 +555,7 @@ export function WorkshopView({
           <div className="restoration-empty">
             <SlidersHorizontal size={32} />
             <h2>{t("Editor")}</h2>
-            <p>{t("Elige una imagen de cualquier base de datos, o pulsa «Abrir en el Editor» en la ficha de un registro.")}</p>
+            <p>{t("Elige una imagen de cualquier base de datos, o pulsa «Editor» en la ficha de un registro.")}</p>
             <Button primary onClick={() => setPicking(true)}>
               <ImageIcon size={14} />
               {t("Elegir imagen")}
