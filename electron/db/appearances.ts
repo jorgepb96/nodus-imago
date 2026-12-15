@@ -27,6 +27,29 @@ const WORK = /obra|fuente|libro|publicaci|revista|[aá]lbum|source|work|book|jou
 const PUBLISHED_YEAR = [/edici[oó]n|edition|publicaci[oó]n|publicad|published|impres|printed/i, /^a[nñ]o$|^year$/i, YEAR];
 const TEXTUAL = ["text", "rich_text", "select", "multi_select", "status", "number", "url"];
 
+/**
+ * The relations that can say where a record was printed, best first: to a
+ * Sources database, then to any other one that is not a photographic work, a
+ * person or an event.
+ */
+export function sourceRelations(repo: Repository, detail: DatabaseDetail): DatabaseColumn[] {
+  const kindOf = (column: DatabaseColumn) => {
+    try {
+      return repo.detail(column.config.relationTargetDatabaseId as string).database.kind ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const printed = detail.columns
+    .filter((c) => c.type === "relation" && c.config.relationTargetDatabaseId && c.config.relationTargetDatabaseId !== detail.database.id)
+    .map((column) => ({ column, kind: kindOf(column) }))
+    .filter(({ kind }) => !["works", "people", "events"].includes(kind ?? ""));
+  return [...printed.filter(({ kind }) => kind === "sources"), ...printed.filter(({ kind }) => kind !== "sources")].map(({ column }) => column);
+}
+/** Properties whose name says they hold the work a record was printed in. */
+export const namedLikeWork = (columns: DatabaseColumn[], types = TEXTUAL) =>
+  columns.filter((c) => c.type !== "title" && types.includes(c.type) && WORK.test(c.name.trim()));
+
 type Row = {
   id: string;
   content_hash: string;
@@ -104,22 +127,8 @@ export class Appearances {
       byId = (id?: string | null) => (id ? (columns.find((c) => c.id === id) ?? null) : null),
       named = (pattern: RegExp, types = TEXTUAL) =>
         columns.find((c) => c.type !== "title" && types.includes(c.type) && pattern.test(c.name.trim())) ?? null;
-    // A relation to a sources database first, then any relation to another one.
-    const relations = columns.filter(
-      (c) => c.type === "relation" && c.config.relationTargetDatabaseId && c.config.relationTargetDatabaseId !== detail.database.id,
-    );
-    const kindOf = (id: string) => {
-      try {
-        return this.repo.detail(id).database.kind ?? null;
-      } catch {
-        return null;
-      }
-    };
-    // A photographic work, a person or an event is not where the photograph was printed.
-    const printed = relations.filter((c) => !["works", "people", "events"].includes(kindOf(c.config.relationTargetDatabaseId as string) ?? ""));
-    const relation = printed.find((c) => kindOf(c.config.relationTargetDatabaseId as string) === "sources") ?? printed[0] ?? null;
     return {
-      work: chosen.work === null ? null : (byId(chosen.work) ?? relation ?? named(WORK)),
+      work: chosen.work === null ? null : (byId(chosen.work) ?? sourceRelations(this.repo, detail)[0] ?? namedLikeWork(columns)[0] ?? null),
       page: chosen.page === null ? null : (byId(chosen.page) ?? named(PAGE)),
       caption: chosen.caption === null ? null : (byId(chosen.caption) ?? named(CAPTION)),
     };
