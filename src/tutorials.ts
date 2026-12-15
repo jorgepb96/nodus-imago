@@ -317,7 +317,7 @@ export const TUTORIALS: Tutorial[] = [
       openRecord,
       {
         target: "record-restore",
-        title: "Pulsa Restaurar con IA",
+        title: "Pulsa Restaurar",
         body: "Abre Restauración IA con esta imagen.",
         missing: OPEN_RECORD,
       },
@@ -488,7 +488,7 @@ export const TUTORIALS: Tutorial[] = [
       {
         target: "record-similar",
         title: "Busca imágenes similares",
-        body: "Pulsa «Buscar imágenes similares»: se abre la búsqueda con todas las imágenes de la colección ordenadas por parecido.",
+        body: "Pulsa «Similares»: se abre la búsqueda con todas las imágenes de la colección ordenadas por parecido.",
         until: "search-modes",
         missing: OPEN_RECORD,
       },

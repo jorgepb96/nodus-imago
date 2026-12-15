@@ -730,7 +730,7 @@ try {
           ),
       );
       await record
-        .getByRole("button", { name: "Registro", exact: true })
+        .getByRole("button", { name: "Mover a otro registro", exact: true })
         .click();
       await record
         .getByRole("textbox", { name: "Buscar", exact: true })
