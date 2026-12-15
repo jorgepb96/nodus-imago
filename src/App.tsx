@@ -182,6 +182,7 @@ import {
 import { decodeDatabaseDate } from "../shared/databaseProperties";
 import { clearCells, copyCells, PasteValueError, pasteCells, type CellClip, type CellWrite } from "../shared/cellClipboard";
 import { typingElsewhere, useCellSelection } from "./cellSelection";
+import { hasOpenDialog } from "./undoKeys";
 import { ROLLUP_FUNCTIONS } from "../shared/databases";
 import { RecordPanel } from "./components/RecordPanel";
 import { DatabaseIcon, DatabaseIconPicker, OptionIcon } from "./components/DatabaseIcon";
@@ -189,6 +190,7 @@ import { optionIconValue } from "../shared/databaseIcons";
 import { Settings, Jobs } from "./components/Settings";
 import { Home } from "./components/Home";
 import { ImagoMark } from "./components/ImagoMark";
+import { ImagoAbout } from "./components/ImagoAbout";
 import { buildHierarchy, type HierarchyNode } from "../shared/hierarchy";
 import { QueuePopover, type QueueFilter } from "./components/QueuePopover";
 import { DatabaseMap } from "./components/DatabaseMap";
@@ -510,6 +512,24 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), error ? 14000 : action ? 10000 : 6000);
   }, []);
+  const updateInstallLock = useRef(false),
+    [updateInstallRequested, setUpdateInstallRequested] = useState(false);
+  const updateInstallation = {
+    requested: updateInstallRequested,
+    request: async (password?: string) => {
+      if (updateInstallLock.current) return;
+      updateInstallLock.current = true;
+      setUpdateInstallRequested(true);
+      try {
+        // The installer can accept the request before the window has closed.
+        await api.call("updateInstall", password ? { password } : undefined);
+      } catch (error) {
+        updateInstallLock.current = false;
+        setUpdateInstallRequested(false);
+        notify(error instanceof Error ? error.message : String(error), true);
+      }
+    },
+  };
   const perform: Perform = useCallback(
     async (work, message) => {
       setBusy((n) => n + 1);
@@ -673,6 +693,18 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     };
   }, [databaseId, effectiveCriteria, dbSearch, status?.semanticReady]);
   const viewSearchKey = JSON.stringify(viewSearch);
+  const hierarchyColumn = detail?.columns.find(
+    (column) =>
+      column.type === "relation" &&
+      column.config.relationTargetDatabaseId === detail.database.id,
+  );
+  const effectiveView =
+    (view === "tree" && (!hierarchyColumn || area !== "databases")) ||
+    (["map", "timeline", "stats", "variants", "network", "visualmap"].includes(view) && area !== "databases")
+      ? "table"
+      : view;
+  const showsRecordList = ["table", "gallery", "tree"].includes(effectiveView),
+    continuousList = continuous && showsRecordList && (area === "databases" || area === "search");
   // The last pages seen, by query: coming back to a database (from the
   // comparison table, say) shows its rows at once while they are refreshed,
   // instead of an empty table until the query answers.
@@ -684,7 +716,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     continuousStart = sameList ? rowWindow.start : 0,
     continuousCount = sameList ? rowWindow.count : CONTINUOUS_STEP,
     // Where the rows on screen begin in the whole list.
-    rowsOffset = continuous ? continuousStart : offset;
+    rowsOffset = continuousList ? continuousStart : offset,
+    rowsLimit = continuousList ? continuousCount : 100;
   // A search answers at most 200 records: a longer window is read in parts,
   // one after another, so a refresh never floods the database.
   const searchAll = useCallback(
@@ -727,7 +760,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     }
     setLoading(true);
     const base = area === "search" ? { ...executed } : { ...viewSearch, sorts },
-      input = continuous ? { ...base, offset: continuousStart, limit: continuousCount } : { ...base, offset, limit: 100 };
+      input = { ...base, offset: rowsOffset, limit: rowsLimit };
     const cacheKey = JSON.stringify(input),
       cached = pageCache.current.get(cacheKey);
     setRequestKey(cacheKey);
@@ -761,15 +794,13 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     criteriaKey,
     filters,
     logic,
-    offset,
     filterGroups,
     sorts,
     tick,
     viewSearch,
     notify,
-    continuous,
-    continuousStart,
-    continuousCount,
+    rowsOffset,
+    rowsLimit,
     searchAll,
   ]);
   useEffect(() => {
@@ -1284,7 +1315,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     // Keys reach the table only while nothing else has them: a field, an
     // editor, a dialog or the record panel.
     const busyElsewhere = () =>
-      typingElsewhere() || !!document.querySelector("[role='dialog'], [aria-modal='true'], .record-panel");
+      typingElsewhere() || hasOpenDialog() || !!document.querySelector(".record-panel");
     const onCopy = (e: ClipboardEvent) => {
       if (busyElsewhere() || window.getSelection()?.toString()) return;
       e.preventDefault();
@@ -1331,7 +1362,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   const slide = useRef((_direction: "down" | "up") => {});
   useLayoutEffect(() => {
     slide.current = (direction) => {
-      if (!continuous || loading || pageKey !== requestKey) return;
+      if (!continuousList || loading || pageKey !== requestKey) return;
       const start = continuousStart,
         end = start + page.rows.length;
       if (direction === "down") {
@@ -1347,7 +1378,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   });
   const atListEnd = rowsOffset + page.rows.length >= page.total;
   useEffect(() => {
-    if (!continuous || loading) return;
+    if (!continuousList || loading) return;
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries)
@@ -1357,7 +1388,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     );
     for (const el of [moreRows.current, earlierRows.current]) if (el) observer.observe(el);
     return () => observer.disconnect();
-  }, [continuous, loading, page.rows.length, page.total, continuousStart, atListEnd]);
+  }, [continuousList, loading, page.rows.length, page.total, continuousStart, atListEnd]);
   const saveWidths = (next: Record<string, number>) =>
     updatePrefs((p) => ({ ...p, widths: next }));
   // AI properties write into their cells live; the saved value replaces it.
@@ -2195,18 +2226,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         .slice(0, 4) ?? []
     );
   };
-  const hierarchyColumn = detail?.columns.find(
-      (column) =>
-        column.type === "relation" &&
-        column.config.relationTargetDatabaseId === detail.database.id,
-    ),
-    effectiveView =
-      (view === "tree" && (!hierarchyColumn || area !== "databases")) ||
-      (["map", "timeline", "stats", "variants", "network", "visualmap"].includes(view) && area !== "databases")
-        ? "table"
-        : view,
-    // At most one page of rows: cheap, and the React compiler keeps it.
-    hierarchy =
+  // At most one page of rows: cheap, and the React compiler keeps it.
+  const hierarchy =
       hierarchyColumn && effectiveView === "tree"
         ? buildHierarchy(page.rows, hierarchyColumn.id)
         : [],
@@ -2283,7 +2304,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
   /** Page controls and the proposals review, above and below the records. */
   const pager = (top = false) => (
     <div className={"pagination" + (top ? " is-top" : "")} data-testid={top ? "pagination-top" : undefined}>
-      {!["map", "timeline", "stats", "variants", "network", "visualmap"].includes(effectiveView) && (
+      {showsRecordList && (
         <>
           {continuous ? (
             <span data-testid={top ? "continuous-count" : undefined}>
@@ -2374,10 +2395,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
             <ChevronLeft size={14} className="collapse-chevron" />
           )}
         </button>
-        <span className="nodus-vault-badge">
-          <ImagoMark size={16} />
-          IMAGO
-        </span>
+        <ImagoAbout onError={(message) => notify(message, true)} />
         <div className="nodus-header-actions" data-tour="header-actions">
           {!!busy && <Spinner />}
           <Button
@@ -2477,11 +2495,11 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
       </header>
       {api && (
         <UpdateBanner
+          installation={updateInstallation}
           onRecovery={() => {
             setSettingsTab("storage");
             setArea("settings");
           }}
-          onError={(message) => notify(message, true)}
         />
       )}
       <div className="app-body">
@@ -2861,6 +2879,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
             status && (
               <Settings
                 status={status}
+                updateInstallation={updateInstallation}
                 onReplayWelcome={() => setWelcomeOpen(true)}
                 onWhatsNew={() => setWhatsNew("settings")}
                 onReplayTour={() => setTourOpen(true)}
@@ -3782,8 +3801,8 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                       </Button>
                     </div>
                   )}
-                  {!["map", "timeline", "stats", "variants", "network", "visualmap"].includes(effectiveView) && pager(true)}
-                  {continuous && rowsOffset > 0 && (
+                  {showsRecordList && pager(true)}
+                  {continuousList && rowsOffset > 0 && (
                     <div ref={earlierRows} className="rows-more" data-testid="rows-earlier">
                       {loading ? t("Cargando más registros…") : ""}
                     </div>
@@ -4372,7 +4391,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                       </Button>
                     </div>
                   )}
-                  {continuous && !atListEnd && (
+                  {continuousList && !atListEnd && (
                     <div ref={moreRows} className="rows-more" data-testid="rows-more">
                       {loading ? t("Cargando más registros…") : ""}
                     </div>
