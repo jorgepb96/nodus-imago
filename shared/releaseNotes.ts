@@ -34,6 +34,61 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.20.0",
+    date: "2026-12-17",
+    highlights: [
+      {
+        scope: "catalogue",
+        category: "new",
+        es: "Nueva propiedad Documentos: adjunta a tus registros PDF, EPUB, Word, Markdown y textos. Imago los convierte en este equipo a un Markdown limpio que conserva capítulos y números de página; en macOS los PDF escaneados se leen con el OCR del sistema. Se leen en un visor propio y se pueden volver a convertir.",
+        en: "New Documents property: attach PDFs, EPUB, Word, Markdown and text files to your records. Imago converts them on this computer into clean Markdown that keeps chapters and page numbers; on macOS scanned PDFs are read with the system’s OCR. They open in a reader of their own and can be converted again.",
+        fr: "Nouvelle propriété Documents : joignez à vos fiches des PDF, EPUB, Word, Markdown et textes. Imago les convertit sur cet ordinateur en un Markdown propre qui garde chapitres et numéros de page ; sur macOS, les PDF numérisés sont lus avec l’OCR du système. Ils s’ouvrent dans une liseuse dédiée et peuvent être convertis à nouveau.",
+      },
+      {
+        scope: "search",
+        category: "new",
+        es: "Buscar encuentra también dentro de los documentos, por sus palabras y por significado. Cada resultado muestra el pasaje y su página, y se abre en el documento en ese punto.",
+        en: "Search also finds text inside documents, by its words and by meaning. Each result shows the passage and its page, and opens the document at that point.",
+        fr: "La recherche trouve aussi le texte des documents, par ses mots et par le sens. Chaque résultat montre le passage et sa page, et ouvre le document à cet endroit.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "El chat investiga en tus imágenes y documentos: busca en los textos y en las fotografías, mira las imágenes, calcula, contrasta tus conjeturas y cita cada fuente. Las citas muestran la foto o el pasaje al pasar el cursor, comprueban que las palabras citadas están en el texto y, al pulsarlas, abren la ficha o el documento en su página.",
+        en: "The chat researches your images and documents: it searches texts and photographs, looks at images, calculates, tests your conjectures and cites every source. Citations show the photo or the passage on hover, check that the quoted words are in the text and, when clicked, open the record or the document at its page.",
+        fr: "Le chat enquête dans vos images et vos documents : il cherche dans les textes et les photographies, regarde les images, calcule, confronte vos conjectures et cite chaque source. Les citations montrent la photo ou le passage au survol, vérifient que les mots cités figurent dans le texte et, au clic, ouvrent la fiche ou le document à sa page.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "En modo Ampliado, el chat llega tan lejos como pida la pregunta: crea sus propias vistas temporales (no aparecen entre las tuyas y se borran con la conversación), repite búsquedas y, en investigaciones largas, resume lo hallado para seguir sin quedarse sin contexto. Las referencias de una respuesta siguen valiendo en las siguientes.",
+        en: "In Extended mode, the chat goes as far as a question needs: it makes temporary views of its own (they do not appear among yours and are deleted with the conversation), repeats searches and, in long investigations, sums up what it found to go on without running out of context. A reply’s references stay valid in the following ones.",
+        fr: "En mode Étendu, le chat va aussi loin que la question l’exige : il crée ses propres vues temporaires (elles n’apparaissent pas parmi les vôtres et sont supprimées avec la conversation), répète des recherches et, dans les longues enquêtes, résume ce qu’il a trouvé pour continuer sans manquer de contexte. Les références d’une réponse restent valables dans les suivantes.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Si Zotero está abierto, el chat consulta tu biblioteca: colecciones, fichas, tus notas y subrayados, y el texto completo de los PDF. Cita las obras y sus páginas comprobando las palabras citadas, y al pulsar una cita se abre Zotero en esa página. Solo lee: nunca cambia nada en Zotero.",
+        en: "When Zotero is open, the chat consults your library: collections, records, your notes and highlights, and the full text of the PDFs. It cites works and their pages, checking the quoted words, and clicking a citation opens Zotero at that page. It only reads: it never changes anything in Zotero.",
+        fr: "Quand Zotero est ouvert, le chat consulte votre bibliothèque : collections, fiches, vos notes et surlignages, et le texte intégral des PDF. Il cite les œuvres et leurs pages en vérifiant les mots cités, et un clic sur une citation ouvre Zotero à cette page. Il ne fait que lire : il ne modifie jamais rien dans Zotero.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Nuevo botón «Buscar también en internet» en el chat, apagado por defecto: el agente busca bibliografía y autores en OpenAlex y Crossref y lee páginas públicas, en el orden que le parezca más útil, combinándolo con tu colección y tu Zotero. Solo se envían sus consultas.",
+        en: "New “Search the internet too” button in the chat, off by default: the agent looks for bibliography and authors in OpenAlex and Crossref and reads public pages, in whatever order helps most, together with your collection and your Zotero. Only its queries are sent.",
+        fr: "Nouveau bouton « Chercher aussi sur internet » dans le chat, désactivé par défaut : l’agent cherche bibliographie et auteurs dans OpenAlex et Crossref et lit des pages publiques, dans l’ordre qui l’aide le plus, avec votre collection et votre Zotero. Seules ses requêtes sont envoyées.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Buscador web opcional (SearXNG) para el chat: descárgalo desde el aviso del chat o en Ajustes › Modelos locales (~75 MB), sigue el progreso y queda listo para usar. Funciona en este equipo, solo responde a Imago y se detiene cuando no se usa.",
+        en: "Optional web search engine (SearXNG) for the chat: download it from the chat’s notice or in Settings › Local models (~75 MB), follow its progress and it is ready to use. It runs on this computer, only answers Imago and stops when not in use.",
+        fr: "Moteur de recherche web facultatif (SearXNG) pour le chat : téléchargez-le depuis l’avis du chat ou dans Réglages › Modèles locaux (~75 Mo), suivez la progression et il est prêt à l’emploi. Il fonctionne sur cet ordinateur, ne répond qu’à Imago et s’arrête quand il ne sert pas.",
+      },
+    ],
+  },
+  {
     version: "0.19.0",
     date: "2026-12-15",
     highlights: [
