@@ -145,6 +145,10 @@ export function PassageResults({
           document={{ id: reading.documentId, fileName: reading.fileName }}
           page={reading.pageFrom}
           onClose={() => setReading(null)}
+          onOpenRecord={() => {
+            setReading(null);
+            onOpenRecord(reading.rowId);
+          }}
         />
       )}
     </section>
