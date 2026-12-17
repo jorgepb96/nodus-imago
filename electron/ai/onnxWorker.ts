@@ -19,10 +19,18 @@ tls.connect = offline as typeof tls.connect;
 globalThis.fetch = (async () => offline()) as typeof fetch;
 type Runtime = { processor: any; model: any; RawImage: any; device: string };
 let runtime: Promise<Runtime> | undefined;
-/** Probes the GPU result is checked against: a passage and a query. */
+/** Probes the GPU result is checked against: a passage as long as a
+ * document's (a few hundred tokens, so the timing means something) and a query. */
 const PROBES = [
   prepareEmbeddingGemma2Input(
-    "Las procesiones de Semana Santa recorren de noche las calles estrechas, entre balcones llenos de gente.",
+    [
+      "Las procesiones de Semana Santa recorren de noche las calles estrechas, entre balcones llenos de gente.",
+      "Al amanecer, el mercado se llena de vendedores de fruta, cestas de mimbre y burros cargados de leña que bajan de la sierra.",
+      "En la plaza mayor, los viejos conversan a la sombra de los soportales mientras los niños juegan alrededor de la fuente.",
+      "The fishermen mend their nets on the beach, and the women sort the catch into baskets before the afternoon market opens.",
+      "A lo largo de la carretera, los campos de olivos se extienden hasta el horizonte, interrumpidos solo por algún cortijo encalado.",
+      "Travellers describe the inns, the slow trains, the dust of the roads and the long siesta that empties the towns in summer.",
+    ].join(" "),
     "document",
   ),
   prepareEmbeddingGemma2Input("photographs of fishermen mending nets", "query"),
@@ -81,6 +89,13 @@ async function load() {
       }
       return vectors;
     };
+    // The first run of a model compiles and warms it: time the second.
+    const timed = async (model: any) => {
+      await probe(model);
+      const started = performance.now();
+      const vectors = await probe(model);
+      return { vectors, ms: performance.now() - started };
+    };
     if (settings.gpu)
       for (const device of gpuDevices()) {
         let model: any;
@@ -91,9 +106,16 @@ async function load() {
             // index that the CPU's cannot be compared with.
             const cpu = await open("cpu");
             try {
-              const [expected, got] = [await probe(cpu), await probe(model)];
-              if (!expected.every((vector, i) => cosine(vector, got[i]) > 0.999))
+              const expected = await timed(cpu),
+                got = await timed(model);
+              if (!expected.vectors.every((vector, i) => cosine(vector, got.vectors[i]) > 0.999))
                 throw new Error(`${device} does not match the CPU.`);
+              // Without a real GPU the system may offer a software adapter:
+              // right, but far slower than the CPU. Keep the GPU only if it pays.
+              if (got.ms > expected.ms * 0.7)
+                throw new Error(
+                  `${device} is not faster than the CPU (${Math.round(got.ms)} ms against ${Math.round(expected.ms)} ms).`,
+                );
             } finally {
               await cpu.dispose?.();
             }
