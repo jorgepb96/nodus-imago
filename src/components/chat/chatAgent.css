@@ -178,3 +178,14 @@
 .citation-card q { font-style: italic; }
 .citation-warning { color: #b45309; }
 .citation-hint { color: var(--chat-muted); font-size: 10.5px; }
+
+/* The web search engine's notice above the composer. */
+.chat-websearch-notice { display: flex; align-items: flex-start; gap: 10px; margin: 0 12px 8px; padding: 10px 12px; border: 1px solid var(--research-accent-border, #8883); border-radius: 12px; background: var(--research-accent-surface, #88888808); font-size: 12.5px; }
+.chat-websearch-notice > svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
+.chat-websearch-notice > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.chat-websearch-notice small { color: var(--chat-muted, var(--muted)); line-height: 1.4; }
+.chat-websearch-notice.is-ready { border-color: color-mix(in srgb, var(--success, #2e9e5b) 40%, transparent); }
+.chat-websearch-notice.is-ready > svg { color: var(--success, #2e9e5b); }
+.chat-websearch-notice .websearch-progress { margin-top: 4px; }
+.chat-websearch-close { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; color: #93939e; flex-shrink: 0; }
+.chat-websearch-close:hover { color: var(--accent); background: #8882; }

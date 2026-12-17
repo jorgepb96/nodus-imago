@@ -4,6 +4,7 @@ import { version as APP_VERSION } from "../../package.json";
 import { BackupSettings } from "./BackupSettings";
 import { ModelPreparation } from "./ModelPreparation";
 import { UpscaleModelCard } from "./UpscaleModelCard";
+import { WebSearchEngine } from "./chat/WebSearchEngine";
 import { useState, useEffect, useRef } from "react";
 import {
   ArrowRight,
@@ -468,6 +469,7 @@ export function Settings({
             </p>
             <ModelPreparation status={status} perform={perform} onChanged={onChanged}/>
             <UpscaleModelCard jobs={status.jobs} settings={s} perform={perform} onChanged={onChanged} />
+            <WebSearchEngine variant="settings" />
             {status.models.filter(m => m.task !== "upscale" && m.task !== "upscale-runtime").filter(m => !m.experimental || m.id === s.embeddingModel || m.id === s.visionModel || m.id === s.descriptionModel.model || m.id === s.classificationModel.model).map((m) => (
               <article className="model-card" key={m.id}>
                 <div className="row">

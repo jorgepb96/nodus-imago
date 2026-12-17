@@ -250,6 +250,8 @@ export class JobQueue {
   documentOne?: (payload: import("./documents/documents").DocumentJobPayload, index: number, signal: AbortSignal, message: (text: string) => void) => Promise<"imported" | "skipped">;
   /** Prepares the upscaling environment, one step of its installation (set by the service). */
   upscaleEnvironment?: (signal: AbortSignal, message: (text: string) => void) => Promise<void>;
+  /** Prepares the research chat's web search engine. */
+  websearchEnvironment?: (signal: AbortSignal, message: (text: string) => void) => Promise<void>;
   /** How many API cells to run together from `from` (1 when local or retrying). */
   private remoteBatch(
     payload: { items?: { choice?: { provider?: string } }[] },
@@ -394,6 +396,8 @@ export class JobQueue {
                 : { id: payload.id, fileIndex: done };
             if (step.id === "upscale-env" && this.upscaleEnvironment) {
               await this.upscaleEnvironment(signal, (text) => this.note(job.id, text));
+            } else if (step.id === "websearch-env" && this.websearchEnvironment) {
+              await this.websearchEnvironment(signal, (text) => this.note(job.id, text));
             } else if (step.fileIndex === null) {
               this.note(job.id, `${this.models.get(step.id).label} · verificando integridad`, true);
               await this.models.verify(step.id);

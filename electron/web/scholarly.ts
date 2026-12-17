@@ -350,6 +350,8 @@ function htmlText(html: string): { title: string; text: string } {
       /<(script|style|noscript|svg|nav|footer|header|form)[\s\S]*?<\/\1>/gi,
       " ",
     )
+    // Footnote calls («[2]») would cut the sentences a quotation is checked against.
+    .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, "")
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article|br|blockquote)>/gi, "\n")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]+>/g, " ");

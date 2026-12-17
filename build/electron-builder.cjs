@@ -14,7 +14,11 @@ module.exports = {
   extraResources: [
     { from: "build/icon.png", to: "icons/icon.png" },
     { from: "build/icon-dark.png", to: "icons/icon-dark.png" },
-    { from: "runtime", to: "runtime", filter: ["*.py", "*.txt", "kandinsky_image_sr/*.py", "kandinsky_image_sr/LICENSE"] },
+    {
+      from: "runtime",
+      to: "runtime",
+      filter: ["*.py", "*.txt", "kandinsky_image_sr/*.py", "kandinsky_image_sr/LICENSE", "searxng/*.py", "searxng/*.yml", "searxng/*.lock", "searxng/*.json", "searxng/*.md", "searxng/shims/*.py"],
+    },
     { from: "LICENSE", to: "legal/LICENSE" },
     { from: "THIRD_PARTY_NOTICES.md", to: "legal/THIRD_PARTY_NOTICES.md" },
     { from: "PRIVACY.md", to: "legal/PRIVACY.md" },
