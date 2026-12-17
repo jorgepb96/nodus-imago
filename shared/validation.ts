@@ -465,6 +465,14 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   announcementsConfigure: z.object({ enabled: z.boolean() }).strict(),
   announcementsRefresh: z.undefined(),
   latestCitation: z.undefined(),
+  // A work or a PDF page of the user's Zotero library, opened in Zotero.
+  openZotero: z
+    .object({
+      library: z.string().regex(/^(users\/0|groups\/\d{1,12})$/),
+      key: z.string().regex(/^[A-Z0-9]{8}$/),
+      page: z.number().int().min(1).max(100_000).optional(),
+    })
+    .strict(),
   openExternalLink: z
     .object({
       url: z

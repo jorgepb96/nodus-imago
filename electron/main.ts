@@ -699,6 +699,15 @@ app.whenReady().then(async () => {
           return null;
         return { doi, version: version.replace(/^v/, ""), year: date.slice(0, 4) };
       }
+      if (command === "openZotero") {
+        const { library, key, page } = safe as { library: string; key: string; page?: number };
+        const where = library === "users/0" ? "library" : library;
+        // Only addresses built here: a fixed scheme, a checked library and key.
+        await shell.openExternal(
+          page ? `zotero://open-pdf/${where}/items/${key}?page=${page}` : `zotero://select/${where}/items/${key}`,
+        );
+        return;
+      }
       if (command === "openExternalLink") {
         const url = externalHttpsUrl((safe as { url: string }).url);
         if (!url) throw new Error("Solo se permiten enlaces HTTPS válidos.");

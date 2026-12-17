@@ -3,7 +3,7 @@
 // their page; clicking opens the record in its panel, or the document at the
 // page quoted. A quotation not found in its passage is marked.
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { AlertTriangle, Image as ImageIcon, FileText, SquareStack } from "lucide-react";
+import { AlertTriangle, BookMarked, Image as ImageIcon, FileText, SquareStack } from "lucide-react";
 import type { ChatSource } from "../../../shared/research";
 import { assetUrl } from "../../assetUrl";
 import { DocumentReader } from "../DocumentProperty";
@@ -15,7 +15,7 @@ export type CitationHandlers = {
 };
 export const CitationContext = createContext<CitationHandlers>({});
 
-const CITATION = /\[\[([TIRD]\d+(?:\.\d+)?)\]\]/g;
+const CITATION = /\[\[([TIRDZB]\d+(?:\.\d+)?)\]\]/g;
 
 /** A piece of answer text with its citations as links. */
 export function withCitations(text: string, key: string): ReactNode[] | string {
@@ -71,11 +71,25 @@ function Citation({ alias }: { alias: string }) {
   const label =
     source.kind === "text"
       ? `${short(source.title, 26)}${source.pages ? `, ${source.pages}` : ""}`
-      : short(source.title || t("Sin título"));
-  const Icon = source.kind === "image" ? ImageIcon : source.kind === "text" || source.kind === "document" ? FileText : SquareStack;
-  const unverified = source.kind === "text" && source.quote !== undefined && !source.verified;
+      : source.kind === "bib"
+        ? `${short(source.citation, 30)}, ${source.pages}`
+        : source.kind === "work"
+          ? short(source.citation, 34)
+          : short(source.title || t("Sin título"));
+  const Icon =
+    source.kind === "image"
+      ? ImageIcon
+      : source.kind === "work" || source.kind === "bib"
+        ? BookMarked
+        : source.kind === "text" || source.kind === "document"
+          ? FileText
+          : SquareStack;
+  const unverified = (source.kind === "text" || source.kind === "bib") && source.quote !== undefined && !source.verified;
   const open = () => {
     if (source.kind === "text" || source.kind === "document") setReading(true);
+    // The bibliography opens in Zotero, at the page quoted.
+    else if (source.kind === "work") void window.imago.call("openZotero", { library: source.library, key: source.key });
+    else if (source.kind === "bib") void window.imago.call("openZotero", { library: source.library, key: source.attachmentKey, page: source.page });
     else onOpenRecord?.(source.rowId);
   };
   return (
@@ -113,8 +127,26 @@ function Citation({ alias }: { alias: string }) {
           </>
         )}
         {source.kind === "record" && source.databaseName && <small className="muted">{source.databaseName}</small>}
+        {(source.kind === "work" || source.kind === "bib") && (
+          <>
+            <small className="muted">
+              {source.citation}
+              {source.kind === "bib" ? ` · ${source.pages}` : ""} · Zotero
+            </small>
+            {source.kind === "bib" && source.quote && <q>{short(source.quote, 280)}</q>}
+            {unverified && (
+              <small className="citation-warning">
+                {t("Estas palabras no aparecen tal cual en el pasaje citado: compruébalas en el documento.")}
+              </small>
+            )}
+          </>
+        )}
         <small className="citation-hint">
-          {source.kind === "text" || source.kind === "document" ? t("Clic: leer en el documento") : t("Clic: abrir la ficha")}
+          {source.kind === "text" || source.kind === "document"
+            ? t("Clic: leer en el documento")
+            : source.kind === "work" || source.kind === "bib"
+              ? t("Clic: abrir en Zotero")
+              : t("Clic: abrir la ficha")}
         </small>
       </span>
       {reading && (source.kind === "text" || source.kind === "document") && (
