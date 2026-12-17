@@ -1121,6 +1121,11 @@ export type Commands = {
   openDocument: { input: { id: string }; result: void };
   deleteDocument: { input: { id: string }; result: void };
   documentText: { input: { id: string }; result: import("./documents").DocumentText };
+  searchPassages: { input: import("./documents").PassageSearchInput; result: import("./documents").PassagePage };
+  readDocument: {
+    input: { documentId: string; fromIndex?: number; toIndex?: number; page?: number; pages?: number };
+    result: import("./documents").DocumentReading;
+  };
   convertDocumentAgain: { input: { id: string }; result: string };
   deleteImages: { input: { ids: string[] }; result: number };
   reassignImages: {
@@ -1263,6 +1268,8 @@ export type Commands = {
   savedSearches: { input: void; result: SavedSearch[] };
   /** Loads the search model ahead of the first query. */
   warmSearch: { input: void; result: void };
+  /** Documents attached in the collection and passages of their converted text. */
+  documentStats: { input: void; result: { documents: number; chunks: number } };
   saveSearch: { input: { name: string; input: SearchInput }; result: void };
   removeSearch: { input: { id: string }; result: void };
 };
