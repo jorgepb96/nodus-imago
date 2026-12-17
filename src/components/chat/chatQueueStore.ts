@@ -20,6 +20,8 @@ export type ChatTurnSettings = {
   viewIds: string[];
   /** Unsaved filters of the database beside the panel. */
   criteria?: ChatCriteria | null;
+  /** Whether the agent may search the internet too. */
+  web?: boolean;
 };
 export type QueuedTurn = { id: string; content: string; settings: ChatTurnSettings };
 type QueueState = {

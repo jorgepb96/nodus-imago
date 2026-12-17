@@ -464,11 +464,23 @@ export class Engine {
         )
         .all(textContract, ...params) as { id: string }[]
     ).map((r) => r.id);
-    return { rows, assets, contract };
+    // Passages of converted documents, by the text model, in reading order.
+    const chunks = (
+      this.repo.db
+        .prepare(
+          `SELECT c.id FROM document_chunks c WHERE NOT EXISTS(SELECT 1 FROM chunk_embeddings e WHERE e.chunk_id=c.id AND e.contract=?)${
+            params.length
+              ? ` AND EXISTS(SELECT 1 FROM document_assets d WHERE d.content_hash=c.content_hash AND d.database_id IN (${params.map(() => "?").join(",")}))`
+              : ""
+          } ORDER BY c.content_hash,c.idx`,
+        )
+        .all(textContract, ...params) as { id: number }[]
+    ).map((c) => c.id);
+    return { rows, assets, chunks, contract };
   }
   enqueueIndex(
     databaseIds?: string[],
-    options: { auto?: boolean; recordsOnly?: boolean; imagesOnly?: boolean; limit?: { rows: number; assets: number } } = {},
+    options: { auto?: boolean; recordsOnly?: boolean; imagesOnly?: boolean; limit?: { rows: number; assets: number; chunks?: number } } = {},
   ) {
     this.ready(this.repo.getSettings().embeddingModel);
     if (this.imageMode() === "caption") {
@@ -489,31 +501,39 @@ export class Engine {
         ? []
         : options.limit
           ? pending.assets.slice(0, options.limit.assets)
-          : pending.assets;
+          : pending.assets,
+      chunks = options.imagesOnly
+        ? []
+        : options.limit
+          ? pending.chunks.slice(0, options.limit.chunks ?? 0)
+          : pending.chunks;
     return this.repo.newJob(
       "index",
       {
         rows,
         assets,
+        ...(chunks.length ? { chunks } : {}),
         contract,
         ...(options.auto ? { auto: true, label: "Indexación automática" } : {}),
       },
-      rows.length + assets.length,
+      rows.length + assets.length + chunks.length,
     );
   }
   /** Rough duration of a pass on this backend, for the automatic threshold. */
-  estimateSeconds(pending: { rows: number; assets: number }, budget?: 70 | 140 | 280) {
+  estimateSeconds(pending: { rows: number; assets: number; chunks?: number }, budget?: 70 | 140 | 280) {
     const s = this.repo.getSettings();
+    const chunks = pending.chunks ?? 0;
     if (s.embeddingModel === API_EMBEDDING_ID)
-      return pending.rows / 32 + pending.assets / 6;
+      return pending.rows / 32 + pending.assets / 6 + chunks / 16;
     const image =
       s.embeddingModel === ONNX_ID
         ? ({ 70: 1.2, 140: 2.7, 280: 5.3 } as const)[budget ?? s.visionBudget ?? 280]
         : 15;
-    return pending.rows * 0.6 + pending.assets * image;
+    // A passage is a few hundred words: several times a record's text.
+    return pending.rows * 0.6 + pending.assets * image + chunks * 1.5;
   }
   async indexOne(
-    payload: { assets: string[]; rows?: string[]; contract: string },
+    payload: { assets: string[]; rows?: string[]; chunks?: number[]; contract: string },
     index: number,
     signal: AbortSignal,
   ) {
@@ -532,6 +552,10 @@ export class Engine {
         signal,
         rows.slice(index),
       );
+    const chunks = payload.chunks ?? [];
+    const firstChunk = rows.length + payload.assets.length;
+    if (index >= firstChunk)
+      return this.indexChunk(chunks.slice(index - firstChunk), signal);
     const asset = this.repo.asset(payload.assets[index - rows.length]);
     if ((await hashFile(asset.original_path)) !== asset.content_hash)
       throw new Error(
@@ -614,6 +638,40 @@ export class Engine {
       batch.slice(1).map((b, i) => ["image:" + b.content_hash, vectors[i + 1]]),
     );
     return vectors[0];
+  }
+  /**
+   * Embed a passage of a converted document for the text lane, under the
+   * headings it sits in. Remote models take the next passages in the same
+   * request.
+   */
+  async indexChunk(upcoming: number[], signal: AbortSignal) {
+    const contract = this.textContract();
+    const read = this.repo.db.prepare(
+      "SELECT c.id,c.text,c.headings_json FROM document_chunks c WHERE c.id=? AND NOT EXISTS(SELECT 1 FROM chunk_embeddings e WHERE e.chunk_id=c.id AND e.contract=?)",
+    );
+    const first = read.get(upcoming[0], contract) as { id: number; text: string; headings_json: string } | undefined;
+    if (!first) return "skipped" as const;
+    let vector = this.takePrefetched(`chunk:${first.id}`);
+    if (!vector) {
+      const batch = [first];
+      if (this.batching())
+        for (const id of upcoming.slice(1, 16)) {
+          const next = read.get(id, contract) as typeof first | undefined;
+          if (next) batch.push(next);
+        }
+      const text = (chunk: typeof first) => {
+        const headings = (JSON.parse(chunk.headings_json) as string[]).filter(Boolean);
+        return (headings.length ? headings.join(" › ") + "\n\n" : "") + chunk.text;
+      };
+      const vectors = await this.embed(batch.map((chunk) => ({ text: text(chunk), role: "document" })), signal);
+      this.remember(batch.slice(1).map((chunk, i) => [`chunk:${chunk.id}`, vectors[i + 1]]));
+      vector = vectors[0];
+    }
+    signal.throwIfAborted();
+    this.repo.db
+      .prepare("INSERT INTO chunk_embeddings(chunk_id,contract,vector) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM document_chunks WHERE id=?) ON CONFLICT(chunk_id,contract) DO NOTHING")
+      .run(first.id, contract, Buffer.from(new Float32Array(vector).buffer), first.id);
+    return "imported" as const;
   }
   /** Embed a record's own text (title and properties) for the text lane. */
   async indexRecord(

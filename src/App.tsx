@@ -1,3 +1,4 @@
+import { PassageResults } from "./components/PassageResults";
 import {
   useCallback,
   useEffect,
@@ -40,6 +41,7 @@ import {
   ScanSearch,
   Sparkles,
   Loader2,
+  FileText,
   ChartScatter,
   Trash2,
   Check,
@@ -300,7 +302,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     [logic, setLogic] = useState<"and" | "or">("and"),
     [criteriaContext, setCriteriaContext] = useState(""),
     [allDetails, setAllDetails] = useState<DatabaseDetail[]>([]),
-    [saved, setSaved] = useState<SavedSearch[]>([]);
+    [saved, setSaved] = useState<SavedSearch[]>([]),
+    // Search also looks in the text of attached documents, unless turned off.
+    [searchDocuments, setSearchDocuments] = useState(() => localStorage.getItem("imago.searchDocuments") !== "off"),
+    [documentPassages, setDocumentPassages] = useState(0);
   const mode = status?.semanticReady ? chosenMode : "literal";
   useEffect(() => {
     if (query === settled.query && weight === settled.weight) return;
@@ -312,6 +317,17 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     );
     return () => clearTimeout(timer);
   }, [query, weight, settled, mode]);
+  useEffect(() => {
+    if (area !== "search") return;
+    let cancelled = false;
+    void window.imago
+      .call("documentStats")
+      .then((stats) => !cancelled && setDocumentPassages(stats.chunks))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [area, tick]);
   // Entering Search, or leaving Literal in it, loads the model before the first query.
   useEffect(() => {
     if (area === "search" && mode !== "literal") warmSearch();
@@ -1044,6 +1060,9 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
    * Opens a record with its list. The viewer can follow the database view
    * or search results on screen, or a list supplied by the caller.
    */
+  /** A record cited by the chat, opened in its panel on its own. */
+  const openCitedRecord = (rowId: string) =>
+    void perform(async () => open(await api.call("getRow", { id: rowId }), null));
   const recordOpenRequest = useRef(0);
   const [linkedRecord, setLinkedRecord] = useState<LinkedRecordSession | null>(null);
   /** The record was opened straight into its image viewer, without showing its panel first. */
@@ -1457,6 +1476,28 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         >
           <Thumbnail revision={images[0]?.revision} id={images[0]?.id} />
           <span>{images.length || "—"}</span>
+        </button>
+      );
+    }
+    if (c.type === "documents") {
+      // The documents by name, with a mark while they convert; the record panel reads them.
+      const documents = (row.documents ?? []).filter((d) => d.columnId === c.id);
+      const busy = documents.some((d) => d.state === "pending" || d.state === "running");
+      return (
+        <button
+          className="cell-documents"
+          title={documents.map((d) => d.fileName).join("\n")}
+          onClick={() => void perform(() => open(row))}
+        >
+          {documents.length ? (
+            <>
+              <FileText size={14} aria-hidden="true" />
+              <span>{documents.length === 1 ? documents[0].fileName : `${documents.length} ${t("documentos")}`}</span>
+              {busy && <Loader2 size={12} className="spin" aria-label={t("Convirtiendo")} />}
+            </>
+          ) : (
+            <span className="muted">—</span>
+          )}
         </button>
       );
     }
@@ -2885,6 +2926,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                   databases={databases}
                   initialDatabaseIds={databaseId ? [databaseId] : undefined}
                   onOpenSettings={openApiSettings}
+                  onOpenRecord={openCitedRecord}
                 />
               </div>
             )
@@ -3238,6 +3280,21 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                               )}
                             </div>
                           )}
+                          {documentPassages > 0 && (
+                            <button
+                              type="button"
+                              className={searchDocuments ? "search-documents-toggle active" : "search-documents-toggle"}
+                              aria-pressed={searchDocuments}
+                              title={t("Busca también en el texto de los documentos adjuntos (PDF, EPUB, Word…).")}
+                              onClick={() => {
+                                const next = !searchDocuments;
+                                setSearchDocuments(next);
+                                localStorage.setItem("imago.searchDocuments", next ? "on" : "off");
+                              }}
+                            >
+                              <FileText size={13} /> {t("Documentos")}
+                            </button>
+                          )}
                           <div className="scope-picker">
                             <CriteriaSelect
                               label={t("Bases de datos de la búsqueda")}
@@ -3305,6 +3362,17 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                           </label>
                         )}
                       </form>
+                      {searchDocuments && documentPassages > 0 && searchedWords && (
+                        <PassageResults
+                          query={searchedWords}
+                          mode={mode}
+                          databaseIds={scope}
+                          revision={tick}
+                          onOpenRecord={(rowId) =>
+                            void perform(async () => open(await api.call("getRow", { id: rowId })))
+                          }
+                        />
+                      )}
                       {!modelReady && (
                         <p className="search-note">
                           <ShieldCheck size={14} />
@@ -4470,6 +4538,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
               onClose={() => toggleChatPanel(false)}
               onExpand={() => setArea("chat")}
               onOpenSettings={openApiSettings}
+              onOpenRecord={openCitedRecord}
             />
           </aside>
         )}

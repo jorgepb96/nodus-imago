@@ -49,6 +49,7 @@ export type DatabaseColumnType =
   | 'phone'
   | 'location'
   | 'files'
+  | 'documents' // PDF, EPUB, Word… converted to Markdown (shared/documents.ts)
   | 'created_by'
   | 'last_edited_by'
   | 'created_time'
@@ -102,6 +103,7 @@ export const COLUMN_TYPES: ColumnTypeDef[] = [
   { id: 'phone', label: 'Teléfono', icon: 'phone', hasOptions: false, available: true },
   { id: 'location', label: 'Ubicación', icon: 'mapPin', hasOptions: false, available: true },
   { id: 'files', label: 'Archivos', icon: 'upload', hasOptions: false, available: true },
+  { id: 'documents', label: 'Documentos', icon: 'fileText', hasOptions: false, available: true },
   { id: 'created_by', label: 'Creado por', icon: 'user', hasOptions: false, available: true },
   { id: 'last_edited_by', label: 'Editado por', icon: 'user', hasOptions: false, available: true },
   { id: 'created_time', label: 'Fecha de creación', icon: 'calendar', hasOptions: false, available: true },
@@ -637,6 +639,8 @@ export interface DatabaseRow {
   cells: Record<string, string | null>;
   /** columnId → attachments (metadata only), for attachment columns. */
   attachments?: Record<string, DatabaseAttachment[]>;
+  /** The record's documents (PDF, EPUB, Word…) with where their text stands. */
+  documents?: import("./documents").RecordDocument[];
   /** columnId → number of relations, for relation columns (labels fetched on demand). */
   relationCounts?: Record<string, number>;
   /** columnId → the records a relation links to, in order, with what each link records. */

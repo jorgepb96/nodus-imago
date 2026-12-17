@@ -27,7 +27,7 @@ export type ChatDataset = {
 type Loaded = { name: string; columns: DatabaseColumn[]; keys: string[]; rows: RecordRow[] };
 
 /** Properties that only hold layout or actions. */
-const SKIPPED = new Set(["button", "files", "attachment", "ai_image"]);
+const SKIPPED = new Set(["button", "files", "documents", "attachment", "ai_image"]);
 /** Free text whose values rarely repeat: profiled by fill and length. */
 const LONG_TEXT = new Set(["rich_text", "ai"]);
 const CATEGORY = new Set(["select", "status", "multi_select", "person", "created_by", "last_edited_by"]);

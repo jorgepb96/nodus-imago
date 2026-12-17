@@ -4,6 +4,7 @@
 import { memo, type ReactNode } from "react";
 import { Lexer, type Token, type Tokens } from "marked";
 import { externalHttpsUrl } from "../../../shared/externalLinks";
+import { withCitations } from "./Citations";
 
 function inline(tokens: Token[] | undefined, key: string): ReactNode[] {
   return (tokens ?? []).map((token, i) => {
@@ -39,7 +40,7 @@ function inline(tokens: Token[] | undefined, key: string): ReactNode[] {
       }
       case "text": {
         const text = token as Tokens.Text;
-        return text.tokens ? <span key={k}>{inline(text.tokens, k)}</span> : text.text;
+        return text.tokens ? <span key={k}>{inline(text.tokens, k)}</span> : <span key={k}>{withCitations(text.text, k)}</span>;
       }
       case "escape":
         return (token as Tokens.Escape).text;

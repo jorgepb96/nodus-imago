@@ -252,11 +252,11 @@ export function LookupDialog({
   const options = [
     ...linkOptions,
     ...(target?.columns ?? [])
-      .filter((c) => !["attachment", "files", "relation", "button", "ai_image", "rollup"].includes(c.type))
+      .filter((c) => !["attachment", "files", "documents", "relation", "button", "ai_image", "rollup"].includes(c.type))
       .map((c) => ({ id: c.id, name: c.name, linkField: false, title: c.type === "title" })),
   ];
   const [picked, setPicked] = useState(
-    (target?.columns ?? []).find((c) => !["title", "attachment", "files", "relation", "button", "ai_image", "rollup"].includes(c.type))?.id ?? options[0]?.id ?? "",
+    (target?.columns ?? []).find((c) => !["title", "attachment", "files", "documents", "relation", "button", "ai_image", "rollup"].includes(c.type))?.id ?? options[0]?.id ?? "",
   );
   const chosen = options.find((c) => c.id === picked);
   return (

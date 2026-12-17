@@ -64,6 +64,7 @@ const UNDUPLICABLE = new Set<DatabaseColumnType>([
   "title",
   "attachment",
   "files",
+  "documents",
   "relation",
   "ai_image",
 ]);

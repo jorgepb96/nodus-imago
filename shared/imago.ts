@@ -224,6 +224,8 @@ export type Job = {
   /** An indexing pass: how many records (their text) and images it holds. */
   indexRows?: number | null;
   indexAssets?: number | null;
+  /** Passages of documents an indexing pass embeds. */
+  indexChunks?: number | null;
 };
 export type Proposal = {
   id: string;
@@ -414,6 +416,7 @@ export type Commands = {
   modelPreparation: { input: void; result: ModelPreparation };
   prepareModels: { input: { consent: true }; result: string | null };
   openExternalLink: { input: { url: string }; result: void };
+  openZotero: { input: { library: string; key: string; page?: number }; result: void };
   latestCitation: { input: void; result: { doi: string; version: string; year: string } | null };
   /** Notices published between releases (see docs/announcements.md). */
   announcementsList: { input: void; result: import("./announcements").AnnouncementsState };
@@ -593,6 +596,9 @@ export type Commands = {
   /** Queues the download of the model and the preparation of its environment. */
   upscaleInstall: { input: void; result: string };
   upscaleUninstall: { input: void; result: void };
+  webSearchStatus: { input: void; result: import("./websearch").WebSearchStatus };
+  webSearchInstall: { input: void; result: string };
+  webSearchUninstall: { input: void; result: void };
   /** Asks PyTorch what it sees (exact GPU memory) once the environment is installed. */
   upscaleProbe: { input: void; result: import("./upscale").UpscaleStatus };
   upscaleEnqueue: {
@@ -1113,6 +1119,18 @@ export type Commands = {
   };
   setPrimary: { input: { id: string }; result: void };
   deleteImage: { input: { id: string }; result: string };
+  /** Opens the system dialog to choose documents for a record; null when cancelled. */
+  addDocuments: { input: { rowId: string; columnId: string }; result: string | null };
+  /** Opens a document's original in the system's own reader. */
+  openDocument: { input: { id: string }; result: void };
+  deleteDocument: { input: { id: string }; result: void };
+  documentText: { input: { id: string }; result: import("./documents").DocumentText };
+  searchPassages: { input: import("./documents").PassageSearchInput; result: import("./documents").PassagePage };
+  readDocument: {
+    input: { documentId: string; fromIndex?: number; toIndex?: number; page?: number; pages?: number };
+    result: import("./documents").DocumentReading;
+  };
+  convertDocumentAgain: { input: { id: string }; result: string };
   deleteImages: { input: { ids: string[] }; result: number };
   reassignImages: {
     input: { ids: string[]; rowId: string; columnId?: string };
@@ -1254,6 +1272,8 @@ export type Commands = {
   savedSearches: { input: void; result: SavedSearch[] };
   /** Loads the search model ahead of the first query. */
   warmSearch: { input: void; result: void };
+  /** Documents attached in the collection and passages of their converted text. */
+  documentStats: { input: void; result: { documents: number; chunks: number } };
   saveSearch: { input: { name: string; input: SearchInput }; result: void };
   removeSearch: { input: { id: string }; result: void };
 };

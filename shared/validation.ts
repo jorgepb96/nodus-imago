@@ -146,6 +146,7 @@ export const chatTurnSchema = z
       .nullable()
       .optional(),
     regenerate: z.boolean().optional(),
+    web: z.boolean().optional(),
   })
   .strict();
 export const searchSchema = z
@@ -465,6 +466,14 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   announcementsConfigure: z.object({ enabled: z.boolean() }).strict(),
   announcementsRefresh: z.undefined(),
   latestCitation: z.undefined(),
+  // A work or a PDF page of the user's Zotero library, opened in Zotero.
+  openZotero: z
+    .object({
+      library: z.string().regex(/^(users\/0|groups\/\d{1,12})$/),
+      key: z.string().regex(/^[A-Z0-9]{8}$/),
+      page: z.number().int().min(1).max(100_000).optional(),
+    })
+    .strict(),
   openExternalLink: z
     .object({
       url: z
@@ -688,6 +697,9 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   upscaleStatus: z.object({ refresh: z.boolean().optional() }).strict().optional(),
   upscaleInstall: z.undefined(),
   upscaleUninstall: z.undefined(),
+  webSearchStatus: z.undefined(),
+  webSearchInstall: z.undefined(),
+  webSearchUninstall: z.undefined(),
   upscaleProbe: z.undefined(),
   upscaleEnqueue: z
     .object({
@@ -1219,6 +1231,33 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   queryImage: z.undefined(),
   setPrimary: z.object({ id }).strict(),
   deleteImage: z.object({ id }).strict(),
+  addDocuments: z.object({ rowId: id, columnId: id }).strict(),
+  openDocument: z.object({ id }).strict(),
+  deleteDocument: z.object({ id }).strict(),
+  documentText: z.object({ id }).strict(),
+  searchPassages: z
+    .object({
+      query: z.string().min(1).max(2000),
+      mode: z.enum(["literal", "semantic", "hybrid"]).optional(),
+      match: z.enum(["words", "phrase", "any"]).optional(),
+      databaseIds: z.array(id).max(500).optional(),
+      rowIds: z.array(id).max(5000).optional(),
+      documentIds: z.array(id).max(5000).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      offset: z.number().int().min(0).max(100000).optional(),
+      perDocument: z.number().int().min(1).max(100).optional(),
+    })
+    .strict(),
+  readDocument: z
+    .object({
+      documentId: id,
+      fromIndex: z.number().int().min(0).optional(),
+      toIndex: z.number().int().min(0).optional(),
+      page: z.number().int().min(1).optional(),
+      pages: z.number().int().min(1).max(40).optional(),
+    })
+    .strict(),
+  convertDocumentAgain: z.object({ id }).strict(),
   reassignImage: z.object({ id, rowId: id, columnId: id }).strict(),
   deleteImages: z.object({ ids }).strict(),
   reassignImages: z
@@ -1302,6 +1341,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   imageModelCatalog: z.object({ refresh: z.boolean().optional() }).strict(),
   savedSearches: z.undefined(),
   warmSearch: z.undefined(),
+  documentStats: z.undefined(),
   saveSearch: z.object({ name, input: searchSchema }).strict(),
   removeSearch: z.object({ id }).strict(),
 };

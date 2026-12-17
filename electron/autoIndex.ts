@@ -105,7 +105,7 @@ export class AutoIndexer {
       : null;
     return {
       enabled: this.enabled(),
-      pending: pending.rows.length + pending.assets.length,
+      pending: pending.rows.length + pending.assets.length + pending.chunks.length,
       quality,
     };
   }
@@ -142,14 +142,14 @@ export class AutoIndexer {
     // A pass the researcher paused, or one that failed (for example a refused
     // API key), stays theirs to resume: retrying on a timer would hide it.
     if (jobs.some((j) => ["paused", "failed"].includes(j.state))) return "blocked";
-    const { rows, assets } = this.engine.pendingIndex();
-    const items = rows.length + assets.length;
+    const { rows, assets, chunks } = this.engine.pendingIndex();
+    const items = rows.length + assets.length + chunks.length;
     if (!items) return "idle";
     // Images wait for the researcher's choice of quality; nothing starts on
     // its own, since a pass running when the quality changes would be lost.
     if (this.needsQuality(assets.length)) return "quality";
-    const seconds = this.engine.estimateSeconds({ rows: rows.length, assets: assets.length });
-    let limit: { rows: number; assets: number } | undefined;
+    const seconds = this.engine.estimateSeconds({ rows: rows.length, assets: assets.length, chunks: chunks.length });
+    let limit: { rows: number; assets: number; chunks: number } | undefined;
     if (seconds > AUTO_INDEX_MAX_SECONDS) {
       // A long backlog goes in batches, records first (they are cheap and
       // make the text lane current), then images; each pass that ends lets
@@ -158,8 +158,16 @@ export class AutoIndexer {
         perAsset = this.engine.estimateSeconds({ rows: 0, assets: 1 }),
         batchRows = Math.min(rows.length, Math.floor(AUTO_INDEX_MAX_SECONDS / Math.max(perRow, 1e-6))),
         left = AUTO_INDEX_MAX_SECONDS - batchRows * perRow,
-        batchAssets = Math.min(assets.length, Math.floor(left / Math.max(perAsset, 1e-6)));
-      limit = { rows: batchRows, assets: batchAssets || (batchRows ? 0 : 1) };
+        batchAssets = Math.min(assets.length, Math.floor(left / Math.max(perAsset, 1e-6))),
+        // Passages of documents take what time is left, after records and images.
+        perChunk = this.engine.estimateSeconds({ rows: 0, assets: 0, chunks: 1 }),
+        rest = Math.max(0, left - batchAssets * perAsset),
+        batchChunks = Math.min(chunks.length, Math.floor(rest / Math.max(perChunk, 1e-6)));
+      limit = {
+        rows: batchRows,
+        assets: batchAssets || (batchRows || batchChunks || !assets.length ? 0 : 1),
+        chunks: batchChunks || (batchRows || batchAssets || !chunks.length ? 0 : Math.min(chunks.length, 50)),
+      };
     }
     const id = this.engine.enqueueIndex(undefined, { auto: true, limit });
     this.queue.pump();
