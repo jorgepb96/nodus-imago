@@ -5,7 +5,8 @@ import path from "node:path";
 import { realpathSync } from "node:fs";
 import type { CalcOutcome } from "../../shared/chat";
 
-export type CalcOptions = { timeoutMs?: number; memoryMb?: number };
+/** maxResult: the longest result, in characters (a view's records may be many). */
+export type CalcOptions = { timeoutMs?: number; memoryMb?: number; maxResult?: number };
 
 /** The child script must be a real file: in a package it is unpacked from the asar. */
 export function sandboxScript(directory: string) {
@@ -22,7 +23,7 @@ export function runCalc(
   code: string,
   json: string,
   signal: AbortSignal,
-  { timeoutMs = 8000, memoryMb = 512 }: CalcOptions = {},
+  { timeoutMs = 8000, memoryMb = 512, maxResult }: CalcOptions = {},
 ): Promise<CalcOutcome> {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -69,6 +70,6 @@ export function runCalc(
         );
     });
     if (signal.aborted) return abort();
-    child.send({ code, json, timeoutMs });
+    child.send({ code, json, timeoutMs, maxResult });
   });
 }

@@ -85,7 +85,7 @@ export function DatabasesBalloon({
         {!chosen.length && <p className="chat-context-empty">{t("Elige al menos una base de datos.")}</p>}
         <p className="chat-context-note">
           <ShieldCheck size={14} />
-          {t("Las cifras exactas se calculan con código que se ejecuta en un entorno aislado de este ordenador, sin acceso a tus archivos ni a internet. Al modelo solo se le envían el resumen de las bases de datos, algunos registros de ejemplo y los resultados de los cálculos.")}
+          {t("Las cifras exactas se calculan con código que se ejecuta en un entorno aislado de este ordenador, sin acceso a tus archivos ni a internet. Al modelo se le envían el resumen de las bases de datos, los resultados de los cálculos y lo que consulte al investigar: fichas, fragmentos de los documentos e imágenes.")}
         </p>
       </HeaderBalloon>
     </>

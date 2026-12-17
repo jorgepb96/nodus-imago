@@ -722,7 +722,9 @@ export class ApiProviders {
     try {
       const models = await this.list(choice.provider, profiles, remoteEnabled, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
       const found = models.find((m) => m.id === choice.model);
-      const info = found ? { reasoningLevels: found.reasoningLevels, reasoningMandatory: found.reasoningMandatory } : undefined;
+      const info = found
+        ? { reasoningLevels: found.reasoningLevels, reasoningMandatory: found.reasoningMandatory, contextLength: found.contextLength }
+        : undefined;
       this.reasoningCache.set(key, { at: Date.now(), info });
       return info;
     } catch {

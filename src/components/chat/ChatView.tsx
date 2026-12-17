@@ -30,6 +30,8 @@ import {
   SquareStack,
   X,
   Trash2,
+  Archive,
+  Filter,
 } from "lucide-react";
 import type { Settings } from "../../../shared/imago";
 import type { DatabaseSummary } from "../../../shared/databases";
@@ -54,7 +56,7 @@ import { Modal, Button } from "../ui";
 import { CriteriaSelect } from "../CriteriaSelect";
 import { BarList, ColumnChart, LineChart } from "../charts";
 import { ChatMarkdown } from "./ChatMarkdown";
-import { CitationContext } from "./Citations";
+import { CitationContext, LookedAt } from "./Citations";
 import type { ToolTrace } from "../../../shared/research";
 import { ChatSidebar } from "./ChatSidebar";
 import { endRun, startRun, useChatRuns } from "./chatRuns";
@@ -146,9 +148,13 @@ export function ChatView({
   const [newFolderId, setNewFolderId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const valid = useCallback((ids: string[]) => ids.filter((id) => databases.some((d) => d.id === id)), [databases]);
-  const [selection, setSelection] = useState<string[]>(() =>
-    initialDatabaseIds?.length ? initialDatabaseIds : databases[0] ? [databases[0].id] : [],
-  );
+  // A new chat reads the databases chosen last time (books and their photographs
+  // together, say), or the first one.
+  const [selection, setSelection] = useState<string[]>(() => {
+    if (initialDatabaseIds?.length) return initialDatabaseIds;
+    const last = stored<string[]>("imago.chat.databases", []).filter((id) => databases.some((d) => d.id === id));
+    return last.length ? last : databases[0] ? [databases[0].id] : [];
+  });
   const [viewSelection, setViewSelection] = useState<string[]>(() => (current?.savedViewId ? [current.savedViewId] : []));
   const [useCurrent, setUseCurrent] = useState(() => !!current?.criteria);
   const [views, setViews] = useState<Record<string, SavedView[]>>({});
@@ -525,7 +531,17 @@ export function ChatView({
             </button>
           ))}
         </div>
-        {!lockedIds && <DatabasesBalloon databases={databases} selection={selection} onChange={setSelection} disabled={false} />}
+        {!lockedIds && (
+          <DatabasesBalloon
+            databases={databases}
+            selection={selection}
+            onChange={(next) => {
+              setSelection(next);
+              if (!compact) store("imago.chat.databases", next);
+            }}
+            disabled={false}
+          />
+        )}
         <ViewsBalloon
           databases={databases}
           databaseIds={databaseIds}
@@ -634,7 +650,7 @@ export function ChatView({
                     <MessageSquare size={22} />
                   </span>
                   <p>
-                    {t("Pregunta a tus bases de datos de imágenes. El chat planifica la respuesta y la calcula sobre tus registros, con cifras, tablas y gráficos.")}
+                    {t("Pregunta a tus bases de datos. El chat calcula cifras, tablas y gráficos sobre tus registros, e investiga en tus imágenes y documentos citando cada fuente.")}
                   </p>
                   {!choices.length ? (
                     <div className="chat-setup">
@@ -971,7 +987,15 @@ function compactJson(value: unknown, indent = ""): string {
 /** One search, reading or look of the research agent, as a line of its work. */
 function ToolStep({ trace }: { trace: ToolTrace }) {
   const t = useT();
-  const Icon = trace.tool === "look" ? Eye : trace.tool === "search_images" ? ImageIcon : trace.tool === "records" ? SquareStack : trace.tool === "read" ? BookOpen : Search;
+  if (trace.tool === "condense")
+    return (
+      <div className="chat-tool-step is-condensed" data-testid="chat-tool-step">
+        <Archive size={12} aria-hidden />
+        <span>{t("Resumió lo investigado para seguir con el contexto despejado")}</span>
+        {trace.label && <small className="muted">{trace.label}</small>}
+      </div>
+    );
+  const Icon = trace.tool === "view" ? Filter : trace.tool === "look" ? Eye : trace.tool === "search_images" ? ImageIcon : trace.tool === "records" ? SquareStack : trace.tool === "read" ? BookOpen : Search;
   const what =
     trace.tool === "search_texts"
       ? t("Buscó en los textos")
@@ -983,12 +1007,18 @@ function ToolStep({ trace }: { trace: ToolTrace }) {
             ? t("Miró imágenes")
             : trace.tool === "records"
               ? t("Consultó fichas")
-              : t("Herramienta");
+              : trace.tool === "view"
+                ? t("Creó una vista")
+                : t("Herramienta");
   return (
     <div className={`chat-tool-step${trace.error ? " is-failed" : ""}`} data-testid="chat-tool-step">
       <Icon size={12} aria-hidden />
       <span>{what}</span>
-      {trace.label && <span className="chat-tool-label">{trace.tool === "search_texts" || trace.tool === "search_images" ? `«${trace.label}»` : trace.label}</span>}
+      {trace.tool === "look" && trace.refs ? (
+        <LookedAt refs={trace.refs} />
+      ) : (
+        trace.label && <span className="chat-tool-label">{trace.tool === "search_texts" || trace.tool === "search_images" ? `«${trace.label}»` : trace.label}</span>
+      )}
       {trace.error ? (
         <small className="chat-tool-error">{trace.error}</small>
       ) : (

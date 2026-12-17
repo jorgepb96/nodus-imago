@@ -35,6 +35,8 @@ export type ResearchRequest =
         databaseIds?: string[];
         mode?: "semantic" | "hybrid" | "literal";
         sources?: "both" | "images" | "text";
+        /** Only these records: the agent's own view. */
+        rowIds?: string[];
         limit?: number;
         offset?: number;
       };
@@ -98,16 +100,27 @@ export type ChatSource =
   | { kind: "record"; rowId: string; title: string; databaseName: string; assetId?: string }
   | { kind: "document"; documentId: string; rowId: string; title: string; fileName: string };
 
-/** How many rounds and tool calls one answer may use, and how much it may keep in view. */
-export const RESEARCH_LIMITS: Record<ChatMode, { rounds: number; calls: number; chars: number }> = {
-  fast: { rounds: 14, calls: 40, chars: 240_000 },
-  extended: { rounds: 60, calls: 240, chars: 640_000 },
+/**
+ * How many rounds and tool calls one answer may use. A quick answer stays short;
+ * an extended one has only a guard against a model that loops: as Claude Code
+ * does, a long investigation condenses its context and goes on.
+ */
+export const RESEARCH_LIMITS: Record<ChatMode, { rounds: number; calls: number }> = {
+  fast: { rounds: 20, calls: 80 },
+  extended: { rounds: 400, calls: 2000 },
 };
+/** Characters of context a model is given, from the tokens its catalogue publishes. */
+export function contextBudget(contextTokens: number | undefined, local: boolean): number {
+  const tokens = Math.min(contextTokens ?? (local ? 32_000 : 128_000), 1_000_000);
+  // About three characters a token in mixed languages; a quarter is left for the
+  // instructions, the thinking and the answer.
+  return Math.max(24_000, Math.round(tokens * 3 * 0.75));
+}
 /** Tool calls one block may hold: independent searches run together. */
 export const CALLS_PER_ROUND = 8;
 export const LOOK_LIMIT = 6;
 
-type TextKeep = { text: string; marks: PageMark[]; pageFrom: number | null; pageTo: number | null; labelFrom: string | null; labelTo: string | null };
+type TextKeep = { text: string; headings: string[]; marks: PageMark[]; pageFrom: number | null; pageTo: number | null; labelFrom: string | null; labelTo: string | null };
 
 /** The short references of one answer, and what each stands for. */
 export class SourceRegistry {
@@ -136,7 +149,7 @@ export class SourceRegistry {
       pages: p.pages,
       page: p.pageFrom,
     });
-    this.texts.set(alias, { text: p.text, marks: p.marks, pageFrom: p.pageFrom, pageTo: p.pageTo, labelFrom: p.labelFrom, labelTo: p.labelTo });
+    this.texts.set(alias, { text: p.text, headings: p.headings, marks: p.marks, pageFrom: p.pageFrom, pageTo: p.pageTo, labelFrom: p.labelFrom, labelTo: p.labelTo });
     return alias;
   }
   image(assetId: string, rowId: string, title: string): string {
@@ -211,16 +224,51 @@ const pick = <T extends string>(value: unknown, allowed: readonly T[]): T | unde
  * A call as the model wrote it, as a request: references turned into ids,
  * options checked. Database names are matched by the caller's lookup.
  */
+/** A reference without its brackets: «[[V2]]» → «V2». */
+export const bareRef = (ref: unknown) => (typeof ref === "string" ? ref.trim().replace(/^\[\[|\]\]$/g, "").toUpperCase() : "");
+const VIEW_REF = /^V\d+$/;
+/** The views a tool call names, in "in", "ids" or "records". */
+export function viewsNamed(call: ToolCall): string[] {
+  return [...asList(call.in), ...asList(call.ids), ...asList(call.records)].map(bareRef).filter((ref) => VIEW_REF.test(ref));
+}
+
 export function toRequest(
   call: ToolCall,
   registry: SourceRegistry,
   databases: (names: string[]) => string[] | undefined,
-): ResearchRequest | { error: string } | { look: string[] } {
+  /** The records of the agent's views, already worked out. */
+  views: (alias: string) => string[] | undefined = () => undefined,
+): ResearchRequest | { error: string } | { look: string[] } | { view: { name: string; code: string } } {
+  // Records named one by one (R…) or as a whole view (V…).
+  const rowsOf = (list: unknown): { ids: string[]; error?: string } => {
+    const ids: string[] = [];
+    for (const ref of asList(list)) {
+      const bare = bareRef(ref);
+      if (VIEW_REF.test(bare)) {
+        const rows = views(bare);
+        if (!rows) return { ids, error: `Unknown view ${bare}.` };
+        ids.push(...rows);
+      } else {
+        const id = registry.resolve(ref, "record");
+        if (id) ids.push(id);
+      }
+    }
+    return { ids: [...new Set(ids)] };
+  };
   switch (call.tool) {
+    case "view": {
+      const name = typeof call.name === "string" ? call.name.trim().slice(0, 120) : "";
+      const code = typeof call.code === "string" ? call.code.trim() : "";
+      if (!name || !code) return { error: "view needs a name and the code of a calculation that returns the records' _id." };
+      return { view: { name, code } };
+    }
     case "search_texts": {
       const query = typeof call.query === "string" ? call.query.trim() : "";
       if (!query) return { error: "search_texts needs a query." };
-      const rowIds = asList(call.in ?? call.records).map((r) => registry.resolve(r, "record")).filter((r): r is string => !!r);
+      const scope = rowsOf(call.in ?? call.records);
+      if (scope.error) return { error: scope.error };
+      if ((call.in ?? call.records) !== undefined && !scope.ids.length) return { error: "none of the records in \"in\" exists or the view is empty." };
+      const rowIds = scope.ids;
       return {
         tool: "search_texts",
         args: {
@@ -256,11 +304,15 @@ export function toRequest(
       const query = typeof call.query === "string" ? call.query.trim().slice(0, 1000) : undefined;
       const similarTo = call.similar_to ? registry.resolve(call.similar_to, "image") : undefined;
       if (!query && !similarTo) return { error: "search_images needs a query or similar_to." };
+      const scope = rowsOf(call.in);
+      if (scope.error) return { error: scope.error };
+      if (call.in !== undefined && !scope.ids.length) return { error: "none of the records in \"in\" exists or the view is empty." };
       return {
         tool: "search_images",
         args: {
           query: query || undefined,
           similarTo: similarTo ?? undefined,
+          rowIds: scope.ids.length ? scope.ids : undefined,
           databaseIds: call.databases ? databases(asList(call.databases)) : undefined,
           mode: pick(call.mode, ["semantic", "hybrid", "literal"] as const),
           sources: pick(call.sources, ["both", "images", "text"] as const),
@@ -270,9 +322,12 @@ export function toRequest(
       };
     }
     case "records": {
-      const ids = asList(call.ids ?? call.records).map((r) => registry.resolve(r, "record")).filter((r): r is string => !!r);
-      if (!ids.length) return { error: "records needs ids (R…)." };
-      return { tool: "records", args: { ids: ids.slice(0, 30), full: call.full === true } };
+      const named = rowsOf(call.ids ?? call.records);
+      if (named.error) return { error: named.error };
+      if (!named.ids.length) return { error: "records needs ids (R…) or a view (V…) with records." };
+      // A view is read a page at a time.
+      const from = asInt(call.offset, 0, 1e6) ?? 0;
+      return { tool: "records", args: { ids: named.ids.slice(from, from + (asInt(call.limit, 1, 30) ?? 30)), full: call.full === true } };
     }
     case "look": {
       const ids = asList(call.images ?? call.ids).map((r) => registry.resolve(r, "image")).filter((r): r is string => !!r);
@@ -280,7 +335,7 @@ export function toRequest(
       return { look: ids.slice(0, LOOK_LIMIT) };
     }
     default:
-      return { error: `Unknown tool «${call.tool}». Tools: search_texts, read, search_images, look, records.` };
+      return { error: `Unknown tool «${call.tool}». Tools: search_texts, read, search_images, look, records, view.` };
   }
 }
 
@@ -417,7 +472,14 @@ export function quoteBefore(text: string, at: number): string | null {
 export function checkCitations(answer: string, registry: SourceRegistry): { text: string; sources: Record<string, ChatSource> } {
   const sources: Record<string, ChatSource> = {};
   const derived = new Map<string, number>();
-  const text = answer.replace(CITE_RE, (token, raw: string, offset: number) => {
+  // A reference written bare or in single brackets, "(R7)" or "[I3]" instead
+  // of "[[R7]]", is a citation too when a tool returned it.
+  const marked = answer
+    .replace(/(?<!\[)\[([TIRD]\d+(?:\.\d+)?)\](?!\])/g, (single, alias: string) =>
+      registry.get(alias.replace(/\.\d+$/, "")) ? `[[${alias}]]` : single,
+    )
+    .replace(/(?<![\w[\]])([TIRD]\d+)(?![\w\].])/g, (bare, alias: string) => (registry.get(alias) ? `[[${alias}]]` : bare));
+  const text = marked.replace(CITE_RE, (token, raw: string, offset: number) => {
     const alias = raw.toUpperCase();
     const source = registry.get(alias);
     if (!source) return "";
@@ -425,13 +487,15 @@ export function checkCitations(answer: string, registry: SourceRegistry): { text
       sources[alias] = source;
       return `[[${alias}]]`;
     }
-    const quote = quoteBefore(answer, offset);
+    const quote = quoteBefore(marked, offset);
     const kept = registry.texts.get(alias);
     if (!quote || !kept) {
       sources[alias] = source;
       return `[[${alias}]]`;
     }
     const found = findQuote(kept.text, quote);
+    // A chapter or section title quoted from the passage's headings.
+    const inHeading = !found && kept.headings.some((heading) => findQuote(heading, quote));
     const n = (derived.get(alias) ?? 0) + 1;
     derived.set(alias, n);
     const exact = found ? pagesOfSpan(kept, found.from, found.to) : null;
@@ -439,7 +503,7 @@ export function checkCitations(answer: string, registry: SourceRegistry): { text
     sources[id] = {
       ...source,
       quote: quote.slice(0, 2000),
-      verified: !!found,
+      verified: !!found || inHeading,
       pages: exact ? chunkPages(exact) : source.pages,
       page: exact?.pageFrom ?? source.page,
     };
@@ -466,26 +530,75 @@ export function citationsAsText(text: string, sources: Record<string, ChatSource
  * form until the conversation fits again. What the model noted in its own
  * messages stays.
  */
+/** Said when the model stops without an answer: it writes it with what it has. */
+export function finalAnswerNote(language: string): string {
+  if (language === "en")
+    return "Write your final answer now, with what you have found and the sources you have read and looked at, citing them. Do not ask for more tools; say what is missing, if anything.";
+  if (language === "fr")
+    return "Rédigez maintenant votre réponse finale avec ce que vous avez trouvé et les sources lues et regardées, en les citant. Ne demandez plus d'outils ; dites ce qui manque, le cas échéant.";
+  return "Escribe ya tu respuesta final con lo que has encontrado y las fuentes que has leído y mirado, citándolas. No pidas más herramientas; si falta algo, dilo.";
+}
+
+/** What an image weighs for the model, in characters of text: about a thousand tokens. */
+const IMAGE_WEIGHT = 4000;
+type Part = { type?: string; text?: string };
+/** A message's size as the model reads it: its text, and each image at its weight, not its bytes. */
+export function weight(content: unknown): number {
+  if (typeof content === "string") return content.length;
+  if (!Array.isArray(content)) return JSON.stringify(content).length;
+  return (content as Part[]).reduce((n, part) => n + (part.type === "text" ? (part.text ?? "").length : IMAGE_WEIGHT), 0);
+}
+
+/** The context's size as the model reads it. */
+export const contextWeight = (messages: { content: unknown }[]) => messages.reduce((n, m) => n + weight(m.content), 0);
+
+/**
+ * Lightens a long investigation: older images go first (what the model saw in
+ * them stays in what it wrote); with \`digests\`, older results then become their
+ * short digest. The last result, the one about to be read, is kept whole.
+ */
 export function compact(
   messages: { role: "user" | "assistant"; content: unknown; digest?: string }[],
   limit: number,
+  options: { digests?: boolean } = {},
 ): number {
-  const size = (m: { content: unknown }) =>
-    typeof m.content === "string" ? m.content.length : JSON.stringify(m.content).length;
-  let total = messages.reduce((n, m) => n + size(m), 0),
+  let total = contextWeight(messages),
     replaced = 0;
   if (total <= limit) return 0;
-  // The last result is the one the model is about to read: never shortened.
+  for (let i = 1; i < messages.length - 1 && total > limit * 0.7; i++) {
+    const message = messages[i];
+    if (!Array.isArray(message.content)) continue;
+    const parts = message.content as Part[];
+    const text = parts.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n\n");
+    const before = weight(message.content);
+    message.content = `${text}\n\n(The images of this step were shown before; look again if you need them.)`;
+    total -= before - weight(message.content);
+    replaced++;
+  }
+  if (!options.digests) return replaced;
   for (let i = 1; i < messages.length - 1 && total > limit * 0.7; i++) {
     const message = messages[i];
     if (message.digest === undefined) continue;
-    const before = size(message);
+    const before = weight(message.content);
     message.content = message.digest;
     delete message.digest;
-    total -= before - size(message);
+    total -= before - weight(message.content);
     replaced++;
   }
   return replaced;
+}
+
+/** Asked when the context fills up: the model's own notes replace what it has read. */
+export function condenseNote(language: string): string {
+  if (language === "en" || language === "fr")
+    return `CONTEXT FULL. Before going on, write your research notes: they will replace everything above, so keep all you will need. Do not ask for tools now. Include: the question and your plan; each finding with its exact quotes and their references ([[T4.1]], [[I2]], [[R1]], [[D1]]: they stay valid); what each image you looked at shows; the hypotheses and how the evidence weighs on them; and what is still to search or read.${language === "fr" ? " Write the notes in French." : ""}`;
+  return "CONTEXTO LLENO. Antes de seguir, escribe tus notas de investigación: sustituirán todo lo anterior, así que conserva todo lo que vayas a necesitar. No pidas herramientas ahora. Incluye: la pregunta y tu plan; cada hallazgo con sus citas literales y sus referencias ([[T4.1]], [[I2]], [[R1]], [[D1]]: siguen valiendo); qué muestra cada imagen que has mirado; las conjeturas y cómo pesan las pruebas sobre ellas; y lo que queda por buscar o leer.";
+}
+/** Said after the notes: the investigation goes on from them. */
+export function resumeNote(language: string): string {
+  if (language === "en") return "Those are your notes so far. Go on with the investigation from them, or answer if you already have enough.";
+  if (language === "fr") return "Voici vos notes jusqu'ici. Poursuivez l'enquête à partir d'elles, ou répondez si vous avez déjà assez.";
+  return "Estas son tus notas hasta ahora. Sigue la investigación a partir de ellas, o responde si ya tienes bastante.";
 }
 
 // --- What the model is told ------------------------------------------------------------
@@ -497,60 +610,69 @@ const PROMPT: Record<"es" | "en" | "fr", string> = {
 - {"tool":"search_images","query":"…"} busca imágenes por lo que se ve y por lo que dice su ficha; "similar_to":"I3" busca parecidas; "databases": ["nombre"]; "limit" (hasta 30).
 - {"tool":"look","images":["I1","I2"]} te muestra las imágenes (hasta ${LOOK_LIMIT} por llamada) para que las analices tú. No describas ninguna imagen que no hayas mirado.
 - {"tool":"records","ids":["R2"]} lee fichas: propiedades, imágenes, documentos y relaciones (por ejemplo, la foto enlazada al libro que la publica, con la página y el pie).
+- {"tool":"view","name":"Fotos de los años 60","code":"return db(\"Fotografías\").rows.filter(r => (yearOf(r[\"Año\"]) ?? 0) >= 1960).map(r => r._id)"} crea una vista tuya: un conjunto de fichas definido con el mismo JavaScript de calc (db("nombre") da una base por su nombre). Recibes su referencia V1, V2…, que solo ves tú y sigue valiendo en las preguntas siguientes de este chat. Úsala en "in" de search_texts y search_images para buscar solo ahí, en {"tool":"records","ids":["V1"],"offset":0} para recorrerla, y en calc como views.V1 (lista de _id) para cruzar vistas. Crea tantas como necesites: por épocas, autores, lugares, temas…
 Los resultados traen referencias cortas: T (pasajes), I (imágenes), R (fichas), D (documentos). Úsalas en las herramientas y en las citas.
 
 MÉTODO DE INVESTIGACIÓN. Ante una pregunta de investigación:
 1. Si es ambigua o enorme, pregunta antes al usuario (una pregunta breve, con opciones). Si no, planifica: divide el tema en aspectos y prepara búsquedas variadas: sinónimos, conceptos cercanos y la forma en que lo dirían los propios autores, en los idiomas de los textos.
 2. Busca mucho y de forma variada: varias búsquedas semánticas y literales por aspecto, y búsquedas dentro de cada obra relevante ("in"), para que no quede ninguna fuera. Lanza a la vez las que no dependan unas de otras. Sigue hasta que las búsquedas nuevas solo devuelvan pasajes ya vistos.
 3. Lee el contexto de los pasajes importantes y mira las imágenes: no te fíes solo de un pie o de una ficha.
-4. Relaciona: imágenes con textos (la relación de una foto con su libro da la página), obras con sus datos (fecha de publicación, autor, procedencia) y, cuando se pida, la evolución en el tiempo (usa calc para contar).
+4. Relaciona: imágenes con textos (la relación de una foto con su libro da la página), obras con sus datos (fecha de publicación, autor, procedencia) y, cuando se pida, la evolución en el tiempo (usa calc para contar). Para comparar, crea vistas (una por época, autor o grupo) y repite las mismas búsquedas en cada una: así las diferencias se ven con pruebas y con cifras.
 5. Razona con conjeturas explícitas: formula cada explicación posible, busca pruebas a favor y en contra, y distingue lo bien apoyado de lo que es solo un indicio.
-6. Ve anotando en un bloque "notes" las citas y los hallazgos clave: cuando la investigación es larga, los resultados antiguos se resumen y solo quedan tus notas.
+6. Si el investigador plantea una conjetura propia («creo que…», «¿es cierto que…?»), sométela a prueba de verdad: busca a propósito lo que la refutaría (contraejemplos, otras épocas, otros autores, imágenes que la contradigan) tanto como lo que la confirma; cuenta con calc cuántas obras o imágenes la apoyan y cuántas no; y da un veredicto graduado (se sostiene, se sostiene con matices, no se sostiene, o faltan pruebas), con las pruebas decisivas citadas y lo que haría cambiarlo. No le des la razón por complacerle.
+7. Ve anotando en un bloque "notes" las citas y los hallazgos clave: cuando la investigación es larga, el contexto se resume y tus notas son lo que queda.
 
 CITAS. Justifica cada afirmación con las fuentes:
 - Cita fragmentos LITERALES entre comillas «…», en su idioma original, seguidos de la referencia del pasaje: «…» [[T4]]. Puedes añadir tu traducción después. La app comprueba cada cita contra el texto y pone su página exacta: no parafrasees entre comillas.
-- Cita imágenes con [[I2]] y fichas con [[R1]]: el usuario verá una miniatura y podrá abrir la ficha.
-- Usa solo referencias que te hayan devuelto las herramientas.`,
+- Cita imágenes con [[I2]] y fichas con [[R1]]: el usuario verá una miniatura y podrá abrir la ficha. Las imágenes son pruebas como los textos: cada imagen que hayas mirado y te sirva va citada [[I2]] junto a lo que muestra, con una descripción breve de lo que se ve.
+- Escribe siempre las referencias entre dobles corchetes ([[R1]], nunca «(R1)» ni «R1») y usa solo las que te hayan devuelto las herramientas.
+- Escribe para el investigador: habla de lo que dicen y muestran las fuentes, no de tus herramientas ni de cómo buscaste.`,
   en: `RESEARCH. Besides calc, you have tools to research the collection: the text of attached documents (books and other converted texts), the images and the records. To use them, write a code block with the language "tool" holding one JSON object, or a list of up to ${CALLS_PER_ROUND} objects to run several at once, and end the message: you will receive the results and go on.
 - {"tool":"search_texts","query":"…"} searches passages of the documents. "mode": "hybrid" (default: words and meaning), "semantic" (by meaning: ideas, paraphrases, other languages) or "literal" (the exact words; with "match":"phrase", the exact phrase). "in": ["R3"] searches only the documents of those records (one work). "limit" (up to 20) and "offset" to see more.
 - {"tool":"read","passage":"T4","around":1} reads a passage with its neighbours; {"tool":"read","document":"D2","page":47,"pages":2} reads pages of a document.
 - {"tool":"search_images","query":"…"} searches images by what they show and what their record says; "similar_to":"I3" finds similar ones; "databases": ["name"]; "limit" (up to 30).
 - {"tool":"look","images":["I1","I2"]} shows you the images (up to ${LOOK_LIMIT} per call) so you analyse them yourself. Never describe an image you have not looked at.
 - {"tool":"records","ids":["R2"]} reads records: properties, images, documents and links (for example, the photograph linked to the book that prints it, with page and caption).
+- {"tool":"view","name":"Photographs of the 1960s","code":"return db(\"Photographs\").rows.filter(r => (yearOf(r[\"Year\"]) ?? 0) >= 1960).map(r => r._id)"} makes a view of your own: a set of records defined with the same JavaScript as calc (db("name") gives a database by its name). You get its reference V1, V2…, which only you see and which stays valid in the next questions of this chat. Use it in "in" of search_texts and search_images to search only there, in {"tool":"records","ids":["V1"],"offset":0} to go through it, and in calc as views.V1 (a list of _id) to cross views. Make as many as you need: by period, author, place, subject…
 Results carry short references: T (passages), I (images), R (records), D (documents). Use them in tools and in citations.
 
 RESEARCH METHOD. Faced with a research question:
 1. If it is ambiguous or huge, ask the user first (one short question with options). Otherwise plan: split the topic into aspects and prepare varied searches: synonyms, nearby concepts and the way the authors themselves would put it, in the languages of the texts.
 2. Search a lot and in varied ways: several semantic and literal searches per aspect, and searches inside each relevant work ("in"), so none is left out. Run together those that do not depend on each other. Go on until new searches only return passages already seen.
 3. Read the context of important passages and look at the images: do not rely on a caption or a record alone.
-4. Relate: images with texts (a photograph's link to its book gives the page), works with their data (publication date, author, origin) and, when asked, the evolution over time (use calc to count).
+4. Relate: images with texts (a photograph's link to its book gives the page), works with their data (publication date, author, origin) and, when asked, the evolution over time (use calc to count). To compare, make views (one per period, author or group) and run the same searches in each: differences then show with evidence and figures.
 5. Reason with hypotheses: state them, look for evidence for and against, and tell what is well supported from what is only a hint.
-6. Keep noting in a "notes" block the key quotations and findings: when research is long, older results are summarised and only your notes remain.
+6. When the researcher puts forward a conjecture of their own ("I think…", "is it true that…?"), really test it: look on purpose for what would refute it (counter-examples, other periods, other authors, images that contradict it) as much as for what confirms it; count with calc how many works or images support it and how many do not; and give a graded verdict (holds, holds with nuances, does not hold, or not enough evidence), citing the decisive evidence and saying what would change it. Do not agree just to please.
+7. Keep noting in a "notes" block the key quotations and findings: when research is long, the context is summed up and your notes are what remains.
 
 CITATIONS. Support every claim with the sources:
 - Quote LITERAL fragments in quotation marks «…» in their original language, followed by the passage reference: «…» [[T4]]. You may add your translation after it. The app checks each quotation against the text and gives its exact page: never paraphrase inside quotation marks.
-- Cite images with [[I2]] and records with [[R1]]: the user will see a thumbnail and can open the record.
-- Only use references the tools returned.`,
+- Cite images with [[I2]] and records with [[R1]]: the user will see a thumbnail and can open the record. Images are evidence like texts: every image you looked at and use is cited [[I2]] next to what it shows, with a short description of what is seen.
+- Always write references in double brackets ([[R1]], never "(R1)" or "R1") and only use those the tools returned.
+- Write for the researcher: speak of what the sources say and show, not of your tools or how you searched.`,
   fr: `RECHERCHE. Outre calc, vous disposez d'outils pour explorer la collection : le texte des documents joints (livres et autres textes convertis), les images et les fiches. Pour les utiliser, écrivez un bloc de code de langage "tool" contenant un objet JSON, ou une liste de ${CALLS_PER_ROUND} objets au plus pour en lancer plusieurs à la fois, et terminez le message : vous recevrez les résultats et continuerez.
 - {"tool":"search_texts","query":"…"} cherche des passages dans les documents. "mode" : "hybrid" (par défaut : mots et sens), "semantic" (par le sens : idées, paraphrases, autres langues) ou "literal" (les mots exacts ; avec "match":"phrase", la phrase exacte). "in" : ["R3"] cherche seulement dans les documents de ces fiches (une œuvre). "limit" (jusqu'à 20) et "offset" pour en voir davantage.
 - {"tool":"read","passage":"T4","around":1} lit un passage avec ses voisins ; {"tool":"read","document":"D2","page":47,"pages":2} lit des pages d'un document.
 - {"tool":"search_images","query":"…"} cherche des images par ce qu'elles montrent et ce que dit leur fiche ; "similar_to":"I3" trouve les semblables ; "databases" : ["nom"] ; "limit" (jusqu'à 30).
 - {"tool":"look","images":["I1","I2"]} vous montre les images (${LOOK_LIMIT} par appel au plus) pour que vous les analysiez vous-même. Ne décrivez jamais une image que vous n'avez pas regardée.
 - {"tool":"records","ids":["R2"]} lit des fiches : propriétés, images, documents et liens (par exemple, la photographie liée au livre qui la publie, avec la page et la légende).
+- {"tool":"view","name":"Photographies des années 60","code":"return db(\"Photographies\").rows.filter(r => (yearOf(r[\"Année\"]) ?? 0) >= 1960).map(r => r._id)"} crée une vue à vous : un ensemble de fiches défini avec le même JavaScript que calc (db("nom") donne une base par son nom). Vous recevez sa référence V1, V2…, que vous seul voyez et qui reste valable dans les questions suivantes de ce chat. Utilisez-la dans "in" de search_texts et search_images pour ne chercher que là, dans {"tool":"records","ids":["V1"],"offset":0} pour la parcourir, et dans calc comme views.V1 (liste de _id) pour croiser des vues. Créez-en autant qu'il faut : par période, auteur, lieu, sujet…
 Les résultats portent des références courtes : T (passages), I (images), R (fiches), D (documents). Utilisez-les dans les outils et dans les citations.
 
 MÉTHODE DE RECHERCHE. Face à une question de recherche :
 1. Si elle est ambiguë ou immense, interrogez d'abord l'utilisateur (une question brève, avec des options). Sinon, planifiez : découpez le sujet en aspects et préparez des recherches variées : synonymes, notions voisines et la manière dont les auteurs eux-mêmes le diraient, dans les langues des textes.
 2. Cherchez beaucoup et de façon variée : plusieurs recherches sémantiques et littérales par aspect, et des recherches dans chaque œuvre pertinente ("in"), pour n'en laisser aucune de côté. Lancez ensemble celles qui ne dépendent pas les unes des autres. Continuez jusqu'à ce que les nouvelles recherches ne renvoient que des passages déjà vus.
 3. Lisez le contexte des passages importants et regardez les images : ne vous fiez pas à une légende ou à une fiche seules.
-4. Reliez : images et textes (le lien d'une photographie à son livre donne la page), œuvres et leurs données (date de publication, auteur, origine) et, si on le demande, l'évolution dans le temps (utilisez calc pour compter).
+4. Reliez : images et textes (le lien d'une photographie à son livre donne la page), œuvres et leurs données (date de publication, auteur, origine) et, si on le demande, l'évolution dans le temps (utilisez calc pour compter). Pour comparer, créez des vues (une par période, auteur ou groupe) et lancez les mêmes recherches dans chacune : les différences apparaissent alors avec preuves et chiffres.
 5. Raisonnez par conjectures explicites : formulez chaque explication possible, cherchez des preuves pour et contre, et distinguez ce qui est bien établi de ce qui n'est qu'un indice.
-6. Notez au fur et à mesure dans un bloc "notes" les citations et les découvertes clés : quand la recherche est longue, les anciens résultats sont résumés et seules vos notes restent.
+6. Quand le chercheur avance une conjecture à lui (« je crois que… », « est-il vrai que… ? »), mettez-la vraiment à l'épreuve : cherchez exprès ce qui la réfuterait (contre-exemples, autres périodes, autres auteurs, images qui la contredisent) autant que ce qui la confirme ; comptez avec calc combien d'œuvres ou d'images la soutiennent et combien non ; et donnez un verdict nuancé (elle tient, elle tient avec des nuances, elle ne tient pas, ou les preuves manquent), en citant les preuves décisives et ce qui le ferait changer. Ne lui donnez pas raison pour lui plaire.
+7. Notez au fur et à mesure dans un bloc "notes" les citations et les découvertes clés : quand la recherche est longue, le contexte est résumé et vos notes sont ce qui reste.
 
 CITATIONS. Appuyez chaque affirmation sur les sources :
 - Citez des fragments LITTÉRAUX entre guillemets «…», dans leur langue d'origine, suivis de la référence du passage : «…» [[T4]]. Vous pouvez ajouter votre traduction ensuite. L'application vérifie chaque citation dans le texte et donne sa page exacte : ne paraphrasez jamais entre guillemets.
-- Citez les images avec [[I2]] et les fiches avec [[R1]] : l'utilisateur verra une vignette et pourra ouvrir la fiche.
-- N'utilisez que des références renvoyées par les outils.`,
+- Citez les images avec [[I2]] et les fiches avec [[R1]] : l'utilisateur verra une vignette et pourra ouvrir la fiche. Les images sont des preuves comme les textes : chaque image regardée et utilisée est citée [[I2]] à côté de ce qu'elle montre, avec une brève description de ce qu'on y voit.
+- Écrivez toujours les références entre doubles crochets ([[R1]], jamais « (R1) » ni « R1 ») et n'utilisez que celles renvoyées par les outils.
+- Écrivez pour le chercheur : parlez de ce que disent et montrent les sources, non de vos outils ni de la façon dont vous avez cherché.`,
 };
 
 export function researchPrompt(language: string): string {
