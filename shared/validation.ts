@@ -146,6 +146,7 @@ export const chatTurnSchema = z
       .nullable()
       .optional(),
     regenerate: z.boolean().optional(),
+    web: z.boolean().optional(),
   })
   .strict();
 export const searchSchema = z

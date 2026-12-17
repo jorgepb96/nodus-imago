@@ -88,6 +88,8 @@ export type ChatTurnRequest = {
   concilium?: ConciliumRequest | null;
   /** Replace the last answer instead of asking a new question. */
   regenerate?: boolean;
+  /** Let the research agent search the internet too (bibliography and pages). */
+  web?: boolean;
 };
 export type ChatCriteria = {
   databaseId: string;
