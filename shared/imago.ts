@@ -416,6 +416,7 @@ export type Commands = {
   modelPreparation: { input: void; result: ModelPreparation };
   prepareModels: { input: { consent: true }; result: string | null };
   openExternalLink: { input: { url: string }; result: void };
+  openZotero: { input: { library: string; key: string; page?: number }; result: void };
   latestCitation: { input: void; result: { doi: string; version: string; year: string } | null };
   /** Notices published between releases (see docs/announcements.md). */
   announcementsList: { input: void; result: import("./announcements").AnnouncementsState };

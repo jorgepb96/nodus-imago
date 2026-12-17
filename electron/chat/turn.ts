@@ -52,6 +52,7 @@ import {
   type ToolCall,
   type ToolTrace,
   finalAnswerNote,
+  zoteroPrompt,
   viewsNamed,
   condenseNote,
   contextBudget,
@@ -60,6 +61,8 @@ import {
 } from "../../shared/research";
 import { anthropicVisionContent, openAiVisionContent } from "../../shared/visionContent";
 import { AgentViews, viewPrelude, viewProgram } from "./agentViews";
+import { zoteroAvailable, zoteroPages } from "../zotero/client";
+import { ZoteroTools, zoteroInventory } from "../zotero/research";
 
 type Call = (command: string, input?: unknown) => Promise<any>;
 
@@ -87,6 +90,8 @@ type AgentInput = {
   onSources: () => void;
   /** The agent's own views in this conversation. */
   views: AgentViews;
+  /** The user's Zotero library, when Zotero is open. */
+  zotero: ZoteroTools | null;
 };
 
 /** Where a calculation or tool block begins. */
@@ -399,6 +404,10 @@ export class ChatRunner {
       trace: { tool: call.tool, label, error },
       images: [],
     });
+    if (call.tool.startsWith("zotero_")) {
+      if (!input.zotero) return fail("Zotero is not open, or its local API is off.");
+      return { ...(await input.zotero.run(call, signal)), images: [] };
+    }
     let names: { id: string; name: string }[] = [];
     if (call.databases) names = await input.databases();
     const viewError = await this.workOutViews(input, viewsNamed(call), signal);
@@ -585,7 +594,13 @@ export class ChatRunner {
       const custom: ChatSystemPrompt | null = request.systemPromptId
         ? await this.call("_chatPrompt", { id: request.systemPromptId }).catch(() => null)
         : null;
-      const system = composeChatSystemPrompt(`${chatSystem(language)}\n\n${researchPrompt(language)}`, custom);
+      // Zotero joins the research when it is open: its tools and the shape of the library.
+      const inventory = (await zoteroAvailable(signal)) ? await zoteroInventory(signal) : null;
+      const zotero = inventory ? new ZoteroTools(registry) : null;
+      const system = composeChatSystemPrompt(
+        `${chatSystem(language)}\n\n${researchPrompt(language)}${inventory ? `\n\n${zoteroPrompt(language, inventory)}` : ""}`,
+        custom,
+      );
       // Earlier answers keep their citations: their references stay valid in the conversation.
       const history = messages.slice(0, -1);
       const user = buildChatUser(buildChatContext(parts, language), question, history, language, scope);
@@ -595,7 +610,7 @@ export class ChatRunner {
       let names: Promise<{ id: string; name: string }[]> | null = null;
       const databases = () =>
         (names ??= this.call("listDatabases").then((list: { id: string; name: string }[]) => list.map(({ id, name }) => ({ id, name }))));
-      const base = { system, mode: request.mode, settings, language, dataset, signal, registry, databases, views, onSources: () => emit() };
+      const base = { system, mode: request.mode, settings, language, dataset, signal, registry, databases, views, zotero, onSources: () => emit() };
       emit(true);
       if (!council || !chair) {
         content = await this.agent({
@@ -678,6 +693,11 @@ export class ChatRunner {
       // Passages cited again from an earlier answer are read, to check the quotation.
       for (const alias of registry.textsMissing(content)) {
         const source = registry.get(alias);
+        if (source?.kind === "bib") {
+          const pages = await zoteroPages({ prefix: source.library, name: "" }, source.attachmentKey, signal).catch(() => null);
+          if (pages?.[source.page - 1]) registry.keepPage(alias, pages[source.page - 1]);
+          continue;
+        }
         if (source?.kind !== "text") continue;
         const read = (await this.call("_research", { tool: "read", args: { documentId: source.documentId, fromIndex: source.index, toIndex: source.index } }).catch(
           () => null,

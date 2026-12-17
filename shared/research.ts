@@ -98,7 +98,24 @@ export type ChatSource =
     }
   | { kind: "image"; assetId: string; rowId: string; title: string }
   | { kind: "record"; rowId: string; title: string; databaseName: string; assetId?: string }
-  | { kind: "document"; documentId: string; rowId: string; title: string; fileName: string };
+  | { kind: "document"; documentId: string; rowId: string; title: string; fileName: string }
+  /** A work of the user's Zotero library. */
+  | { kind: "work"; library: string; key: string; title: string; citation: string }
+  /** A page of a work in Zotero, as its PDF reads. */
+  | {
+      kind: "bib";
+      library: string;
+      key: string;
+      attachmentKey: string;
+      title: string;
+      citation: string;
+      /** PDF page, from 1. */
+      page: number;
+      /** «p. 52» when the printed page is known, else «PDF 3». */
+      pages: string;
+      quote?: string;
+      verified?: boolean;
+    };
 
 /**
  * How many rounds and tool calls one answer may use. A quick answer stays short;
@@ -126,11 +143,11 @@ type TextKeep = { text: string; headings: string[]; marks: PageMark[]; pageFrom:
 export class SourceRegistry {
   readonly sources: Record<string, ChatSource> = {};
   private keys = new Map<string, string>();
-  private counters: Record<string, number> = { T: 0, I: 0, R: 0, D: 0 };
+  private counters: Record<string, number> = { T: 0, I: 0, R: 0, D: 0, Z: 0, B: 0 };
   /** Passages' text, kept to check quotations; not saved. */
   readonly texts = new Map<string, TextKeep>();
 
-  private add(prefix: "T" | "I" | "R" | "D", key: string, source: ChatSource): string {
+  private add(prefix: "T" | "I" | "R" | "D" | "Z" | "B", key: string, source: ChatSource): string {
     const known = this.keys.get(key);
     if (known) return known;
     const alias = `${prefix}${++this.counters[prefix]}`;
@@ -164,6 +181,15 @@ export class SourceRegistry {
   document(documentId: string, rowId: string, title: string, fileName: string): string {
     return this.add("D", `D:${documentId}`, { kind: "document", documentId, rowId, title, fileName });
   }
+  work(library: string, key: string, title: string, citation: string): string {
+    return this.add("Z", `Z:${library}/${key}`, { kind: "work", library, key, title, citation });
+  }
+  /** A page of a Zotero PDF; its text is kept to check quotations. */
+  bib(source: Omit<Extract<ChatSource, { kind: "bib" }>, "kind">, text: string): string {
+    const alias = this.add("B", `B:${source.library}/${source.attachmentKey}#${source.page}`, { kind: "bib", ...source });
+    this.texts.set(alias, { text, headings: [], marks: [], pageFrom: null, pageTo: null, labelFrom: null, labelTo: null });
+    return alias;
+  }
   /** The id behind a reference of the given kind, or the text itself when it is not one. */
   resolve(ref: unknown, kind: ChatSource["kind"]): string | null {
     if (typeof ref !== "string" || !ref.trim()) return null;
@@ -171,10 +197,13 @@ export class SourceRegistry {
     if (!source) return /^[\w-]{8,}$/.test(ref.trim()) ? ref.trim() : null;
     if (source.kind !== kind) {
       // A record stands for its first image or document when one is asked for.
+      if (kind === "work" && source.kind === "bib") return source.key;
+      if (source.kind === "work" || source.kind === "bib") return null;
       if (kind === "record") return source.rowId;
       if (kind === "document" && source.kind === "text") return source.documentId;
       return null;
     }
+    if (source.kind === "work" || source.kind === "bib") return source.key;
     return source.kind === "image" ? source.assetId : source.kind === "text" || source.kind === "document" ? source.documentId : source.rowId;
   }
   get(alias: string): ChatSource | undefined {
@@ -187,11 +216,11 @@ export class SourceRegistry {
   seed(earlier: (Record<string, ChatSource> | undefined)[]) {
     for (const sources of earlier)
       for (const [alias, source] of Object.entries(sources ?? {})) {
-        const match = /^([TIRD])(\d+)$/.exec(alias);
+        const match = /^([TIRDZB])(\d+)$/.exec(alias);
         if (!match || this.sources[alias]) continue;
-        const prefix = match[1] as "T" | "I" | "R" | "D";
+        const prefix = match[1] as "T" | "I" | "R" | "D" | "Z" | "B";
         // A quotation belonged to its answer; the passage itself is what stays.
-        const plain: ChatSource = source.kind === "text" ? { ...source, quote: undefined, verified: undefined } : source;
+        const plain: ChatSource = source.kind === "text" || source.kind === "bib" ? { ...source, quote: undefined, verified: undefined } : source;
         this.sources[alias] = plain;
         const key =
           plain.kind === "text"
@@ -200,7 +229,11 @@ export class SourceRegistry {
               ? `I:${plain.assetId}`
               : plain.kind === "record"
                 ? `R:${plain.rowId}`
-                : `D:${plain.documentId}`;
+                : plain.kind === "work"
+                  ? `Z:${plain.library}/${plain.key}`
+                  : plain.kind === "bib"
+                    ? `B:${plain.library}/${plain.attachmentKey}#${plain.page}`
+                    : `D:${plain.documentId}`;
         this.keys.set(key, alias);
         this.counters[prefix] = Math.max(this.counters[prefix], Number(match[2]));
       }
@@ -208,7 +241,10 @@ export class SourceRegistry {
   /** Passages cited again from an earlier answer: their text, to check the quotation. */
   textsMissing(answer: string): string[] {
     const cited = new Set([...answer.matchAll(CITE_RE)].map((m) => m[1].toUpperCase()));
-    return [...cited].filter((alias) => this.sources[alias]?.kind === "text" && !this.texts.has(alias));
+    return [...cited].filter((alias) => (this.sources[alias]?.kind === "text" || this.sources[alias]?.kind === "bib") && !this.texts.has(alias));
+  }
+  keepPage(alias: string, text: string) {
+    this.texts.set(alias, { text, headings: [], marks: [], pageFrom: null, pageTo: null, labelFrom: null, labelTo: null });
   }
   keepText(alias: string, p: ResearchPassage) {
     this.texts.set(alias, { text: p.text, headings: p.headings, marks: p.marks, pageFrom: p.pageFrom, pageTo: p.pageTo, labelFrom: p.labelFrom, labelTo: p.labelTo });
@@ -368,7 +404,7 @@ export function toRequest(
       return { look: ids.slice(0, LOOK_LIMIT) };
     }
     default:
-      return { error: `Unknown tool «${call.tool}». Tools: search_texts, read, search_images, look, records, view.` };
+      return { error: `Unknown tool «${call.tool}». Tools: search_texts, read, search_images, look, records, view, and with Zotero open zotero_search, zotero_collections, zotero_item, zotero_find, zotero_read.` };
   }
 }
 
@@ -429,11 +465,15 @@ export function recordText(registry: SourceRegistry, record: ResearchRecord): { 
 // --- Checking citations ------------------------------------------------------------
 
 // A citation, with or without the number of an earlier quotation ([[T4]], [[T4.2]]).
-const CITE_RE = /\[\[([TIRD]\d+)(?:\.\d+)?\]\]/gi;
+const CITE_RE = /\[\[([TIRDZB]\d+)(?:\.\d+)?\]\]/gi;
 const OPEN_QUOTES: Record<string, string> = { "»": "«", "”": "“", '"': '"', "’": "‘" };
 
-/** Letters and digits only, folded, with each position's place in the original. */
-function folded(text: string): { text: string; map: number[] } {
+/**
+ * Letters and digits only, folded, with each position's place in the original;
+ * without \`spaces\`, words run together, as a PDF that splits «exi-gencias»
+ * across lines without a hyphen reads.
+ */
+function folded(text: string, spaces = true): { text: string; map: number[] } {
   let out = "";
   const map: number[] = [];
   let space = true;
@@ -444,7 +484,7 @@ function folded(text: string): { text: string; map: number[] } {
         out += char;
         map.push(i);
         space = false;
-      } else if (!space) {
+      } else if (!space && spaces) {
         out += " ";
         map.push(i);
         space = true;
@@ -455,19 +495,20 @@ function folded(text: string): { text: string; map: number[] } {
 }
 
 /** Where the quoted words sit in a passage: every piece between ellipses, in order. */
-export function findQuote(passage: string, quote: string): { from: number; to: number } | null {
+export function findQuote(passage: string, quote: string, spaces = true): { from: number; to: number } | null {
   const pieces = quote
     .split(/\s*(?:\[\s*(?:\.\.\.|…)\s*\]|\(\s*(?:\.\.\.|…)\s*\)|\.\.\.|…)\s*/)
-    .map((piece) => folded(piece).text.trim())
+    .map((piece) => folded(piece, spaces).text.trim())
     .filter((piece) => piece.length >= 3);
   if (!pieces.length || pieces.join(" ").length < 8) return null;
-  const haystack = folded(passage);
+  const haystack = folded(passage, spaces);
   let at = 0,
     from = -1,
     to = -1;
   for (const piece of pieces) {
     const found = haystack.text.indexOf(piece, at);
-    if (found < 0) return null;
+    // Not word for word: perhaps a word split across lines. Letters alone, then.
+    if (found < 0) return spaces ? findQuote(passage, quote, false) : null;
     if (from < 0) from = found;
     to = found + piece.length;
     at = to;
@@ -509,15 +550,15 @@ export function checkCitations(answer: string, registry: SourceRegistry): { text
   // A reference written bare or in single brackets, "(R7)" or "[I3]" instead
   // of "[[R7]]", is a citation too when a tool returned it.
   const marked = answer
-    .replace(/(?<!\[)\[([TIRD]\d+(?:\.\d+)?)\](?!\])/g, (single, alias: string) =>
+    .replace(/(?<!\[)\[([TIRDZB]\d+(?:\.\d+)?)\](?!\])/g, (single, alias: string) =>
       registry.get(alias.replace(/\.\d+$/, "")) ? `[[${alias}]]` : single,
     )
-    .replace(/(?<![\w[\]])([TIRD]\d+)(?![\w\].])/g, (bare, alias: string) => (registry.get(alias) ? `[[${alias}]]` : bare));
+    .replace(/(?<![\w[\]])([TIRDZB]\d+)(?![\w\].])/g, (bare, alias: string) => (registry.get(alias) ? `[[${alias}]]` : bare));
   const text = marked.replace(CITE_RE, (token, raw: string, offset: number) => {
     const alias = raw.toUpperCase();
     const source = registry.get(alias);
     if (!source) return "";
-    if (source.kind !== "text") {
+    if (source.kind !== "text" && source.kind !== "bib") {
       sources[alias] = source;
       return `[[${alias}]]`;
     }
@@ -528,6 +569,13 @@ export function checkCitations(answer: string, registry: SourceRegistry): { text
       return `[[${alias}]]`;
     }
     const found = findQuote(kept.text, quote);
+    if (source.kind === "bib") {
+      // A page of the bibliography: the quotation is checked against it.
+      const n = (derived.get(alias) ?? 0) + 1;
+      derived.set(alias, n);
+      sources[`${alias}.${n}`] = { ...source, quote: quote.slice(0, 2000), verified: !!found };
+      return `[[${alias}.${n}]]`;
+    }
     // A chapter or section title quoted from the passage's headings.
     const inHeading = !found && kept.headings.some((heading) => findQuote(heading, quote));
     const n = (derived.get(alias) ?? 0) + 1;
@@ -697,6 +745,37 @@ CITATIONS. Appuyez chaque affirmation sur les sources :
 - Écrivez toujours les références entre doubles crochets ([[R1]], jamais « (R1) » ni « R1 ») et n'utilisez que celles renvoyées par les outils.
 - Écrivez pour le chercheur : parlez de ce que disent et montrent les sources, non de vos outils ni de la façon dont vous avez cherché.`,
 };
+
+const ZOTERO_PROMPT: Record<"es" | "en" | "fr", string> = {
+  es: `BIBLIOGRAFÍA (ZOTERO). El usuario tiene Zotero abierto: puedes consultar su bibliografía (solo lectura). Contrasta las fuentes de la colección (imágenes, libros, fichas) con lo que dicen los autores que la han estudiado.
+- {"tool":"zotero_search","query":"…"} busca obras por sus palabras en títulos, autores, notas y TEXTO COMPLETO de los PDF; "mode":"metadata" solo en título, autor y año; "collection": nombre o [clave] de una colección; "tag"; "type" (book, journalArticle, bookSection…); "sort":"date"; "limit" (hasta 50) y "offset". La búsqueda es por palabras: prueba sinónimos y los idiomas de la bibliografía.
+- {"tool":"zotero_collections"} lista las colecciones; "parent" lista las de dentro de una.
+- {"tool":"zotero_item","ids":["Z1"]} lee la ficha completa: autores, fecha, editorial, resumen, etiquetas, notas del usuario y sus subrayados y comentarios en el PDF.
+- {"tool":"zotero_find","item":"Z1","query":"…"} encuentra páginas de esa obra con todas esas palabras ("match":"phrase": la frase exacta); "items": ["Z1","Z2"] busca en varias.
+- {"tool":"zotero_read","item":"Z1","page":12,"pages":2} lee páginas del PDF (o "item":"B3" para leer alrededor de una página).
+Las obras son referencias Z y sus páginas B. Cita a los autores con [[Z1]] y sus palabras literales con «…» [[B3]] (se comprueban contra la página). Distingue siempre lo que muestran las fuentes de la colección de lo que interpretan los autores de la bibliografía.
+- Distingue también las obras publicadas (con autor y año: libros, artículos, capítulos) de los materiales del propio usuario (sus notas y PDF sueltos sin autor, como informes o apuntes): esos son su trabajo, no bibliografía; no los atribuyas a autores ni los presentes como literatura publicada.`,
+  en: `BIBLIOGRAPHY (ZOTERO). The user has Zotero open: you can consult their bibliography (read-only). Contrast the collection's sources (images, books, records) with what the authors who studied them say.
+- {"tool":"zotero_search","query":"…"} finds works by their words in titles, authors, notes and the FULL TEXT of their PDFs; "mode":"metadata" only in title, author and year; "collection": a collection's name or [key]; "tag"; "type" (book, journalArticle, bookSection…); "sort":"date"; "limit" (up to 50) and "offset". It searches words: try synonyms and the bibliography's languages.
+- {"tool":"zotero_collections"} lists the collections; "parent" lists those inside one.
+- {"tool":"zotero_item","ids":["Z1"]} reads the whole record: authors, date, publisher, abstract, tags, the user's notes and their highlights and comments in the PDF.
+- {"tool":"zotero_find","item":"Z1","query":"…"} finds pages of that work with all those words ("match":"phrase": the exact phrase); "items": ["Z1","Z2"] searches several.
+- {"tool":"zotero_read","item":"Z1","page":12,"pages":2} reads pages of the PDF (or "item":"B3" to read around a page).
+Works are Z references and their pages B. Cite authors with [[Z1]] and their literal words with «…» [[B3]] (checked against the page). Always tell what the collection's sources show from what the bibliography's authors interpret.
+- Tell published works (with author and year: books, articles, chapters) from the user's own material (their notes and loose PDFs without author, such as reports or drafts): that is their work, not bibliography; do not attribute it to authors or present it as published literature.`,
+  fr: `BIBLIOGRAPHIE (ZOTERO). L'utilisateur a Zotero ouvert : vous pouvez consulter sa bibliographie (lecture seule). Confrontez les sources de la collection (images, livres, fiches) à ce qu'en disent les auteurs qui les ont étudiées.
+- {"tool":"zotero_search","query":"…"} cherche des œuvres par leurs mots dans les titres, auteurs, notes et le TEXTE INTÉGRAL des PDF ; "mode":"metadata" seulement titre, auteur et année ; "collection" : nom ou [clé] d'une collection ; "tag" ; "type" (book, journalArticle, bookSection…) ; "sort":"date" ; "limit" (jusqu'à 50) et "offset". La recherche porte sur les mots : essayez des synonymes et les langues de la bibliographie.
+- {"tool":"zotero_collections"} liste les collections ; "parent" liste celles d'une collection.
+- {"tool":"zotero_item","ids":["Z1"]} lit la fiche complète : auteurs, date, éditeur, résumé, étiquettes, notes de l'utilisateur et ses surlignages et commentaires dans le PDF.
+- {"tool":"zotero_find","item":"Z1","query":"…"} trouve les pages de cette œuvre avec tous ces mots ("match":"phrase" : la phrase exacte) ; "items": ["Z1","Z2"] cherche dans plusieurs.
+- {"tool":"zotero_read","item":"Z1","page":12,"pages":2} lit des pages du PDF (ou "item":"B3" pour lire autour d'une page).
+Les œuvres sont des références Z et leurs pages B. Citez les auteurs avec [[Z1]] et leurs mots littéraux avec «…» [[B3]] (vérifiés sur la page). Distinguez toujours ce que montrent les sources de la collection de ce qu'interprètent les auteurs de la bibliographie.
+- Distinguez aussi les œuvres publiées (avec auteur et année : livres, articles, chapitres) du matériel de l'utilisateur lui-même (ses notes et PDF isolés sans auteur, comme des rapports ou brouillons) : c'est son travail, pas de la bibliographie ; ne l'attribuez pas à des auteurs et ne le présentez pas comme littérature publiée.`,
+};
+/** The Zotero tools, with the shape of the user's library, when Zotero is open. */
+export function zoteroPrompt(language: string, inventory: string): string {
+  return `${ZOTERO_PROMPT[language as keyof typeof ZOTERO_PROMPT] ?? ZOTERO_PROMPT.es}\n\n${inventory}`;
+}
 
 export function researchPrompt(language: string): string {
   return PROMPT[language as keyof typeof PROMPT] ?? PROMPT.es;

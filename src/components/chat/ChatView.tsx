@@ -31,6 +31,7 @@ import {
   X,
   Trash2,
   Archive,
+  BookMarked,
   Filter,
 } from "lucide-react";
 import type { Settings } from "../../../shared/imago";
@@ -984,6 +985,9 @@ function compactJson(value: unknown, indent = ""): string {
     .join(",\n")}\n${indent}}`;
 }
 
+/** Steps whose label is what was searched for, shown in quotes. */
+const QUOTED_STEPS = new Set(["search_texts", "search_images", "zotero_search", "zotero_find"]);
+
 /** One search, reading or look of the research agent, as a line of its work. */
 function ToolStep({ trace }: { trace: ToolTrace }) {
   const t = useT();
@@ -995,7 +999,7 @@ function ToolStep({ trace }: { trace: ToolTrace }) {
         {trace.label && <small className="muted">{trace.label}</small>}
       </div>
     );
-  const Icon = trace.tool === "view" ? Filter : trace.tool === "look" ? Eye : trace.tool === "search_images" ? ImageIcon : trace.tool === "records" ? SquareStack : trace.tool === "read" ? BookOpen : Search;
+  const Icon = trace.tool.startsWith("zotero_") ? BookMarked : trace.tool === "view" ? Filter : trace.tool === "look" ? Eye : trace.tool === "search_images" ? ImageIcon : trace.tool === "records" ? SquareStack : trace.tool === "read" ? BookOpen : Search;
   const what =
     trace.tool === "search_texts"
       ? t("Buscó en los textos")
@@ -1009,7 +1013,17 @@ function ToolStep({ trace }: { trace: ToolTrace }) {
               ? t("Consultó fichas")
               : trace.tool === "view"
                 ? t("Creó una vista")
-                : t("Herramienta");
+                : trace.tool === "zotero_search"
+                  ? t("Buscó en Zotero")
+                  : trace.tool === "zotero_find"
+                    ? t("Buscó dentro de las obras")
+                    : trace.tool === "zotero_read"
+                      ? t("Leyó en Zotero")
+                      : trace.tool === "zotero_item"
+                        ? t("Consultó obras de Zotero")
+                        : trace.tool === "zotero_collections"
+                          ? t("Miró las colecciones de Zotero")
+                          : t("Herramienta");
   return (
     <div className={`chat-tool-step${trace.error ? " is-failed" : ""}`} data-testid="chat-tool-step">
       <Icon size={12} aria-hidden />
@@ -1017,7 +1031,11 @@ function ToolStep({ trace }: { trace: ToolTrace }) {
       {trace.tool === "look" && trace.refs ? (
         <LookedAt refs={trace.refs} />
       ) : (
-        trace.label && <span className="chat-tool-label">{trace.tool === "search_texts" || trace.tool === "search_images" ? `«${trace.label}»` : trace.label}</span>
+        trace.label && (
+          <span className="chat-tool-label">
+            {QUOTED_STEPS.has(trace.tool) ? `«${trace.label}»` : trace.label}
+          </span>
+        )
       )}
       {trace.error ? (
         <small className="chat-tool-error">{trace.error}</small>
