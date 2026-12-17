@@ -95,7 +95,8 @@ export function folio(text: string): string | null {
   // OCR reads the 1 of an old typeface as I or l, and 0 as O: "I07" is 107.
   if (/^[\dIl|Oo]{2,4}$/.test(core) && /\d/.test(core))
     return String(Number(core.replace(/[Il|]/g, "1").replace(/[Oo]/g, "0")));
-  if (core.length <= 6 && ROMAN.test(core)) return core.toLowerCase();
+  // Front matter counts in small roman numerals (i … lxxx); a lone M, D or C is a misread letter.
+  if (core.length <= 6 && ROMAN.test(core) && !/[mdc]/i.test(core)) return core.toLowerCase();
   return null;
 }
 
