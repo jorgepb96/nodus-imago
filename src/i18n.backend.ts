@@ -8,6 +8,7 @@ export const backendEn: Record<string, string> = {
   "No hay documentos compatibles entre los archivos elegidos.": "None of the chosen files is a supported document.",
   "Añade como máximo 500 documentos cada vez.": "Add at most 500 documents at a time.",
   "Documento no encontrado.": "Document not found.",
+  "La búsqueda por imagen necesita el modelo de búsqueda instalado.": "Image search needs the search model installed.",
   "Escribe una consulta.": "Type a query.",
   "No se encuentra el archivo original.": "The original file cannot be found.",
   "Falta el archivo.": "The file is missing.",

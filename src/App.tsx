@@ -1060,6 +1060,9 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
    * Opens a record with its list. The viewer can follow the database view
    * or search results on screen, or a list supplied by the caller.
    */
+  /** A record cited by the chat, opened in its panel on its own. */
+  const openCitedRecord = (rowId: string) =>
+    void perform(async () => open(await api.call("getRow", { id: rowId }), null));
   const recordOpenRequest = useRef(0);
   const [linkedRecord, setLinkedRecord] = useState<LinkedRecordSession | null>(null);
   /** The record was opened straight into its image viewer, without showing its panel first. */
@@ -2923,6 +2926,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                   databases={databases}
                   initialDatabaseIds={databaseId ? [databaseId] : undefined}
                   onOpenSettings={openApiSettings}
+                  onOpenRecord={openCitedRecord}
                 />
               </div>
             )
@@ -4534,6 +4538,7 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
               onClose={() => toggleChatPanel(false)}
               onExpand={() => setArea("chat")}
               onOpenSettings={openApiSettings}
+              onOpenRecord={openCitedRecord}
             />
           </aside>
         )}

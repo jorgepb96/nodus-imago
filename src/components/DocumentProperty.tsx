@@ -2,7 +2,7 @@
 // conversion stands, the reader of its Markdown, the original in the system's
 // own application, and «Añadir documento».
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Copy, ExternalLink, FilePlus, FileText, RotateCcw, X } from "lucide-react";
+import { BookOpen, Copy, ExternalLink, FilePlus, FileText, RotateCcw, SquareStack, X } from "lucide-react";
 import type { DatabaseColumn } from "../../shared/databases";
 import type { RecordRow } from "../../shared/imago";
 import { PAGE_ANCHOR, type DocumentText, type RecordDocument } from "../../shared/documents";
@@ -161,11 +161,14 @@ export function DocumentReader({
   document,
   page,
   onClose,
+  onOpenRecord,
 }: {
   document: Pick<RecordDocument, "id" | "fileName">;
   /** File page to open at (a search result, a citation). */
   page?: number | null;
   onClose: () => void;
+  /** Opens the record the document belongs to, when the reader was opened from elsewhere. */
+  onOpenRecord?: () => void;
 }) {
   const t = useT();
   const pagesRef = useRef<HTMLDivElement>(null);
@@ -209,6 +212,11 @@ export function DocumentReader({
               <small className="muted">
                 {text.pages && text.format === "pdf" ? `${text.pages.toLocaleString()} ${t("págs.")}` : ""}
               </small>
+              {onOpenRecord && (
+                <Button type="button" onClick={onOpenRecord}>
+                  <SquareStack size={14} /> {t("Abrir la ficha")}
+                </Button>
+              )}
               <Button type="button" onClick={() => {
                 void navigator.clipboard.writeText(text.markdown).then(() => {
                   setCopied(true);

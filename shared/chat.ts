@@ -36,6 +36,8 @@ export type ChatMessage = {
   reasoning?: string;
   /** A question: the data it was asked about («database», «database › view»…). */
   scope?: string[];
+  /** An answer: what its citations ([[T4.1]], [[I2]], [[R1]]) stand for. */
+  sources?: Record<string, import("./research").ChatSource>;
 };
 export type ChatFolder = {
   id: string;
@@ -96,6 +98,8 @@ export type ChatDelta = {
   conversationId: string;
   messageId: string;
   content: string;
+  /** References met so far, so citations show while the answer is written. */
+  sources?: Record<string, import("./research").ChatSource>;
   reasoning?: string;
   concilium?: ConciliumResult;
 };
@@ -321,8 +325,8 @@ const COPY = {
     assistant: "Asistente",
     result: "Resultado del cálculo",
     failed: "El cálculo ha fallado",
-    next: "Sigue con el plan: escribe el siguiente bloque calc si te falta algún dato, o la respuesta final si ya lo tienes todo.",
-    last: "No quedan más cálculos disponibles en esta respuesta: responde ya con lo que tienes y, si falta algo, dilo.",
+    next: "Sigue con el plan: escribe los siguientes bloques calc o tool si te falta algo, o la respuesta final si ya lo tienes todo.",
+    last: "No quedan más cálculos ni búsquedas disponibles en esta respuesta: responde ya con lo que tienes y, si falta algo, dilo.",
   },
   en: {
     database: "DATABASE",
@@ -340,8 +344,8 @@ const COPY = {
     assistant: "Assistant",
     result: "Calculation result",
     failed: "The calculation failed",
-    next: "Continue with the plan: write the next calc block if you still need data, or the final answer if you have everything.",
-    last: "No more calculations are available for this answer: answer now with what you have and say if something is missing.",
+    next: "Continue with the plan: write the next calc or tool blocks if you still need something, or the final answer if you have everything.",
+    last: "No more calculations or searches are available for this answer: answer now with what you have and say if something is missing.",
   },
   fr: {
     database: "BASE DE DONNÉES",
@@ -359,8 +363,8 @@ const COPY = {
     assistant: "Assistant",
     result: "Résultat du calcul",
     failed: "Le calcul a échoué",
-    next: "Poursuivez le plan : écrivez le bloc calc suivant s'il vous manque une donnée, ou la réponse finale si vous avez tout.",
-    last: "Il ne reste plus de calculs disponibles pour cette réponse : répondez maintenant avec ce que vous avez et, s'il manque quelque chose, dites-le.",
+    next: "Poursuivez le plan : écrivez les blocs calc ou tool suivants s'il vous manque quelque chose, ou la réponse finale si vous avez tout.",
+    last: "Il ne reste plus de calculs ni de recherches disponibles pour cette réponse : répondez maintenant avec ce que vous avez et, s'il manque quelque chose, dites-le.",
   },
 };
 
@@ -422,12 +426,21 @@ export function buildChatUser(
 
 /** What the model is told after a calculation ran. */
 export function calcFeedback(result: CalcOutcome, language: Language, last: boolean) {
+  return `${calcResultText(result, language)}\n\n${nextStep(language, last)}`;
+}
+/** A calculation's result as the model reads it. */
+export function calcResultText(result: CalcOutcome, language: Language) {
   const copy = COPY[language] ?? COPY.es;
   const body = result.ok
     ? `${copy.result}:\n\`\`\`json\n${result.result}\n\`\`\``
     : `${copy.failed}: ${result.error}`;
   const logs = result.logs.length ? `\nconsole.log:\n${result.logs.join("\n").slice(0, 2000)}` : "";
-  return `${body}${logs}\n\n${last ? copy.last : copy.next}`;
+  return `${body}${logs}`;
+}
+/** What the model is told to do after its steps ran. */
+export function nextStep(language: Language, last: boolean) {
+  const copy = COPY[language] ?? COPY.es;
+  return last ? copy.last : copy.next;
 }
 
 export type CalcOutcome =
@@ -452,6 +465,7 @@ export function readableAnswer(text: string): string {
     .replace(/```calc[^\S\n]*\n[\s\S]*?```/g, "")
     .replace(/```calc-result[^\S\n]*\n[\s\S]*?```/g, "")
     .replace(/```plan[^\S\n]*\n[\s\S]*?```/g, "")
+    .replace(/```(?:tool|tool-result|notes)[^\S\n]*\n[\s\S]*?```/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -479,7 +493,9 @@ export type ChatSegment =
   | { kind: "md"; text: string }
   | { kind: "chart"; spec: ChartSpec }
   | { kind: "calc"; code: string; result: { ok: boolean; result?: string; error?: string; ms?: number } | null }
-  | { kind: "plan"; steps: string[]; revision: boolean };
+  | { kind: "plan"; steps: string[]; revision: boolean }
+  | { kind: "tool"; trace: import("./research").ToolTrace }
+  | { kind: "notes"; text: string };
 
 /** The steps of a plan block: one per line, without list markers. */
 export function planSteps(body: string): string[] {
@@ -490,7 +506,7 @@ export function planSteps(body: string): string[] {
     .slice(0, 12);
 }
 
-const BLOCK_RE = /```(chart|calc|calc-result|plan)[^\S\n]*\n([\s\S]*?)```/g;
+const BLOCK_RE = /```(chart|calc|calc-result|plan|tool|tool-result|notes)[^\S\n]*\n([\s\S]*?)```/g;
 /**
  * An answer in reading order: Markdown, charts and calculations, each
  * calculation paired with its result. A block still being written while the
@@ -519,6 +535,18 @@ export function parseChatSegments(text: string): ChatSegment[] {
         out.push({ kind: "chart", spec: { ...spec, type: spec.type === ("pie" as string) ? "bar" : spec.type } });
       else pushText(match[0]);
     } else if (kind === "calc") out.push({ kind: "calc", code: body.trim(), result: null });
+    // A tool call shows through its result; the call itself is the model's.
+    else if (kind === "tool") continue;
+    else if (kind === "tool-result") {
+      try {
+        const trace = JSON.parse(body.trim()) as import("./research").ToolTrace;
+        if (trace && typeof trace.tool === "string") out.push({ kind: "tool", trace });
+      } catch {
+        /* A damaged trace is left out. */
+      }
+    } else if (kind === "notes") {
+      if (body.trim()) out.push({ kind: "notes", text: body.trim() });
+    }
     else if (kind === "plan") {
       const steps = planSteps(body);
       if (steps.length) out.push({ kind: "plan", steps, revision: out.some((segment) => segment.kind === "plan") });
@@ -535,7 +563,7 @@ export function parseChatSegments(text: string): ChatSegment[] {
     }
   }
   // A calculation or plan the model is still writing is hidden until it closes.
-  const rest = text.slice(cursor).replace(/```(?:calc|plan)[^\S\n]*\n[\s\S]*$/, "");
+  const rest = text.slice(cursor).replace(/```(?:calc|plan|tool|notes)[^\S\n]*\n[\s\S]*$/, "");
   pushText(rest);
   return out;
 }

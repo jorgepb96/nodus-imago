@@ -2,12 +2,14 @@
 // panel beside a database) and kept while the user moves around the app.
 import { useSyncExternalStore } from "react";
 import type { ConciliumResult } from "../../../shared/chat";
+import type { ChatSource } from "../../../shared/research";
 
 export type Run = {
   messageId: string | null;
   content: string;
   reasoning?: string;
   concilium?: ConciliumResult;
+  sources?: Record<string, ChatSource>;
   question: string;
   regenerate: boolean;
 };
@@ -32,6 +34,7 @@ function listen() {
         content: delta.content,
         reasoning: delta.reasoning,
         concilium: delta.concilium,
+        sources: delta.sources,
       }),
     );
   });
