@@ -157,8 +157,18 @@ function segments(markdown: string): Segment[] {
 const PAGES_PER_STEP = 20;
 
 /** The Markdown of a document, page by page, with its page numbers. */
-export function DocumentReader({ document, onClose }: { document: RecordDocument; onClose: () => void }) {
+export function DocumentReader({
+  document,
+  page,
+  onClose,
+}: {
+  document: Pick<RecordDocument, "id" | "fileName">;
+  /** File page to open at (a search result, a citation). */
+  page?: number | null;
+  onClose: () => void;
+}) {
   const t = useT();
+  const pagesRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState<DocumentText | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGES_PER_STEP);
@@ -174,6 +184,18 @@ export function DocumentReader({ document, onClose }: { document: RecordDocument
     };
   }, [document.id]);
   const parts = useMemo(() => (text ? segments(text.markdown) : []), [text]);
+  // The first part of the page asked for, shown and scrolled to once loaded.
+  const target = useMemo(
+    () => (page == null ? -1 : parts.findIndex((part) => part.page !== null && part.page >= page)),
+    [parts, page],
+  );
+  useEffect(() => {
+    if (target < 0) return;
+    setShown((n) => Math.max(n, target + PAGES_PER_STEP));
+    requestAnimationFrame(() =>
+      pagesRef.current?.querySelector(`[data-part="${target}"]`)?.scrollIntoView({ block: "start" }),
+    );
+  }, [target]);
   return (
     <Modal title={document.fileName} icon={BookOpen} onClose={onClose} wide>
       <div className="document-reader">
@@ -196,9 +218,9 @@ export function DocumentReader({ document, onClose }: { document: RecordDocument
                 <Copy size={14} /> {t(copied ? "Copiado" : "Copiar Markdown")}
               </Button>
             </div>
-            <div className="document-reader-pages">
+            <div className="document-reader-pages" ref={pagesRef}>
               {parts.slice(0, shown).map((part, i) => (
-                <section key={i} className="document-page">
+                <section key={i} data-part={i} className={i === target ? "document-page target" : "document-page"}>
                   {part.page !== null && (
                     <div className="document-page-label">
                       {part.label ? `p. ${part.label}` : `${t("pág.")} ${part.page}`}

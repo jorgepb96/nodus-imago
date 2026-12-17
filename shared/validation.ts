@@ -1223,6 +1223,28 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   openDocument: z.object({ id }).strict(),
   deleteDocument: z.object({ id }).strict(),
   documentText: z.object({ id }).strict(),
+  searchPassages: z
+    .object({
+      query: z.string().min(1).max(2000),
+      mode: z.enum(["literal", "semantic", "hybrid"]).optional(),
+      match: z.enum(["words", "phrase", "any"]).optional(),
+      databaseIds: z.array(id).max(500).optional(),
+      rowIds: z.array(id).max(5000).optional(),
+      documentIds: z.array(id).max(5000).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      offset: z.number().int().min(0).max(100000).optional(),
+      perDocument: z.number().int().min(1).max(100).optional(),
+    })
+    .strict(),
+  readDocument: z
+    .object({
+      documentId: id,
+      fromIndex: z.number().int().min(0).optional(),
+      toIndex: z.number().int().min(0).optional(),
+      page: z.number().int().min(1).optional(),
+      pages: z.number().int().min(1).max(40).optional(),
+    })
+    .strict(),
   convertDocumentAgain: z.object({ id }).strict(),
   reassignImage: z.object({ id, rowId: id, columnId: id }).strict(),
   deleteImages: z.object({ ids }).strict(),
@@ -1307,6 +1329,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   imageModelCatalog: z.object({ refresh: z.boolean().optional() }).strict(),
   savedSearches: z.undefined(),
   warmSearch: z.undefined(),
+  documentStats: z.undefined(),
   saveSearch: z.object({ name, input: searchSchema }).strict(),
   removeSearch: z.object({ id }).strict(),
 };

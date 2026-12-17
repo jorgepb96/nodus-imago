@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS document_texts(content_hash TEXT PRIMARY KEY,format T
 CREATE TABLE IF NOT EXISTS document_pages(content_hash TEXT NOT NULL,page INTEGER NOT NULL,kind TEXT NOT NULL,source TEXT NOT NULL,lines_json TEXT NOT NULL,PRIMARY KEY(content_hash,page));
 -- Passages of each converted text, for literal search (FTS5, kept in step by
 -- triggers) and search by meaning (one vector per passage and model).
-CREATE TABLE IF NOT EXISTS document_chunks(id INTEGER PRIMARY KEY,content_hash TEXT NOT NULL,idx INTEGER NOT NULL,text TEXT NOT NULL,headings_json TEXT NOT NULL,page_from INTEGER,page_to INTEGER,label_from TEXT,label_to TEXT,UNIQUE(content_hash,idx));
+CREATE TABLE IF NOT EXISTS document_chunks(id INTEGER PRIMARY KEY,content_hash TEXT NOT NULL,idx INTEGER NOT NULL,text TEXT NOT NULL,headings_json TEXT NOT NULL,page_from INTEGER,page_to INTEGER,label_from TEXT,label_to TEXT,marks_json TEXT NOT NULL DEFAULT '[]',UNIQUE(content_hash,idx));
 CREATE VIRTUAL TABLE IF NOT EXISTS document_chunks_fts USING fts5(text,content='document_chunks',content_rowid='id',tokenize='unicode61 remove_diacritics 2');
 CREATE TRIGGER IF NOT EXISTS document_chunks_insert AFTER INSERT ON document_chunks BEGIN INSERT INTO document_chunks_fts(rowid,text) VALUES(new.id,new.text); END;
 CREATE TRIGGER IF NOT EXISTS document_chunks_delete AFTER DELETE ON document_chunks BEGIN INSERT INTO document_chunks_fts(document_chunks_fts,rowid,text) VALUES('delete',old.id,old.text); END;

@@ -69,3 +69,75 @@ export function pageAnchor(page: number, label: string | null): string {
   return `<!-- page ${page}${label ? ` | p. ${label}` : ""} -->`;
 }
 export const PAGE_ANCHOR = /<!-- page (\d+)(?: \| p\. ([^ ]+?))? -->/g;
+
+/** A search over the passages of converted documents. */
+export type PassageSearchInput = {
+  query: string;
+  /** literal: the words themselves (FTS5); semantic: by meaning; hybrid (default): both, fused by rank. */
+  mode?: "literal" | "semantic" | "hybrid";
+  /** words: every word; phrase: the exact phrase; any: any significant word, ranked. */
+  match?: "words" | "phrase" | "any";
+  databaseIds?: string[];
+  /** Only the documents of these records (the books of a selection). */
+  rowIds?: string[];
+  documentIds?: string[];
+  limit?: number;
+  offset?: number;
+  /** At most this many passages of one document, so one book does not fill the page. */
+  perDocument?: number;
+};
+
+export type Passage = {
+  chunkId: number;
+  /** The attached document (its id in the record's «Documentos»). */
+  documentId: string;
+  rowId: string;
+  databaseId: string;
+  databaseName: string;
+  recordTitle: string;
+  fileName: string;
+  /** Order of the passage in the document, from 0. */
+  index: number;
+  text: string;
+  headings: string[];
+  pageFrom: number | null;
+  pageTo: number | null;
+  labelFrom: string | null;
+  labelTo: string | null;
+  /** How the passage is cited: «p. 23», «pp. 23–24» or «PDF 41». */
+  pages: string | null;
+  /** Where its text moves to another page, to cite one sentence by its own page. */
+  marks: import("./documentChunks").PageMark[];
+  /** Cosine similarity, when the passage was found by meaning. */
+  score?: number;
+  /** Whether the words of the query appear in it. */
+  literal: boolean;
+};
+
+export type PassagePage = {
+  passages: Passage[];
+  total: number;
+  /** Passages in scope, and how many of them have a vector for the current model. */
+  chunks: number;
+  indexed: number;
+};
+
+/** Consecutive passages of a document, to read on from a search result. */
+export type DocumentReading = {
+  documentId: string;
+  rowId: string;
+  fileName: string;
+  /** Passages in the whole document. */
+  passages: number;
+  parts: {
+    index: number;
+    headings: string[];
+    pages: string | null;
+    pageFrom: number | null;
+    pageTo: number | null;
+    labelFrom: string | null;
+    labelTo: string | null;
+    marks: import("./documentChunks").PageMark[];
+    text: string;
+  }[];
+};

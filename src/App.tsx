@@ -1,3 +1,4 @@
+import { PassageResults } from "./components/PassageResults";
 import {
   useCallback,
   useEffect,
@@ -301,7 +302,10 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     [logic, setLogic] = useState<"and" | "or">("and"),
     [criteriaContext, setCriteriaContext] = useState(""),
     [allDetails, setAllDetails] = useState<DatabaseDetail[]>([]),
-    [saved, setSaved] = useState<SavedSearch[]>([]);
+    [saved, setSaved] = useState<SavedSearch[]>([]),
+    // Search also looks in the text of attached documents, unless turned off.
+    [searchDocuments, setSearchDocuments] = useState(() => localStorage.getItem("imago.searchDocuments") !== "off"),
+    [documentPassages, setDocumentPassages] = useState(0);
   const mode = status?.semanticReady ? chosenMode : "literal";
   useEffect(() => {
     if (query === settled.query && weight === settled.weight) return;
@@ -313,6 +317,17 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
     );
     return () => clearTimeout(timer);
   }, [query, weight, settled, mode]);
+  useEffect(() => {
+    if (area !== "search") return;
+    let cancelled = false;
+    void window.imago
+      .call("documentStats")
+      .then((stats) => !cancelled && setDocumentPassages(stats.chunks))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [area, tick]);
   // Entering Search, or leaving Literal in it, loads the model before the first query.
   useEffect(() => {
     if (area === "search" && mode !== "literal") warmSearch();
@@ -3261,6 +3276,21 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                               )}
                             </div>
                           )}
+                          {documentPassages > 0 && (
+                            <button
+                              type="button"
+                              className={searchDocuments ? "search-documents-toggle active" : "search-documents-toggle"}
+                              aria-pressed={searchDocuments}
+                              title={t("Busca también en el texto de los documentos adjuntos (PDF, EPUB, Word…).")}
+                              onClick={() => {
+                                const next = !searchDocuments;
+                                setSearchDocuments(next);
+                                localStorage.setItem("imago.searchDocuments", next ? "on" : "off");
+                              }}
+                            >
+                              <FileText size={13} /> {t("Documentos")}
+                            </button>
+                          )}
                           <div className="scope-picker">
                             <CriteriaSelect
                               label={t("Bases de datos de la búsqueda")}
@@ -3328,6 +3358,17 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
                           </label>
                         )}
                       </form>
+                      {searchDocuments && documentPassages > 0 && searchedWords && (
+                        <PassageResults
+                          query={searchedWords}
+                          mode={mode}
+                          databaseIds={scope}
+                          revision={tick}
+                          onOpenRecord={(rowId) =>
+                            void perform(async () => open(await api.call("getRow", { id: rowId })))
+                          }
+                        />
+                      )}
                       {!modelReady && (
                         <p className="search-note">
                           <ShieldCheck size={14} />

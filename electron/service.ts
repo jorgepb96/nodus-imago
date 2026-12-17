@@ -70,6 +70,7 @@ import { annotationsW3c, importIiif, importTropy } from "./import/standards";
 import { buildNetwork } from "./db/network";
 import { ChatData } from "./chat/data";
 import { Documents } from "./documents/documents";
+import { PassageSearch } from "./documents/search";
 import type { SearchInput } from "../shared/imago";
 
 /** Statistics and the timeline describe one database at a time. */
@@ -150,6 +151,7 @@ export class Service {
   chatData: ChatData;
   images: Images;
   documents: Documents;
+  passages: PassageSearch;
   models: Models;
   host: InferenceHost;
   engine: Engine;
@@ -221,6 +223,7 @@ export class Service {
           ) => Promise<string>)
         | undefined,
     );
+    this.passages = new PassageSearch(this.repo, this.engine);
     if (remote)
       this.engine.remoteEmbed = (input, signal) =>
         remote(input, signal) as Promise<number[][]>;
@@ -330,7 +333,8 @@ export class Service {
       return "imported";
     };
     this.queue.onFinished = (kind) => {
-      if (kind === "images") this.autoIndex.soon();
+      // New images, or the text of new documents, become searchable soon.
+      if (kind === "images" || kind === "documents") this.autoIndex.soon();
     };
     this.queue.pump();
   }
@@ -822,6 +826,14 @@ export class Service {
         return this.documents.remove(input.id);
       case "documentText":
         return this.documents.text(input.id);
+      case "documentStats":
+        return this.repo.db
+          .prepare("SELECT (SELECT count(*) FROM document_assets) documents,(SELECT count(*) FROM document_chunks) chunks")
+          .get() as { documents: number; chunks: number };
+      case "searchPassages":
+        return this.passages.search(input);
+      case "readDocument":
+        return this.passages.read(input);
       case "_documentPath":
         return this.documents.originalPath(input.id);
       case "setPrimary": {

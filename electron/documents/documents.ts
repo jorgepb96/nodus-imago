@@ -153,12 +153,12 @@ export class Documents {
    */
   rechunk(hash: string, markdown: string) {
     const insert = this.repo.db.prepare(
-      "INSERT INTO document_chunks(content_hash,idx,text,headings_json,page_from,page_to,label_from,label_to) VALUES(?,?,?,?,?,?,?,?)",
+      "INSERT INTO document_chunks(content_hash,idx,text,headings_json,page_from,page_to,label_from,label_to,marks_json) VALUES(?,?,?,?,?,?,?,?,?)",
     );
     this.repo.db.transaction(() => {
       this.repo.db.prepare("DELETE FROM document_chunks WHERE content_hash=?").run(hash);
       for (const chunk of chunkMarkdown(markdown))
-        insert.run(hash, chunk.index, chunk.text, JSON.stringify(chunk.headings), chunk.pageFrom, chunk.pageTo, chunk.labelFrom, chunk.labelTo);
+        insert.run(hash, chunk.index, chunk.text, JSON.stringify(chunk.headings), chunk.pageFrom, chunk.pageTo, chunk.labelFrom, chunk.labelTo, JSON.stringify(chunk.marks));
     })();
   }
 
