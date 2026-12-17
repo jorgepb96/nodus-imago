@@ -16,6 +16,7 @@ import { VisualTagsCell } from "./VisualTagsCell";
 import { isVisualTagsColumn } from "../../shared/visualTags";
 import { legacyNotionImagePaths } from "../../shared/notionAttachments";
 import { BlockOutline } from "./BlockOutline";
+import { DocumentProperty } from "./DocumentProperty";
 import type { Perform } from "./Properties";
 import { useT } from "../i18n";
 
@@ -317,6 +318,8 @@ export function RecordFacts({
               onChanged={onChanged}
               onOpenRecord={onOpenRecord}
             />
+          ) : c.type === "documents" ? (
+            <DocumentProperty column={c} row={row} perform={perform} />
           ) : imageActions && ["attachment", "files", "ai_image"].includes(c.type) ? (
             <ImageProperty column={c} row={row} activeId={image?.id} actions={imageActions} />
           ) : visualTags ? (

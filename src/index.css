@@ -8829,6 +8829,40 @@ body.resizing-column * {
 .record-property-image[aria-current="true"] { border-color: var(--line); }
 .record-property-image .image-frame { flex: none; width: 36px; height: 28px; }
 .record-property-image span { overflow-wrap: anywhere; }
+/* «Documentos»: each document with where its conversion stands. */
+.record-property-documents,
+.record-property-documents ul { display: grid; gap: 5px; }
+.record-property-documents ul { margin: 0; padding: 0; list-style: none; }
+.record-property-documents li { display: flex; align-items: center; gap: 4px; }
+.record-property-documents > .button { justify-self: start; }
+.record-property-document {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 6px;
+  text-align: left;
+}
+.record-property-document:not(:disabled):hover { background: var(--hover); }
+.record-property-document:disabled { cursor: default; opacity: 1; }
+.record-property-document > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.record-property-document > span { display: grid; gap: 1px; min-width: 0; }
+.document-name { overflow-wrap: anywhere; }
+.document-status { color: var(--muted); font-size: 11.5px; }
+.document-status.error { color: var(--danger, #dc2626); }
+.cell-documents { display: flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; overflow: hidden; text-align: left; }
+.cell-documents > svg { flex: none; color: var(--muted); }
+.cell-documents > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-reader { display: grid; gap: 12px; }
+.document-reader-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.document-reader-pages { display: grid; gap: 18px; max-width: 72ch; margin: 0 auto; font-size: 14.5px; line-height: 1.65; }
+.document-page { display: grid; gap: 8px; }
+.document-page + .document-page { padding-top: 12px; border-top: 1px dashed var(--line); }
+.document-page-label { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.document-page-note { color: var(--muted); font-size: 12.5px; font-style: italic; }
+.document-reader > .button { justify-self: center; }
 .viewer-empty { font-size: 13px; line-height: 1.55; color: #a1a1aa; }
 .viewer-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .viewer-list li { position: relative; border: 1px solid #ffffff14; border-radius: 10px; }

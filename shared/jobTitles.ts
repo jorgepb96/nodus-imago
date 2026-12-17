@@ -10,6 +10,7 @@ const TITLES: Record<string, string> = {
   fingerprints: "Calcular huellas visuales",
   visualTags: "Sugerir etiquetas",
   upscale: "Escalado IA",
+  documents: "Convertir documentos",
 };
 
 export function jobTitle(job: Pick<Job, "kind" | "indexRows" | "indexAssets">): string {

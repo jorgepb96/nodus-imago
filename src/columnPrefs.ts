@@ -137,7 +137,7 @@ export function calculationsFor(column: DatabaseColumn): RollupFunction[] {
     return [...common, "sum", "average", "median", "min", "max", "range"];
   if (["date", "created_time", "last_edited_time"].includes(column.type))
     return [...common, "earliest_date", "latest_date", "date_range"];
-  if (["attachment", "files", "relation", "button", "ai_image"].includes(column.type))
+  if (["attachment", "files", "documents", "relation", "button", "ai_image"].includes(column.type))
     return ["count", "count_values", "count_empty", "percent_not_empty", "percent_empty"];
   return common;
 }

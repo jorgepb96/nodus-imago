@@ -48,6 +48,14 @@ CREATE INDEX IF NOT EXISTS cells_number ON db_cells(column_id,value_number);
 CREATE TABLE IF NOT EXISTS image_assets(id TEXT PRIMARY KEY,database_id TEXT NOT NULL REFERENCES db_databases(id) ON DELETE CASCADE,row_id TEXT NOT NULL REFERENCES db_rows(id) ON DELETE CASCADE,column_id TEXT NOT NULL REFERENCES db_columns(id) ON DELETE CASCADE,file_name TEXT NOT NULL,original_path TEXT NOT NULL,managed INTEGER NOT NULL,content_hash TEXT NOT NULL,bytes INTEGER NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,metadata_json TEXT NOT NULL,description TEXT,position INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,UNIQUE(row_id,column_id,content_hash));
 CREATE INDEX IF NOT EXISTS assets_database ON image_assets(database_id,row_id);
 CREATE INDEX IF NOT EXISTS assets_hash ON image_assets(content_hash);
+-- Documents of a «Documentos» property. Their text belongs to the file, by
+-- content: a book attached to two records is converted once. Each page is
+-- kept as it is read, so a long conversion resumes where it stopped.
+CREATE TABLE IF NOT EXISTS document_assets(id TEXT PRIMARY KEY,database_id TEXT NOT NULL REFERENCES db_databases(id) ON DELETE CASCADE,row_id TEXT NOT NULL REFERENCES db_rows(id) ON DELETE CASCADE,column_id TEXT NOT NULL REFERENCES db_columns(id) ON DELETE CASCADE,file_name TEXT NOT NULL,original_path TEXT NOT NULL,managed INTEGER NOT NULL,content_hash TEXT NOT NULL,format TEXT NOT NULL,bytes INTEGER NOT NULL,position INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,UNIQUE(row_id,column_id,content_hash));
+CREATE INDEX IF NOT EXISTS document_assets_row ON document_assets(row_id,column_id,position);
+CREATE INDEX IF NOT EXISTS document_assets_hash ON document_assets(content_hash);
+CREATE TABLE IF NOT EXISTS document_texts(content_hash TEXT PRIMARY KEY,format TEXT NOT NULL,state TEXT NOT NULL,pages INTEGER,done_pages INTEGER NOT NULL DEFAULT 0,unread_pages INTEGER NOT NULL DEFAULT 0,markdown TEXT,engine TEXT,error TEXT,updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS document_pages(content_hash TEXT NOT NULL,page INTEGER NOT NULL,kind TEXT NOT NULL,source TEXT NOT NULL,lines_json TEXT NOT NULL,PRIMARY KEY(content_hash,page));
 CREATE TABLE IF NOT EXISTS db_relations(id TEXT PRIMARY KEY,database_id TEXT NOT NULL REFERENCES db_databases(id) ON DELETE CASCADE,row_id TEXT NOT NULL REFERENCES db_rows(id) ON DELETE CASCADE,column_id TEXT NOT NULL REFERENCES db_columns(id) ON DELETE CASCADE,target_kind TEXT NOT NULL,target_id TEXT NOT NULL,target_vault_id TEXT,label TEXT,position INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS relations_row ON db_relations(row_id,column_id);
 CREATE INDEX IF NOT EXISTS relations_target ON db_relations(target_id);

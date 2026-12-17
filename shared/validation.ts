@@ -1219,6 +1219,11 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   queryImage: z.undefined(),
   setPrimary: z.object({ id }).strict(),
   deleteImage: z.object({ id }).strict(),
+  addDocuments: z.object({ rowId: id, columnId: id }).strict(),
+  openDocument: z.object({ id }).strict(),
+  deleteDocument: z.object({ id }).strict(),
+  documentText: z.object({ id }).strict(),
+  convertDocumentAgain: z.object({ id }).strict(),
   reassignImage: z.object({ id, rowId: id, columnId: id }).strict(),
   deleteImages: z.object({ ids }).strict(),
   reassignImages: z
