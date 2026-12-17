@@ -26,7 +26,25 @@ const exercise = (executable) =>
   run(process.execPath, ["scripts/ci-e2e.mjs"], {
     ...process.env,
     IMAGO_E2E_EXECUTABLE: executable,
+    IMAGO_E2E_SMOKE: "0",
   });
+// IMAGO_PACKAGED_SMOKE=1 (pull requests): the primary package of each
+// platform (DMG, NSIS, AppImage) runs every desktop flow; the others carry
+// the same files and only need to start and work. Releases leave it unset.
+const smoke = process.env.IMAGO_PACKAGED_SMOKE === "1";
+const verifyPackage = async (executable, label) => {
+  if (smoke) {
+    await run(process.execPath, ["scripts/ci-e2e.mjs"], {
+      ...process.env,
+      IMAGO_E2E_EXECUTABLE: executable,
+      IMAGO_E2E_SMOKE: "1",
+    });
+    evidence.push(`${label}: launch check`);
+  } else {
+    await exercise(executable);
+    evidence.push(`${label}: all desktop flows`);
+  }
+};
 /** Whether the DMG is still mounted, checking the resolved mountpoint too. */
 const mounted = async (mount) => {
   const paths = [mount, await fs.realpath(mount).catch(() => null)];
@@ -74,10 +92,10 @@ if (process.platform === "darwin") {
   const zip = path.join(temporary, "zip");
   await fs.mkdir(zip);
   await run("ditto", ["-x", "-k", pick(".zip"), zip]);
-  await exercise(
+  await verifyPackage(
     path.join(zip, "Nodus Imago.app", "Contents", "MacOS", "Nodus Imago"),
+    "ZIP extracted",
   );
-  evidence.push("ZIP extracted: all desktop flows");
 } else if (process.platform === "win32") {
   const installed = path.join(temporary, "installed");
   await run(pick(".exe"), ["/S", "/D=" + installed]);
@@ -101,8 +119,7 @@ if (process.platform === "darwin") {
   await exercise(path.join(extract, "squashfs-root", "AppRun"));
   evidence.push("AppImage extracted: all desktop flows");
   await run("sudo", ["apt-get", "install", "-y", pick(".deb")]);
-  await exercise("/opt/Nodus Imago/nodus-imago");
-  evidence.push("DEB installed: all desktop flows");
+  await verifyPackage("/opt/Nodus Imago/nodus-imago", "DEB installed");
   const rpm = path.join(temporary, "rpm");
   await fs.mkdir(rpm);
   await new Promise((resolve, reject) => {
@@ -133,8 +150,7 @@ if (process.platform === "darwin") {
       check();
     });
   });
-  await exercise(path.join(rpm, "opt", "Nodus Imago", "nodus-imago"));
-  evidence.push("RPM extracted: all desktop flows on Ubuntu host");
+  await verifyPackage(path.join(rpm, "opt", "Nodus Imago", "nodus-imago"), "RPM extracted on Ubuntu host");
 }
 await fs.mkdir("test-results", { recursive: true });
 await fs.writeFile(

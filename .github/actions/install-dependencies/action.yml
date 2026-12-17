@@ -1,0 +1,46 @@
+name: Install dependencies
+description: >
+  System packages, then node_modules from the cache when the lockfile and the
+  native install script have not changed; otherwise a full npm ci (which
+  compiles the native modules) whose result is cached for the next run.
+  Pull request caches stay on their branch; main fills its own through
+  deps-cache.yml, so a release only ever reads what main built.
+inputs:
+  os:
+    description: The runner image (matrix.os), part of the cache key
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        if [ "${{ inputs.os }}" = "ubuntu-24.04-arm" ]; then
+          sudo apt-get install -y clang-15 rpm cpio xvfb libnspr4 libnss3 libgtk-3-0t64 libgbm1 libasound2t64 libxss1 libxtst6 libatspi2.0-0t64 libx11-xcb1 libxdamage1 libxrandr2
+        else
+          sudo apt-get install -y clang-15 rpm cpio xvfb libnspr4 libnss3 libgtk-3-0 libgbm1 libasound2 libxss1 libxtst6 libatspi2.0-0 libx11-xcb1 libxdamage1 libxrandr2
+        fi
+        echo "CC=clang-15" >> "$GITHUB_ENV"
+        echo "CXX=clang++-15" >> "$GITHUB_ENV"
+    - uses: actions/cache@v6
+      id: modules
+      with:
+        path: node_modules
+        key: node-modules-v1-${{ inputs.os }}-node24-${{ hashFiles('package-lock.json', 'scripts/install-native.mjs') }}
+    # A native module without a prebuilt binary is compiled by node-gyp,
+    # which needs distutils: better-sqlite3's git checkout prepares sqlite3
+    # with an old node-gyp, and the runner's newest Python has no distutils.
+    # Give node-gyp a Python with setuptools, which provides it.
+    - if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/setup-python@v6
+      id: gyp-python
+      with: { python-version: "3.12" }
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        python -m pip install --disable-pip-version-check setuptools
+        echo "npm_config_python=${{ steps.gyp-python.outputs.python-path }}" >> "$GITHUB_ENV"
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
