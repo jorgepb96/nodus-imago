@@ -77,6 +77,7 @@ import { endRun, startRun, useChatRuns } from "./chatRuns";
 import { DatabasesBalloon, ViewsBalloon } from "./ChatScope";
 import { SystemPromptControl } from "./ChatSystemPrompt";
 import { ConciliumControl, ConciliumResponses } from "./ChatConcilium";
+import { WebSearchEngine } from "./WebSearchEngine";
 import { EffortControl } from "./ChatEffort";
 import { ChatQueue } from "./ChatQueue";
 import { useModelInfo } from "./useModelInfo";
@@ -205,6 +206,10 @@ export function ChatView({
   );
   const [web, setWeb] = useState<boolean>(() =>
     stored<boolean>("imago.chat.web", false),
+  );
+  // The engine's notice, until the user closes it.
+  const [engineNotice, setEngineNotice] = useState<boolean>(
+    () => !stored<boolean>("imago.chat.webEngineDismissed", false),
   );
   // The thinking level is remembered per model, as in Nodus.
   const [effortMemory, setEffortMemory] = useState<Record<string, ChatEffort>>(
@@ -1032,6 +1037,15 @@ export function ChatView({
             )}
           </div>
           <footer className="research-composer-footer">
+            {web && engineNotice && !compact && (
+              <WebSearchEngine
+                variant="chat"
+                onDismiss={() => {
+                  setEngineNotice(false);
+                  store("imago.chat.webEngineDismissed", true);
+                }}
+              />
+            )}
             {queueKey && (
               <ChatQueue
                 queueKey={queueKey}

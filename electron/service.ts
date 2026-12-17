@@ -62,6 +62,8 @@ import { ThenNow } from "./thenNow/thenNow";
 import { exportLabel } from "../shared/workshop";
 import { version as APP_VERSION } from "../package.json";
 import { UPSCALE_ENV_ID, UPSCALE_MODEL_ID, UPSCALE_RUNTIME_ID } from "../shared/upscale";
+import { WebSearchSetup } from "./web/runtime";
+import { WEBSEARCH_INSTALL_LABEL } from "../shared/websearch";
 import { NeighbourSuggestions } from "./db/suggest";
 import { DetailSearch } from "./ai/detailSearch";
 import { preparePlates } from "./export/plates";
@@ -146,6 +148,7 @@ export class Service {
   private heritageTowns = new WeakMap<object, Promise<Towns>>();
   restorations: Restorations;
   upscaler: Upscaler;
+  websearch: WebSearchSetup;
   workshop: Workshop;
   thenNow: ThenNow;
   suggestions: NeighbourSuggestions;
@@ -263,6 +266,9 @@ export class Service {
       return "imported";
     };
     this.queue.upscaleEnvironment = (signal, message) => this.upscaler.prepareEnvironment(signal, message);
+    // The research chat's optional web search engine, from runtime/searxng.
+    this.websearch = new WebSearchSetup(this.repo, this.models, this.upscaler, path.join(path.dirname(script), "searxng"));
+    this.queue.websearchEnvironment = (signal, message) => this.websearch.prepare(signal, message);
     this.queue.documentOne = (payload, index, signal, message) => this.documents.processOne(payload, index, signal, message);
     this.works = new Works(this.repo, this.variants);
     this.visualTags = new VisualTags(this.repo);
@@ -1783,6 +1789,21 @@ export class Service {
         return this.chatData.context(input.databaseIds, input.mode, input.language, input.viewIds ?? [], input.criteria ?? null);
       case "_research":
         return this.researchData.run(input as ResearchRequest);
+      case "_webSearchRuntime":
+        return this.websearch.runtime();
+      case "webSearchStatus":
+        return this.websearch.status();
+      case "webSearchInstall": {
+        const id = await this.websearch.install();
+        this.queue.pump();
+        return id;
+      }
+      case "webSearchUninstall":
+        for (const job of this.repo.jobs())
+          if (job.kind === "prepare" && job.label === WEBSEARCH_INSTALL_LABEL && ["queued", "running", "paused"].includes(job.state))
+            this.queue.control(job.id, "cancel", false);
+        await this.websearch.uninstall();
+        return;
       case "_chatDataset":
         return this.chatData.dataset(input.databaseIds, input.viewIds ?? [], input.criteria ?? null);
       case "_chatPrompt":

@@ -1,4 +1,6 @@
 import sharp from "sharp";
+import { configureWebSearch, stopWebSearch } from "./web/search";
+import type { WebSearchRuntime } from "../shared/websearch";
 import {
   app,
   BrowserWindow,
@@ -608,6 +610,8 @@ app.whenReady().then(async () => {
       });
     }
   });
+  // The research chat's web search engine, when the user installed it.
+  configureWebSearch(() => call("_webSearchRuntime") as Promise<WebSearchRuntime | null>);
   chats = new ChatRunner(call, providers, sandboxScript(__dirname), (delta) =>
     window?.webContents.send("imago:chat-delta", delta),
   );
@@ -699,6 +703,8 @@ app.whenReady().then(async () => {
           return null;
         return { doi, version: version.replace(/^v/, ""), year: date.slice(0, 4) };
       }
+      // A running engine stops before its files are removed (the worker removes them).
+      if (command === "webSearchUninstall") stopWebSearch();
       if (command === "openZotero") {
         const { library, key, page } = safe as { library: string; key: string; page?: number };
         const where = library === "users/0" ? "library" : library;
@@ -1386,6 +1392,7 @@ app.on("before-quit", (event) => {
   updates?.close();
   announcements?.close();
   chats?.cancelAll();
+  stopWebSearch();
   void (async () => {
     tunnel?.killSync();
     await mcp?.stop().catch(() => {});

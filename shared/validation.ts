@@ -697,6 +697,9 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   upscaleStatus: z.object({ refresh: z.boolean().optional() }).strict().optional(),
   upscaleInstall: z.undefined(),
   upscaleUninstall: z.undefined(),
+  webSearchStatus: z.undefined(),
+  webSearchInstall: z.undefined(),
+  webSearchUninstall: z.undefined(),
   upscaleProbe: z.undefined(),
   upscaleEnqueue: z
     .object({

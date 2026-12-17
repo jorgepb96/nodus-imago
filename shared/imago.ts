@@ -596,6 +596,9 @@ export type Commands = {
   /** Queues the download of the model and the preparation of its environment. */
   upscaleInstall: { input: void; result: string };
   upscaleUninstall: { input: void; result: void };
+  webSearchStatus: { input: void; result: import("./websearch").WebSearchStatus };
+  webSearchInstall: { input: void; result: string };
+  webSearchUninstall: { input: void; result: void };
   /** Asks PyTorch what it sees (exact GPU memory) once the environment is installed. */
   upscaleProbe: { input: void; result: import("./upscale").UpscaleStatus };
   upscaleEnqueue: {
