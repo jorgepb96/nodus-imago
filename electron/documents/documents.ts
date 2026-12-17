@@ -97,6 +97,13 @@ export class Documents {
       this.repo.db
         .prepare("UPDATE document_texts SET state='pending',done_pages=0,unread_pages=0,markdown=NULL,error=NULL,updated_at=? WHERE content_hash=?")
         .run(now(), asset.content_hash);
+      // A failed task for this document alone is replaced by the new attempt.
+      const failed = this.repo.db.prepare("SELECT id,payload_json FROM jobs WHERE kind='documents' AND state='failed'").all() as { id: string; payload_json: string }[];
+      for (const job of failed) {
+        const payload = JSON.parse(job.payload_json) as DocumentJobPayload;
+        const only = payload.files.every((file) => (file.rowId ?? payload.rowId) === asset.row_id && file.name === asset.file_name);
+        if (payload.files.length && only) this.repo.db.prepare("DELETE FROM jobs WHERE id=?").run(job.id);
+      }
     })();
     const row = this.repo.getRow(asset.row_id);
     return this.queue({

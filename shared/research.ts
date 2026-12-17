@@ -180,6 +180,39 @@ export class SourceRegistry {
   get(alias: string): ChatSource | undefined {
     return this.sources[alias.toUpperCase()];
   }
+  /**
+   * The references of earlier answers in the conversation keep their names, so
+   * the model can cite them again and new ones never take an old name.
+   */
+  seed(earlier: (Record<string, ChatSource> | undefined)[]) {
+    for (const sources of earlier)
+      for (const [alias, source] of Object.entries(sources ?? {})) {
+        const match = /^([TIRD])(\d+)$/.exec(alias);
+        if (!match || this.sources[alias]) continue;
+        const prefix = match[1] as "T" | "I" | "R" | "D";
+        // A quotation belonged to its answer; the passage itself is what stays.
+        const plain: ChatSource = source.kind === "text" ? { ...source, quote: undefined, verified: undefined } : source;
+        this.sources[alias] = plain;
+        const key =
+          plain.kind === "text"
+            ? `T:${plain.documentId}#${plain.index}`
+            : plain.kind === "image"
+              ? `I:${plain.assetId}`
+              : plain.kind === "record"
+                ? `R:${plain.rowId}`
+                : `D:${plain.documentId}`;
+        this.keys.set(key, alias);
+        this.counters[prefix] = Math.max(this.counters[prefix], Number(match[2]));
+      }
+  }
+  /** Passages cited again from an earlier answer: their text, to check the quotation. */
+  textsMissing(answer: string): string[] {
+    const cited = new Set([...answer.matchAll(CITE_RE)].map((m) => m[1].toUpperCase()));
+    return [...cited].filter((alias) => this.sources[alias]?.kind === "text" && !this.texts.has(alias));
+  }
+  keepText(alias: string, p: ResearchPassage) {
+    this.texts.set(alias, { text: p.text, headings: p.headings, marks: p.marks, pageFrom: p.pageFrom, pageTo: p.pageTo, labelFrom: p.labelFrom, labelTo: p.labelTo });
+  }
 }
 
 // --- Parsing what the model asks -----------------------------------------------
@@ -395,7 +428,8 @@ export function recordText(registry: SourceRegistry, record: ResearchRecord): { 
 
 // --- Checking citations ------------------------------------------------------------
 
-const CITE_RE = /\[\[([TIRD]\d+)\]\]/gi;
+// A citation, with or without the number of an earlier quotation ([[T4]], [[T4.2]]).
+const CITE_RE = /\[\[([TIRD]\d+)(?:\.\d+)?\]\]/gi;
 const OPEN_QUOTES: Record<string, string> = { "»": "«", "”": "“", '"': '"', "’": "‘" };
 
 /** Letters and digits only, folded, with each position's place in the original. */
@@ -510,17 +544,6 @@ export function checkCitations(answer: string, registry: SourceRegistry): { text
     return `[[${id}]]`;
   });
   return { text, sources };
-}
-
-/** Citations as readable text, for an earlier answer read again as history. */
-export function citationsAsText(text: string, sources: Record<string, ChatSource> | undefined): string {
-  return text.replace(/\[\[([TIRD]\d+(?:\.\d+)?)\]\]/g, (_token, alias: string) => {
-    const source = sources?.[alias];
-    if (!source) return "";
-    if (source.kind === "text") return `(${source.title}${source.pages ? `, ${source.pages}` : ""})`;
-    if (source.kind === "image") return `(image of «${source.title}»)`;
-    return `(«${source.title}»)`;
-  });
 }
 
 // --- Keeping the context within bounds -----------------------------------------------

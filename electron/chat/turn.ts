@@ -39,7 +39,6 @@ import {
   RESEARCH_LIMITS,
   SourceRegistry,
   checkCitations,
-  citationsAsText,
   compact,
   extractSteps,
   passagesText,
@@ -270,6 +269,8 @@ export class ChatRunner {
         }
         for (const call of step.calls.slice(0, CALLS_PER_ROUND)) {
           if (calls >= limits.calls) break;
+          // A placeholder step («noop») asks for nothing: it is passed over quietly.
+          if (/^(noop|none|tool|nothing)$/i.test(call.tool) && !call.query && !call.ids && !call.images) continue;
           calls++;
           const outcome = await this.tool(call, input, shown, vision, signal);
           full.push(outcome.full);
@@ -469,15 +470,20 @@ export class ChatRunner {
           };
         }
         case "search_images": {
-          const { records, total, indexed } = result as { records: ResearchRecord[]; total: number; indexed?: number };
+          const { records, total, ranked, indexed } = result as { records: ResearchRecord[]; total: number; ranked?: boolean; indexed?: number };
           const lines = records.map((record) => recordText(registry, record));
+          const from = request.args.offset ?? 0;
+          // By meaning every record is ordered, so the total says nothing: the
+          // model reads the closest ones and their similarity.
           const header =
-            `search_images «${request.args.query ?? request.args.similarTo ?? ""}»: ${total} record(s); showing ${records.length}.` +
+            (ranked
+              ? `search_images «${request.args.query ?? request.args.similarTo ?? ""}» (by meaning): records ${from + 1}–${from + records.length} of ${total} compared, closest first; similarity falls as the list goes on (use offset for more).`
+              : `search_images «${request.args.query ?? ""}» (by words): ${total} record(s) match; showing ${records.length}.`) +
             (indexed === 0 ? " Note: no image is indexed yet, so only the records' text was compared." : "");
           return {
             full: [header, ...lines.map((l) => l.full)].join("\n\n"),
             digest: [header, ...lines.map((l) => l.head)].join("\n"),
-            trace: { tool: "search_images", label: request.args.query ?? "", count: total, refs: lines.map((l) => l.alias) },
+            trace: { tool: "search_images", label: request.args.query ?? "", count: ranked ? records.length : total, refs: lines.map((l) => l.alias) },
             images: [],
           };
         }
@@ -548,6 +554,7 @@ export class ChatRunner {
     };
     // The references of this answer, shared by every model that works on it.
     const registry = new SourceRegistry();
+    registry.seed(messages.map((m) => m.sources));
     // The agent's views of this conversation, made in earlier answers or in this one.
     const views = new AgentViews(messages);
     let content = "",
@@ -579,9 +586,8 @@ export class ChatRunner {
         ? await this.call("_chatPrompt", { id: request.systemPromptId }).catch(() => null)
         : null;
       const system = composeChatSystemPrompt(`${chatSystem(language)}\n\n${researchPrompt(language)}`, custom);
-      // Earlier answers are read with their citations as plain words: their
-      // short references belonged to their own turn.
-      const history = messages.slice(0, -1).map((m) => (m.sources ? { ...m, content: citationsAsText(m.content, m.sources) } : m));
+      // Earlier answers keep their citations: their references stay valid in the conversation.
+      const history = messages.slice(0, -1);
       const user = buildChatUser(buildChatContext(parts, language), question, history, language, scope);
       let data: Promise<string> | null = null;
       const dataset = () =>
@@ -668,6 +674,16 @@ export class ChatRunner {
           },
         });
         result.status = "complete";
+      }
+      // Passages cited again from an earlier answer are read, to check the quotation.
+      for (const alias of registry.textsMissing(content)) {
+        const source = registry.get(alias);
+        if (source?.kind !== "text") continue;
+        const read = (await this.call("_research", { tool: "read", args: { documentId: source.documentId, fromIndex: source.index, toIndex: source.index } }).catch(
+          () => null,
+        )) as { passages: ResearchPassage[] } | null;
+        const passage = read?.passages.find((p) => p.index === source.index);
+        if (passage) registry.keepText(alias, passage);
       }
       const checked = checkCitations(content.trim(), registry);
       answer.content = checked.text;

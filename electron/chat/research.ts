@@ -138,6 +138,7 @@ export class ResearchData {
       const from = args.offset ?? 0;
       return {
         total: ids.length,
+        ranked: input.mode !== "literal",
         indexed: undefined,
         records: ids
           .slice(from, from + input.limit)
@@ -148,6 +149,8 @@ export class ResearchData {
     const page = await this.engine.search(input);
     return {
       total: page.total,
+      // A search by meaning orders every record; its total is not a count of matches.
+      ranked: input.mode !== "literal",
       indexed: page.indexed,
       records: page.rows.map((row) => ({
         ...(this.record(row.id, false, row) as ResearchRecord),
