@@ -6,6 +6,19 @@ const REQUEST_TIMEOUT = 10 * 60_000;
 const IDLE_MS = 60_000;
 /** Characters of the worker's stderr kept to explain why it stopped. */
 const STDERR_TAIL = 4000;
+/** Loading and checking the model on a GPU answers well within this; a driver
+ * that hangs instead sends the work back to the CPU. */
+const GPU_START_MS = 3 * 60_000;
+/** Platforms where the bundled ONNX Runtime ships a GPU backend (WebGPU, and
+ * DirectML on Windows). IMAGO_EMBEDDING_GPU=0 keeps everything on the CPU. */
+export function gpuEmbeddingAvailable(
+  platform: string = process.platform,
+  arch: string = process.arch,
+  flag: string | undefined = process.env.IMAGO_EMBEDDING_GPU,
+) {
+  if (flag === "0") return false;
+  return platform === "darwin" || platform === "win32" || (platform === "linux" && arch === "x64");
+}
 
 /** The worker stopped while a request was waiting for it. `retryable` marks a
  * stop the request did not cause (a crash, or a restart for someone else), so
@@ -47,6 +60,12 @@ export class OnnxHost {
   private worker: ChildProcess | null = null;
   private key = "";
   private nextId = 0;
+  /** Bulk work may use the GPU until it fails once in this session. */
+  private gpu = gpuEmbeddingAvailable();
+  /** The GPU matched the CPU once: later starts skip the check. */
+  private verified = false;
+  /** Where the loaded model runs: "cpu", "webgpu" or "dml". */
+  device = "cpu";
   private idle?: ReturnType<typeof setTimeout>;
   private keepUntil = 0;
   private pending = new Map<
@@ -128,13 +147,14 @@ export class OnnxHost {
     inputs: { image?: string; text?: string; role?: string }[],
     signal?: AbortSignal,
     visionBudget = 280,
+    bulk = false,
   ): Promise<number[][]> {
     if (process.platform === "darwin" && process.arch === "x64")
       throw new Error(
         "EmbeddingGemma ONNX no está disponible en Mac Intel. Selecciona Harrier.",
       );
     const send = () =>
-      this.request(directory, threads, dimensions, inputs, signal, visionBudget);
+      this.request(directory, threads, dimensions, inputs, signal, visionBudget, bulk);
     try {
       return await send();
     } catch (error) {
@@ -152,10 +172,15 @@ export class OnnxHost {
     inputs: { image?: string; text?: string; role?: string }[],
     signal: AbortSignal | undefined,
     visionBudget: number,
+    bulk: boolean,
   ): Promise<number[][]> {
     if (signal?.aborted) throw new Error("Indexación cancelada.");
-    const key = directory + ":" + threads;
-    if (this.worker && this.key !== key)
+    // Bulk work goes to the GPU; a single query takes whichever model is
+    // loaded, or the CPU, which starts in a fraction of the time.
+    const base = directory + ":" + threads + ":",
+      mode = bulk && this.gpu ? "gpu" : "cpu",
+      key = base + mode;
+    if (this.worker && this.key !== key && (bulk || !this.key.startsWith(base)))
       await this.close(
         new OnnxStopped(
           "El motor ONNX se reinició mientras procesaba esta ficha.",
@@ -180,12 +205,22 @@ export class OnnxHost {
       });
       this.worker = worker;
       this.key = key;
+      this.device = "cpu";
       let stderr = "";
       worker.stdout?.on("data", () => {});
       worker.stderr?.on("data", (chunk) => {
         stderr = (stderr + String(chunk)).slice(-STDERR_TAIL);
       });
       worker.on("message", (message: any) => {
+        if (typeof message.device === "string") {
+          this.device = message.device;
+          if (mode === "gpu") {
+            // The GPU was refused (no adapter, a failed check, an error):
+            // do not try it again in this session.
+            if (message.device === "cpu") this.gpu = false;
+            else this.verified = true;
+          }
+        }
         const item = this.pending.get(message.id);
         if (!item) return;
         this.pending.delete(message.id);
@@ -206,6 +241,8 @@ export class OnnxHost {
         );
       });
       worker.on("exit", (code, signal) => {
+        // A worker that dies by itself on the GPU leaves the GPU for good.
+        if (this.worker === worker && mode === "gpu") this.gpu = false;
         if (this.worker === worker) {
           clearTimeout(this.idle);
           this.worker = null;
@@ -223,7 +260,22 @@ export class OnnxHost {
           report();
         });
       });
-      worker.send({ operation: "init", directory, threads });
+      worker.send({
+        operation: "init",
+        directory,
+        threads,
+        gpu: mode === "gpu",
+        verify: !this.verified,
+      });
+      if (mode === "gpu") {
+        const watch = setTimeout(() => {
+          if (this.worker !== worker) return;
+          this.gpu = false;
+          void this.close(new OnnxStopped("La GPU no respondió; se sigue con la CPU.", true));
+        }, GPU_START_MS);
+        worker.once("message", () => clearTimeout(watch));
+        worker.once("exit", () => clearTimeout(watch));
+      }
     }
     const worker = this.worker!;
     return new Promise((resolve, reject) => {

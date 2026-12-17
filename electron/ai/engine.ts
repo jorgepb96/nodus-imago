@@ -360,9 +360,11 @@ export class Engine {
         );
     return vectors;
   }
+  /** `bulk` marks indexing and other long runs, which may use the GPU. */
   async embed(
     inputs: { image?: string; view?: ImageView; text?: string; role?: string }[],
     signal?: AbortSignal,
+    bulk = false,
   ): Promise<number[][]> {
     const settings = this.repo.getSettings();
     this.ready(settings.embeddingModel);
@@ -398,6 +400,7 @@ export class Engine {
           prepared,
           signal,
           settings.visionBudget ?? 280,
+          bulk,
         );
       if (settings.embeddingModel === HARRIER_ID) {
         const results: number[][] = [];
@@ -633,6 +636,7 @@ export class Engine {
     const vectors = await this.embed(
       batch.map((b) => ({ image: b.original_path, view: assetView(b.metadata_json) })),
       signal,
+      true,
     );
     this.remember(
       batch.slice(1).map((b, i) => ["image:" + b.content_hash, vectors[i + 1]]),
@@ -663,7 +667,7 @@ export class Engine {
         const headings = (JSON.parse(chunk.headings_json) as string[]).filter(Boolean);
         return (headings.length ? headings.join(" › ") + "\n\n" : "") + chunk.text;
       };
-      const vectors = await this.embed(batch.map((chunk) => ({ text: text(chunk), role: "document" })), signal);
+      const vectors = await this.embed(batch.map((chunk) => ({ text: text(chunk), role: "document" })), signal, true);
       this.remember(batch.slice(1).map((chunk, i) => [`chunk:${chunk.id}`, vectors[i + 1]]));
       vector = vectors[0];
     }
@@ -726,6 +730,7 @@ export class Engine {
       const vectors = await this.embed(
         batch.map((b) => ({ text: b.text, role: "document" })),
         signal,
+        true,
       );
       this.remember(
         batch
