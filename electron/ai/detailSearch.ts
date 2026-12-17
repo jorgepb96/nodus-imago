@@ -93,7 +93,7 @@ export class DetailSearch {
               continue; // The original is not available: keep the whole-image score.
             }
             files.push(...cut);
-            const vectors = await this.engine.embed(cut.map((image) => ({ image })), signal);
+            const vectors = await this.engine.embed(cut.map((image) => ({ image })), signal, true);
             missing.forEach((i, k) => {
               const v = unit(vectors[k]);
               known.set(i, v);

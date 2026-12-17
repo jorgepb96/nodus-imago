@@ -22,6 +22,7 @@ export const fr: Record<string, string> = {
   "Página escaneada sin leer: este equipo no tiene todavía un motor de OCR para ella.": "Page numérisée non lue : cet ordinateur n'a pas encore de moteur d'OCR pour elle.",
   "PDF": "PDF",
   "Convertir documentos": "Convertir des documents",
+  "La GPU no respondió; se sigue con la CPU.": "Le GPU n’a pas répondu ; la suite se fait avec le processeur.",
   "Conversión pausada.": "Conversion en pause.",
   "El EPUB no contiene texto.": "L’EPUB ne contient pas de texte.",
   "El EPUB no tiene un índice de contenido legible.": "L’EPUB n’a pas de table des matières lisible.",
