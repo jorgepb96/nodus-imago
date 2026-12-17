@@ -123,7 +123,7 @@ async function ensure(): Promise<Running> {
       "the search engine failed to start three times; restart the app to try again.",
     );
   const runtime = locate ? await locate() : null;
-  if (!runtime) throw new Error("no search engine is installed.");
+  if (!runtime) throw new Error("The web search engine is not installed.");
   starting ??= start(runtime)
     .then((value) => {
       running = value;

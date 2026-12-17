@@ -35,7 +35,7 @@ class Reader {
       for (const answer of this.answers.splice(0)) answer("");
     };
     this.child.on("error", fail);
-    this.child.on("exit", (code) => fail(new Error(`El lector de PDF se detuvo (${code ?? "señal"}).`)));
+    this.child.on("exit", (code) => fail(new Error(`El lector de PDF se detuvo (${code ?? "signal"}).`)));
     this.child.stderr.resume();
   }
   ask<T>(request: object, signal: AbortSignal): Promise<T> {

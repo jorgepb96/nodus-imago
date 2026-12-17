@@ -133,8 +133,8 @@ test("every table of a collection is in the backup, or rebuilt from it", async (
     repo = new Repository(root);
   try {
     const listed = new Set<string>([...BACKUP_TABLES, ...RESTORE_EXTRA_TABLES]);
-    // The schema version and the search index are made again on restore.
-    const derived = (table: string) => ["imago_schema", "search_documents", "records_fts"].includes(table) || table.startsWith("records_fts_") || table.startsWith("sqlite_");
+    // The schema version and the search indexes are made again on restore.
+    const derived = (table: string) => ["imago_schema", "search_documents", "records_fts"].includes(table) || table.startsWith("records_fts_") || table.startsWith("document_chunks_fts") || table.startsWith("sqlite_");
     const tables = repo.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all() as string[];
     assert.deepEqual(tables.filter((t) => !listed.has(t) && !derived(t)), [], "a new table must be added to the backup lists");
   } finally {

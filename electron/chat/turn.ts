@@ -382,7 +382,7 @@ export class ChatRunner {
     if (!outcome.ok) return { error: outcome.error };
     try {
       const parsed = JSON.parse(outcome.result) as { ids: string[]; returned: number; byDatabase: [string, number][] };
-      if (!Array.isArray(parsed.ids)) throw new Error("no ids");
+      if (!Array.isArray(parsed.ids)) throw new Error("Missing ids");
       return parsed;
     } catch {
       return { error: "it did not return a list of records." };
