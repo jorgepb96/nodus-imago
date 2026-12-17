@@ -90,10 +90,25 @@ function normalizeLineEnds(text: string) {
 const ROMAN = /^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
 /** The page number a line shows, when it is nothing else ("23", "— 23 —", "xiv"). */
 export function folio(text: string): string | null {
-  const core = text.replace(/^[\s\-–—·.[(]+|[\s\-–—·.\])]+$/g, "");
+  const core = text.replace(/^[\s\-–—·•.[(]+|[\s\-–—·•.\])]+$/g, "");
   if (/^\d{1,4}$/.test(core)) return String(Number(core));
+  // OCR reads the 1 of an old typeface as I or l, and 0 as O: "I07" is 107.
+  if (/^[\dIl|Oo]{2,4}$/.test(core) && /\d/.test(core))
+    return String(Number(core.replace(/[Il|]/g, "1").replace(/[Oo]/g, "0")));
   if (core.length <= 6 && ROMAN.test(core)) return core.toLowerCase();
   return null;
+}
+
+/**
+ * Whether a line could be a title: words, not the leftovers of a misread
+ * ornament, stamp or number ("17*T", "12-10-61", a stray letter of another script).
+ */
+export function wordy(text: string): boolean {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  const visible = text.replace(/\s/g, "").length;
+  if (letters.length < 3 || letters.length < visible * 0.6) return false;
+  const latin = letters.filter((c) => /\p{Script=Latin}/u.test(c)).length;
+  return latin === 0 || latin === letters.length;
 }
 /** What repeats in a running head whatever the page: letters only, numbers ignored. */
 function headKey(text: string): string {
@@ -245,12 +260,14 @@ function pageBlocks(lines: Lines, body: number): { blocks: Block[]; caption: str
       text.length >= 3 && text.length <= 60 && text === text.toUpperCase() && /[A-ZÀ-Þ]{3}/.test(text) &&
       (i === 0 || line.y - ordered[i - 1].y > pitch * 2) &&
       (i === ordered.length - 1 || ordered[i + 1].y - line.y > pitch * 2);
-    if (isHeading || centredCaps || alone) {
+    if ((isHeading || centredCaps || alone) && wordy(text)) {
       close();
       const previous = blocks[blocks.length - 1];
       // A heading set on two lines is one heading.
-      if (previous?.kind === "heading" && i > 0 && line.y - (ordered[i - 1].y + ordered[i - 1].h) < line.h * 0.8)
-        previous.text = joinLines(previous.text, text);
+      if (previous?.kind === "heading" && i > 0 && line.y - (ordered[i - 1].y + ordered[i - 1].h) < line.h * 0.8) {
+        const joined = joinLines(previous.text, text);
+        if (wordy(joined)) previous.text = joined;
+      }
       else blocks.push({ kind: "heading", size: isHeading ? line.h : body * 1.2, text });
       continue;
     }

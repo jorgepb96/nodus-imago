@@ -18,7 +18,8 @@ export type DocumentJobPayload = {
   databaseId: string;
   rowId: string;
   columnId: string;
-  files: { path?: string; name: string; assetId?: string }[];
+  /** Each file names its own record: one waiting task gathers the files of many records. */
+  files: { path?: string; name: string; assetId?: string; databaseId?: string; rowId?: string; columnId?: string }[];
 };
 
 type AssetRow = {
@@ -49,8 +50,42 @@ export class Documents {
     if (!files.length) throw new Error("No hay documentos compatibles entre los archivos elegidos.");
     if (files.length > MAX_DOCUMENTS_PER_BATCH)
       throw new Error("Añade como máximo 500 documentos cada vez.");
-    const payload: DocumentJobPayload = { databaseId: row.databaseId, rowId, columnId, files };
-    return this.repo.newJob("documents", payload, files.length);
+    return this.queue({ databaseId: row.databaseId, rowId, columnId, files });
+  }
+
+  /**
+   * Adds the files to the conversion task that is still waiting, so attaching
+   * a text to each of two hundred records makes one task, not two hundred.
+   */
+  private queue(payload: DocumentJobPayload) {
+    const files = payload.files.map((file) => ({
+      ...file,
+      databaseId: payload.databaseId,
+      rowId: payload.rowId,
+      columnId: payload.columnId,
+    }));
+    return this.repo.db.transaction(() => {
+      const waiting = this.repo.db
+        .prepare("SELECT id,payload_json FROM jobs WHERE kind='documents' AND state='queued' AND done=0 ORDER BY rowid DESC LIMIT 1")
+        .get() as { id: string; payload_json: string } | undefined;
+      if (waiting) {
+        const current = JSON.parse(waiting.payload_json) as DocumentJobPayload;
+        const merged = [
+          ...current.files.map((file) => ({
+            ...file,
+            databaseId: file.databaseId ?? current.databaseId,
+            rowId: file.rowId ?? current.rowId,
+            columnId: file.columnId ?? current.columnId,
+          })),
+          ...files,
+        ];
+        this.repo.db
+          .prepare("UPDATE jobs SET payload_json=?,total=?,updated_at=? WHERE id=?")
+          .run(JSON.stringify({ ...current, files: merged }), merged.length, now(), waiting.id);
+        return waiting.id;
+      }
+      return this.repo.newJob("documents", { ...payload, files }, files.length);
+    })();
   }
 
   /** Converts a document again (after a failure, or with a better engine). */
@@ -64,13 +99,12 @@ export class Documents {
         .run(now(), asset.content_hash);
     })();
     const row = this.repo.getRow(asset.row_id);
-    const payload: DocumentJobPayload = {
+    return this.queue({
       databaseId: row.databaseId,
       rowId: asset.row_id,
       columnId: asset.column_id,
       files: [{ name: asset.file_name, assetId: asset.id }],
-    };
-    return this.repo.newJob("documents", payload, 1);
+    });
   }
 
   /** Takes a document out of its record. Its file and text stay while another record uses them. */
@@ -117,7 +151,12 @@ export class Documents {
     message: (text: string) => void,
   ): Promise<"imported" | "skipped"> {
     const item = payload.files[index];
-    const asset = item.assetId ? this.asset(item.assetId) : await this.bringIn(payload, item, message);
+    const target = {
+      databaseId: item.databaseId ?? payload.databaseId,
+      rowId: item.rowId ?? payload.rowId,
+      columnId: item.columnId ?? payload.columnId,
+    };
+    const asset = item.assetId ? this.asset(item.assetId) : await this.bringIn(target, item, message);
     const state = this.repo.db
       .prepare("SELECT state FROM document_texts WHERE content_hash=?")
       .get(asset.content_hash) as { state: string } | undefined;
@@ -164,7 +203,7 @@ export class Documents {
 
   /** Copies the file into the collection (once per content) and lists it in the record. */
   private async bringIn(
-    payload: DocumentJobPayload,
+    payload: Pick<DocumentJobPayload, "databaseId" | "rowId" | "columnId">,
     item: DocumentJobPayload["files"][number],
     message: (text: string) => void,
   ): Promise<AssetRow> {
@@ -178,7 +217,8 @@ export class Documents {
     const original = path.join(this.repo.root, "originals", hash + path.extname(item.path).toLowerCase());
     if (!fs.existsSync(original)) {
       const temp = path.join(this.repo.root, "staging", uuid());
-      await fsp.copyFile(item.path, temp);
+      // A clone where the disk allows it (APFS): instant, and no space until either copy changes.
+      await fsp.copyFile(item.path, temp, fs.constants.COPYFILE_FICLONE);
       if ((await hashFile(temp)) !== hash) {
         await fsp.unlink(temp);
         throw new Error("El original cambió durante la copia.");

@@ -257,17 +257,35 @@ func readRegion(_ image: CGImage) throws -> Part {
     return Part(kind: kind, source: "ocr", lines: lines)
 }
 
-func ocrPage(_ page: CGPDFPage) throws -> [Part] {
+/// The image at a fraction of its size, in grey.
+func shrink(_ image: CGImage, _ factor: Double) -> CGImage? {
+    let w = max(1, Int(Double(image.width) * factor)), h = max(1, Int(Double(image.height) * factor))
+    guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return context.makeImage()
+}
+
+/// A region that Vision refuses is tried once more, smaller; if it still
+/// fails, the page is marked unread and the rest of the book goes on.
+func readSafely(_ image: CGImage) -> Part {
+    if let part = try? readRegion(image) { return part }
+    if let smaller = shrink(image, 0.6), let part = try? readRegion(smaller) { return part }
+    return Part(kind: "plate", source: "none", lines: [])
+}
+
+func ocrPage(_ page: CGPDFPage) -> [Part] {
     guard let image = render(page) else { return [Part(kind: "blank", source: "none", lines: [])] }
     // A two-page spread is read as two pages.
     if Double(image.width) / Double(image.height) > 1.15 {
         let half = image.width / 2
-        return try [0, 1].compactMap { side in
+        return [0, 1].compactMap { side in
             guard let region = image.cropping(to: CGRect(x: side * half, y: 0, width: half, height: image.height)) else { return nil }
-            return try readRegion(region)
+            return readSafely(region)
         }
     }
-    return [try readRegion(image)]
+    return [readSafely(image)]
 }
 
 // MARK: Protocol
@@ -294,6 +312,32 @@ func replyParts(_ parts: [Part]) {
     FileHandle.standardOutput.write(data)
 }
 
+/// The first reading on a machine makes macOS compile the OCR model for the
+/// Neural Engine, which can take a minute. Meanwhile Vision answers with a
+/// fallback that drops accents (ä, é…). One small reading on the Neural Engine
+/// waits for that compilation, once, before any page is read.
+var warmedUp = false
+func warmUp() {
+    if warmedUp { return }
+    warmedUp = true
+    guard #available(macOS 14.0, *) else { return }
+    let probe = VNRecognizeTextRequest()
+    guard let devices = try? probe.supportedComputeStageDevices[.main],
+          let engine = devices.first(where: { String(describing: type(of: $0)).contains("NeuralEngine") }) else { return }
+    let w = 320, h = 64
+    guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    guard let image = context.makeImage() else { return }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = true
+    request.automaticallyDetectsLanguage = true
+    request.setComputeDevice(engine, for: .main)
+    try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+}
+
 func handle(_ request: Request) throws {
     switch request.op {
     case "open":
@@ -308,7 +352,7 @@ func handle(_ request: Request) throws {
               let page = document.page(at: index), let cg = page.pageRef else {
             return reply(["ok": false, "error": "Página no encontrada."])
         }
-        try autoreleasepool {
+        autoreleasepool {
             let scan = classify(cg)
             // An image over most of the page is a scan; text on it is an OCR layer.
             let scanned = (scan.coverage >= 0.6 && scan.largestImage >= 400 * 400)
@@ -323,7 +367,8 @@ func handle(_ request: Request) throws {
                 let lines = layerLines(page)
                 return replyParts([Part(kind: lines.isEmpty ? "plate" : "text", source: lines.isEmpty ? "none" : "layer", lines: lines)])
             }
-            replyParts(try ocrPage(cg))
+            warmUp()
+            replyParts(ocrPage(cg))
         }
     case "close":
         document = nil
