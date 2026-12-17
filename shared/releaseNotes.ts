@@ -34,6 +34,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.20.2",
+    date: "2026-12-18",
+    highlights: [
+      {
+        scope: "search",
+        category: "fix",
+        es: "En equipos sin una GPU de verdad, la indexación sigue en el procesador: Imago solo usa la GPU si comprueba que es claramente más rápida.",
+        en: "On computers without a real GPU, indexing stays on the processor: Imago only uses the GPU when it finds it clearly faster.",
+        fr: "Sur les ordinateurs sans véritable GPU, l’indexation reste sur le processeur : Imago n’utilise le GPU que s’il le trouve nettement plus rapide.",
+      },
+    ],
+  },
+  {
     version: "0.20.1",
     date: "2026-12-17",
     highlights: [
