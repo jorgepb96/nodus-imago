@@ -47,10 +47,10 @@ export function normalizeText(text: string): string {
 }
 
 /** Characters that would turn plain text into Markdown syntax. */
-function escapeInline(text: string): string {
+export function escapeInline(text: string): string {
   return text.replace(/([\\`*_<[\]])/g, "\\$1");
 }
-function escapeBlockStart(text: string): string {
+export function escapeBlockStart(text: string): string {
   // A paragraph that starts like a heading, quote or list stays text.
   return text.replace(/^(#{1,6}\s|>|[-+]\s|\d+[.)]\s)/, (m) => "\\" + m);
 }
@@ -186,12 +186,42 @@ function readingOrder(lines: Lines): Lines {
 
 type Block = { kind: "heading"; size: number; text: string } | { kind: "paragraph"; text: string; open: boolean };
 
-/** The blocks of one page. `body` is the height of the text's ordinary lines. */
-function pageBlocks(lines: Lines, body: number): Block[] {
-  const ordered = readingOrder(lines.filter((l) => normalizeText(l.text)));
-  if (!ordered.length) return [];
+/**
+ * The caption printed under the text of a page, for a picture on it or on the
+ * facing page: a few short or small lines at the foot, apart from the text.
+ */
+function footCaption(ordered: Lines, body: number, pitch: number, left: number, right: number): Lines {
+  if (ordered.length < 4 || body <= 0) return [];
+  let start = ordered.length;
+  for (let i = ordered.length - 1; i > 0 && ordered.length - i <= 4; i--) {
+    if (ordered[i].y - ordered[i - 1].y > pitch * 2) {
+      start = i;
+      break;
+    }
+  }
+  const caption = ordered.slice(start);
+  if (!caption.length || caption[0].y < 0.6) return [];
+  const narrow = caption.every((l) => l.w < (right - left) * 0.8);
+  const small = median(caption.map((l) => l.h)) < body * 0.92;
+  return narrow || small ? caption : [];
+}
+
+/** The blocks of one page, and its caption. `body` is the height of the text's ordinary lines. */
+function pageBlocks(lines: Lines, body: number): { blocks: Block[]; caption: string } {
+  let ordered = readingOrder(lines.filter((l) => normalizeText(l.text)));
+  if (!ordered.length) return { blocks: [], caption: "" };
   const left = median(ordered.map((l) => l.x));
   const right = median(ordered.map((l) => l.x + l.w));
+  // The distance from one line to the next. Boxes of a warped scan overlap,
+  // so spacing is measured from line to line rather than between boxes.
+  const pitch =
+    median(ordered.slice(1).map((l, i) => l.y - ordered[i].y).filter((d) => d > 0 && d < 0.08)) || body * 1.2;
+  // An indent stands out from how unevenly the lines start.
+  const jitter = median(ordered.map((l) => Math.abs(l.x - left)));
+  const indent = Math.max(0.01, (right - left) * 0.02, jitter * 4);
+  const foot = footCaption(ordered, body, pitch, left, right);
+  ordered = ordered.slice(0, ordered.length - foot.length);
+  const caption = foot.map((l) => normalizeText(l.text)).reduce(joinLines, "");
   const blocks: Block[] = [];
   let paragraph: { text: string; last: LayoutLine } | null = null;
   const close = () => {
@@ -201,12 +231,21 @@ function pageBlocks(lines: Lines, body: number): Block[] {
   for (let i = 0; i < ordered.length; i++) {
     const line = ordered[i];
     const text = normalizeText(line.text);
+    // Taller letters make a heading, unless the line is one of the text's own
+    // (an OCR box grown by a smudge): full width, or going on in lower case.
     const isHeading =
-      body > 0 && line.h >= body * 1.35 && text.length <= 120 && !/^\d+$/.test(text);
+      body > 0 && line.h >= body * 1.35 && text.length <= 100 && !/^\d+$/.test(text) &&
+      !LOWER_START.test(text) && (line.w < (right - left) * 0.85 || text === text.toUpperCase()) &&
+      !(/[.,;]$/.test(text) && text !== text.toUpperCase());
     const centredCaps =
       text.length >= 3 && text.length <= 70 && text === text.toUpperCase() && /[A-ZÀ-Þ]/.test(text) &&
       Math.abs(line.x + line.w / 2 - 0.5) < 0.08 && line.w < (right - left) * 0.8;
-    if (isHeading || centredCaps) {
+    // A line in capitals standing alone: a chapter title set in the size of the text.
+    const alone =
+      text.length >= 3 && text.length <= 60 && text === text.toUpperCase() && /[A-ZÀ-Þ]{3}/.test(text) &&
+      (i === 0 || line.y - ordered[i - 1].y > pitch * 2) &&
+      (i === ordered.length - 1 || ordered[i + 1].y - line.y > pitch * 2);
+    if (isHeading || centredCaps || alone) {
       close();
       const previous = blocks[blocks.length - 1];
       // A heading set on two lines is one heading.
@@ -217,12 +256,11 @@ function pageBlocks(lines: Lines, body: number): Block[] {
     }
     if (paragraph) {
       const last: LayoutLine = (paragraph as { last: LayoutLine }).last;
-      const gap = line.y - (last.y + last.h);
-      const indented = line.x - left > Math.max(body * 1.2, 0.015);
+      const indented = line.x - left > indent;
       const lastShort = last.x + last.w < right - (right - left) * 0.15;
       const lastText = normalizeText(last.text);
       const breaks =
-        gap > Math.max(body * 0.9, 0.008) ||
+        line.y - last.y > pitch * 1.6 ||
         (indented && SENTENCE_END.test(lastText)) ||
         (lastShort && SENTENCE_END.test(lastText) && !LOWER_START.test(text));
       if (breaks) close();
@@ -234,7 +272,7 @@ function pageBlocks(lines: Lines, body: number): Block[] {
     } else paragraph = { text, last: line };
   }
   if (paragraph) blocks.push({ kind: "paragraph", text: (paragraph as { text: string }).text, open: true });
-  return blocks;
+  return { blocks, caption };
 }
 
 /**
@@ -251,39 +289,85 @@ function joinAcross(before: string, after: string, anchor: string): string {
   return before + " " + anchor + " " + after;
 }
 
+/**
+ * Words scattered over the page rather than lines of text: the names on a
+ * map or the labels of a diagram. Such a page is a plate.
+ */
+function scattered(lines: Lines): boolean {
+  if (lines.length < 6) return false;
+  const lengths = lines.map((l) => normalizeText(l.text).length);
+  if (median(lengths) >= 20) return false;
+  const starts = new Set(lines.map((l) => Math.round(l.x * 20)));
+  return starts.size >= Math.max(5, lines.length * 0.5);
+}
+
+/**
+ * Heading levels by the size of their letters: sizes within a few percent are
+ * one level, the largest is #, then ##, then ###. A size used by one heading
+ * only (a title page, a stamp) sets no level of its own.
+ */
+function headingLevels(sizes: number[]): (size: number) => number {
+  const sorted = [...sizes].sort((a, b) => b - a);
+  const groups: number[][] = [];
+  for (const size of sorted) {
+    const group = groups[groups.length - 1];
+    if (group && group[group.length - 1] / size < 1.12) group.push(size);
+    else groups.push([size]);
+  }
+  const shared = groups.filter((g) => g.length > 1).map((g) => g[g.length - 1]);
+  if (!shared.length) return () => 2;
+  // The smallest size of each level, largest level first.
+  return (size) => {
+    const index = shared.findIndex((floor) => size >= floor / 1.12);
+    return Math.min(3, (index < 0 ? shared.length - 1 : index) + 1);
+  };
+}
+
 /** Markdown of a book read page by page. */
 export function pagesToMarkdown(pages: LayoutPage[]): string {
+  pages = pages.map((page) =>
+    page.kind === "text" && scattered(page.lines) ? { ...page, kind: "plate" as const, lines: [] } : page,
+  );
   const { lines, labels } = stripEdges(pages);
   const body = median(
     pages.flatMap((page, i) => (page.kind === "text" ? lines[i].map((l) => l.h) : [])),
   );
-  const blocksByPage = pages.map((page, i) => (page.kind === "text" ? pageBlocks(lines[i], body) : []));
-  // Heading levels: the largest size in the book is #, then ##, then ###.
-  const sizes = [...new Set(blocksByPage.flat().flatMap((b) => (b.kind === "heading" ? [Math.round(b.size * 200)] : [])))].sort((a, b) => b - a);
-  const level = (size: number) => Math.min(3, sizes.indexOf(Math.round(size * 200)) + 1) || 3;
+  const read = pages.map((page, i) => (page.kind === "text" ? pageBlocks(lines[i], body) : { blocks: [], caption: "" }));
+  const blocksByPage = read.map((r) => r.blocks);
+  const level = headingLevels(blocksByPage.flat().flatMap((b) => (b.kind === "heading" ? [b.size] : [])));
 
   const out: string[] = [];
   let carry: string | null = null;
+  // Plates and captions met while a paragraph goes on over the page wait
+  // until it ends, so the text reads without them in the middle.
+  let held: string[] = [];
+  const flush = () => {
+    if (carry !== null) out.push(carry);
+    carry = null;
+    out.push(...held);
+    held = [];
+  };
+  const aside = (...items: string[]) => (carry !== null ? held.push(...items) : out.push(...items));
   pages.forEach((page, i) => {
     const anchor = pageAnchor(page.page, labels[i]);
     if (page.source === "none") {
-      if (carry !== null) out.push(carry), (carry = null);
+      flush();
       out.push(anchor, "<!-- unread -->");
       return;
     }
     if (page.kind !== "text") {
       // Plates and blank pages interrupt no paragraph: it goes on after them.
-      out.push(anchor);
       if (page.kind === "plate") {
         const caption = sortLines(lines[i]).map((l) => normalizeText(l.text)).filter(Boolean).reduce(joinLines, "");
-        out.push(caption ? "<!-- plate -->\n*" + escapeInline(caption) + "*" : "<!-- plate -->");
+        aside(anchor + "\n<!-- plate -->" + (caption ? "\n*" + escapeInline(caption) + "*" : ""));
       }
       return;
     }
     const blocks = blocksByPage[i];
+    const caption = read[i].caption ? "*" + escapeInline(read[i].caption) + "*" : "";
     blocks.forEach((block, b) => {
       if (block.kind === "heading") {
-        if (carry !== null) out.push(carry), (carry = null);
+        flush();
         if (b === 0) out.push(anchor);
         out.push("#".repeat(level(block.size)) + " " + escapeInline(block.text));
         return;
@@ -295,18 +379,23 @@ export function pagesToMarkdown(pages: LayoutPage[]): string {
           const joined = joinAcross(carry, text, anchor);
           carry = null;
           if (block.open && b === blocks.length - 1) carry = joined;
-          else out.push(escapeBlockStart(joined));
+          else {
+            out.push(escapeBlockStart(joined));
+            flush();
+          }
           return;
         }
-        out.push(carry);
-        carry = null;
       }
-      if (b === 0) out.push(anchor);
+      if (b === 0) {
+        flush();
+        out.push(anchor);
+      }
       if (block.open && b === blocks.length - 1) carry = escapeBlockStart(text);
       else out.push(escapeBlockStart(text));
     });
-    if (!blocks.length) out.push(anchor);
+    if (!blocks.length) aside(anchor);
+    if (caption) aside(caption);
   });
-  if (carry !== null) out.push(carry);
+  flush();
   return out.join("\n\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }

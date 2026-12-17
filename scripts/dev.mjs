@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { build } from "esbuild";
+import { buildNative } from "./build-native.mjs";
 import { createServer } from "vite";
 import electron from "electron";
 await build({
@@ -17,6 +18,7 @@ await build({
   outExtension: { ".js": ".cjs" },
   packages: "external",
 });
+buildNative();
 const server = await createServer();
 await server.listen();
 const env = { ...process.env, IMAGO_DEV_URL: "http://127.0.0.1:5173" };

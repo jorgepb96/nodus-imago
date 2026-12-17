@@ -8,6 +8,7 @@ import { Repository, now } from "../db/repository";
 import { hashFile } from "../import/images";
 import { documentFormat, type DocumentFormat, type DocumentText } from "../../shared/documents";
 import { convertDocument, type ConvertProgress } from "./convert";
+import { chunkMarkdown } from "../../shared/documentChunks";
 
 /**
  * One task per «Añadir documento»: each item is a file to copy and convert,
@@ -57,6 +58,7 @@ export class Documents {
     const asset = this.asset(id);
     this.repo.db.transaction(() => {
       this.repo.db.prepare("DELETE FROM document_pages WHERE content_hash=?").run(asset.content_hash);
+      this.repo.db.prepare("DELETE FROM document_chunks WHERE content_hash=?").run(asset.content_hash);
       this.repo.db
         .prepare("UPDATE document_texts SET state='pending',done_pages=0,unread_pages=0,markdown=NULL,error=NULL,updated_at=? WHERE content_hash=?")
         .run(now(), asset.content_hash);
@@ -78,6 +80,7 @@ export class Documents {
       this.repo.db.prepare("DELETE FROM document_assets WHERE id=?").run(id);
       if (!this.repo.db.prepare("SELECT 1 FROM document_assets WHERE content_hash=? LIMIT 1").get(asset.content_hash)) {
         this.repo.db.prepare("DELETE FROM document_pages WHERE content_hash=?").run(asset.content_hash);
+        this.repo.db.prepare("DELETE FROM document_chunks WHERE content_hash=?").run(asset.content_hash);
         this.repo.db.prepare("DELETE FROM document_texts WHERE content_hash=?").run(asset.content_hash);
       }
     })();
@@ -133,6 +136,7 @@ export class Documents {
       this.repo.db
         .prepare("UPDATE document_texts SET state='done',pages=?,done_pages=?,unread_pages=?,markdown=?,engine=?,error=NULL,updated_at=? WHERE content_hash=?")
         .run(result.pages, result.pages, result.unreadPages, result.markdown, result.engine, now(), asset.content_hash);
+      this.rechunk(asset.content_hash, result.markdown);
     } catch (error) {
       const paused = signal.aborted;
       this.repo.db
@@ -141,6 +145,21 @@ export class Documents {
       throw error;
     }
     return "imported";
+  }
+
+  /**
+   * The passages of a converted text, for search. Their vectors come with the
+   * next indexing pass, by the model the researcher chose.
+   */
+  rechunk(hash: string, markdown: string) {
+    const insert = this.repo.db.prepare(
+      "INSERT INTO document_chunks(content_hash,idx,text,headings_json,page_from,page_to,label_from,label_to) VALUES(?,?,?,?,?,?,?,?)",
+    );
+    this.repo.db.transaction(() => {
+      this.repo.db.prepare("DELETE FROM document_chunks WHERE content_hash=?").run(hash);
+      for (const chunk of chunkMarkdown(markdown))
+        insert.run(hash, chunk.index, chunk.text, JSON.stringify(chunk.headings), chunk.pageFrom, chunk.pageTo, chunk.labelFrom, chunk.labelTo);
+    })();
   }
 
   /** Copies the file into the collection (once per content) and lists it in the record. */

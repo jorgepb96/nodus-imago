@@ -162,7 +162,8 @@ export class JobQueue {
     const items =
       job.kind === "index" && payload && Array.isArray(payload.rows)
         ? payload.rows.length +
-          (Array.isArray(payload.assets) ? payload.assets.length : NaN)
+          (Array.isArray(payload.assets) ? payload.assets.length : NaN) +
+          (payload.chunks === undefined ? 0 : Array.isArray(payload.chunks) ? payload.chunks.length : NaN)
         : Array.isArray(payload?.[field])
           ? payload[field].length
           : NaN;

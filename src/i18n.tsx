@@ -887,6 +887,8 @@ const en: Record<string, string> = {
   "Indexar imágenes": "Index images",
   "Indexar fichas": "Index records",
   "Indexar fichas e imágenes": "Index records and images",
+  "Indexar fichas, imágenes y documentos": "Index records, images and documents",
+  "Indexar documentos": "Index documents",
   "Reconstruir índice literal": "Rebuild text index",
   "Crear copia completa": "Create full backup",
   "Restaurar copia": "Restore backup",

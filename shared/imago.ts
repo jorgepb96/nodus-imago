@@ -224,6 +224,8 @@ export type Job = {
   /** An indexing pass: how many records (their text) and images it holds. */
   indexRows?: number | null;
   indexAssets?: number | null;
+  /** Passages of documents an indexing pass embeds. */
+  indexChunks?: number | null;
 };
 export type Proposal = {
   id: string;

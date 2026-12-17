@@ -79,6 +79,8 @@ export const RESTORE_EXTRA_TABLES = [
   "document_assets",
   "document_texts",
   "document_pages",
+  "document_chunks",
+  "chunk_embeddings",
   "image_miniatures",
   "automation_control",
 ] as const;

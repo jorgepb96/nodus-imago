@@ -5,6 +5,9 @@ import fsp from "node:fs/promises";
 import type { Repository } from "../db/repository";
 import type { DocumentFormat } from "../../shared/documents";
 import { cleanPlainText } from "../../shared/documentMarkdown";
+import { htmlToMarkdown } from "../../shared/htmlMarkdown";
+import { convertPdf } from "./pdf";
+import { docxToMarkdown, epubToMarkdown } from "./packages";
 
 /** Pages read so far, of how many, and how many held text this computer could not read. */
 export type ConvertProgress = (done: number, total: number, unread: number) => void;
@@ -28,7 +31,6 @@ export async function convertDocument(
   signal: AbortSignal,
   progress: ConvertProgress,
 ): Promise<ConvertedDocument> {
-  void repo;
   signal.throwIfAborted();
   switch (source.format) {
     case "txt":
@@ -42,6 +44,23 @@ export async function convertDocument(
         engine: source.format === "md" ? "markdown" : "text",
       };
     }
+    case "html": {
+      const markdown = htmlToMarkdown(await readText(source.original_path));
+      progress(1, 1, 0);
+      return { markdown, pages: 1, unreadPages: 0, engine: "html" };
+    }
+    case "epub": {
+      const { markdown, sections } = epubToMarkdown(source.original_path);
+      progress(sections, sections, 0);
+      return { markdown, pages: sections, unreadPages: 0, engine: "epub" };
+    }
+    case "docx": {
+      const markdown = docxToMarkdown(source.original_path);
+      progress(1, 1, 0);
+      return { markdown, pages: 1, unreadPages: 0, engine: "docx" };
+    }
+    case "pdf":
+      return convertPdf(repo, source, signal, progress);
     default:
       throw new Error("Este formato todavía no se puede convertir.");
   }
