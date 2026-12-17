@@ -4,6 +4,7 @@
 // fails when a new message has no entry here or in src/i18n.tsx.
 export const backendEn: Record<string, string> = {
   "Convertir documentos": "Convert documents",
+  "La GPU no respondió; se sigue con la CPU.": "The GPU did not answer; carrying on with the CPU.",
   "Conversión pausada.": "Conversion paused.",
   "El EPUB no contiene texto.": "The EPUB contains no text.",
   "El EPUB no tiene un índice de contenido legible.": "The EPUB has no readable table of contents.",
