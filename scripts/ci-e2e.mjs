@@ -1,6 +1,6 @@
 // One cross-platform driver for source and installed executables. Never copies the repository.
 import { spawn } from "node:child_process";
-const entries = [
+const all = [
   "scripts/e2e.mjs",
   "scripts/audit-e2e.mjs",
   "scripts/places-e2e.mjs",
@@ -23,6 +23,8 @@ const entries = [
   "scripts/viewer-sync-e2e.mjs",
   "scripts/restore-points-e2e.mjs",
 ];
+// IMAGO_E2E_SMOKE=1 runs only the quick launch check (see smoke-e2e.mjs).
+const entries = process.env.IMAGO_E2E_SMOKE === "1" ? ["scripts/smoke-e2e.mjs"] : all;
 for (const entry of entries) {
   const args =
     process.platform === "linux"
