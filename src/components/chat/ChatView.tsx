@@ -9,19 +9,25 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExt
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   Calculator,
   Check,
   ChevronDown,
   Clock,
   Copy,
+  Eye,
+  Image as ImageIcon,
   Layers,
   List,
   ListChecks,
   Maximize2,
   MessageSquare,
+  NotebookPen,
   RefreshCw,
+  Search,
   Settings as SettingsIcon,
   Square,
+  SquareStack,
   X,
   Trash2,
 } from "lucide-react";
@@ -48,6 +54,8 @@ import { Modal, Button } from "../ui";
 import { CriteriaSelect } from "../CriteriaSelect";
 import { BarList, ColumnChart, LineChart } from "../charts";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { CitationContext } from "./Citations";
+import type { ToolTrace } from "../../../shared/research";
 import { ChatSidebar } from "./ChatSidebar";
 import { endRun, startRun, useChatRuns } from "./chatRuns";
 import { DatabasesBalloon, ViewsBalloon } from "./ChatScope";
@@ -104,6 +112,7 @@ export function ChatView({
   onClose,
   onExpand,
   onOpenSettings,
+  onOpenRecord,
   current,
 }: {
   settings: Settings;
@@ -119,6 +128,8 @@ export function ChatView({
   onClose?: () => void;
   onExpand?: () => void;
   onOpenSettings: () => void;
+  /** Opens a cited record in its panel. */
+  onOpenRecord?: (rowId: string) => void;
 }) {
   const t = useT();
   const api = window.imago;
@@ -447,7 +458,7 @@ export function ChatView({
   const shown: ChatMessage[] = run
     ? [
         ...messages,
-        { id: "streaming", role: "assistant", content: run.content, reasoning: run.reasoning, concilium: run.concilium, createdAt: "" },
+        { id: "streaming", role: "assistant", content: run.content, reasoning: run.reasoning, concilium: run.concilium, sources: run.sources, createdAt: "" },
       ]
     : messages;
   const lastId = shown[shown.length - 1]?.id;
@@ -671,6 +682,7 @@ export function ChatView({
                         </button>
                       )}
                     </div>
+                    <CitationContext.Provider value={{ sources: message.sources, onOpenRecord }}>
                     {message.role === "assistant" && message.concilium && (
                       <ConciliumResponses result={message.concilium} renderAnswer={(text) => <AnswerBody text={text} />} />
                     )}
@@ -698,6 +710,7 @@ export function ChatView({
                         <span className="chat-typing-dot" />
                       </span>
                     ) : null}
+                    </CitationContext.Provider>
                     {message.interrupted && <p className="chat-aborted">{t("Respuesta detenida.")}</p>}
                     {message.model && !compact && <p className="chat-message-meta">{message.model}</p>}
                   </div>
@@ -955,8 +968,39 @@ function compactJson(value: unknown, indent = ""): string {
     .join(",\n")}\n${indent}}`;
 }
 
+/** One search, reading or look of the research agent, as a line of its work. */
+function ToolStep({ trace }: { trace: ToolTrace }) {
+  const t = useT();
+  const Icon = trace.tool === "look" ? Eye : trace.tool === "search_images" ? ImageIcon : trace.tool === "records" ? SquareStack : trace.tool === "read" ? BookOpen : Search;
+  const what =
+    trace.tool === "search_texts"
+      ? t("Buscó en los textos")
+      : trace.tool === "search_images"
+        ? t("Buscó imágenes")
+        : trace.tool === "read"
+          ? t("Leyó")
+          : trace.tool === "look"
+            ? t("Miró imágenes")
+            : trace.tool === "records"
+              ? t("Consultó fichas")
+              : t("Herramienta");
+  return (
+    <div className={`chat-tool-step${trace.error ? " is-failed" : ""}`} data-testid="chat-tool-step">
+      <Icon size={12} aria-hidden />
+      <span>{what}</span>
+      {trace.label && <span className="chat-tool-label">{trace.tool === "search_texts" || trace.tool === "search_images" ? `«${trace.label}»` : trace.label}</span>}
+      {trace.error ? (
+        <small className="chat-tool-error">{trace.error}</small>
+      ) : (
+        trace.count !== undefined && <small className="muted">{trace.count.toLocaleString()}</small>
+      )}
+    </div>
+  );
+}
+
 /** An answer: its plan, Markdown, charts and the calculations it ran. */
 function AnswerBody({ text }: { text: string }) {
+  const t = useT();
   const segments = parseChatSegments(text);
   return (
     <>
@@ -967,6 +1011,15 @@ function AnswerBody({ text }: { text: string }) {
           <CalcCard key={i} code={segment.code} result={segment.result} />
         ) : segment.kind === "plan" ? (
           <PlanCard key={i} steps={segment.steps} revision={segment.revision} />
+        ) : segment.kind === "tool" ? (
+          <ToolStep key={i} trace={segment.trace} />
+        ) : segment.kind === "notes" ? (
+          <details key={i} className="chat-notes">
+            <summary>
+              <NotebookPen size={13} /> {t("Notas de investigación")}
+            </summary>
+            <ChatMarkdown text={segment.text} />
+          </details>
         ) : (
           <ChatMarkdown key={i} text={segment.text} />
         ),

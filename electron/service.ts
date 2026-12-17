@@ -71,6 +71,8 @@ import { buildNetwork } from "./db/network";
 import { ChatData } from "./chat/data";
 import { Documents } from "./documents/documents";
 import { PassageSearch } from "./documents/search";
+import { ResearchData } from "./chat/research";
+import type { ResearchRequest } from "../shared/research";
 import type { SearchInput } from "../shared/imago";
 
 /** Statistics and the timeline describe one database at a time. */
@@ -152,6 +154,7 @@ export class Service {
   images: Images;
   documents: Documents;
   passages: PassageSearch;
+  researchData: ResearchData;
   models: Models;
   host: InferenceHost;
   engine: Engine;
@@ -224,6 +227,7 @@ export class Service {
         | undefined,
     );
     this.passages = new PassageSearch(this.repo, this.engine);
+    this.researchData = new ResearchData(this.repo, this.engine, this.passages);
     if (remote)
       this.engine.remoteEmbed = (input, signal) =>
         remote(input, signal) as Promise<number[][]>;
@@ -1777,6 +1781,8 @@ export class Service {
         return this.chats.saveMessages(input.id, input.messages, input.title);
       case "_chatContext":
         return this.chatData.context(input.databaseIds, input.mode, input.language, input.viewIds ?? [], input.criteria ?? null);
+      case "_research":
+        return this.researchData.run(input as ResearchRequest);
       case "_chatDataset":
         return this.chatData.dataset(input.databaseIds, input.viewIds ?? [], input.criteria ?? null);
       case "_chatPrompt":
