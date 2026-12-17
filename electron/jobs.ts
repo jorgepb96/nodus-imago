@@ -140,7 +140,7 @@ export class JobQueue {
     )
       throw new Error("Progreso de tarea inválido.");
     if (
-      !["images", "download", "prepare", "index", "analyze", "fingerprints", "heritage", "visualTags", "upscale"].includes(job.kind)
+      !["images", "download", "prepare", "index", "analyze", "fingerprints", "heritage", "visualTags", "upscale", "documents"].includes(job.kind)
     )
       throw new Error("Tipo de tarea desconocido.");
     const payload = JSON.parse(job.payload_json),
@@ -155,13 +155,15 @@ export class JobQueue {
         heritage: "items",
         visualTags: "assetIds",
         upscale: "items",
+        documents: "files",
       } as Record<string, string>
     )[job.kind];
     // Index jobs carry record texts before images; older ones only images.
     const items =
       job.kind === "index" && payload && Array.isArray(payload.rows)
         ? payload.rows.length +
-          (Array.isArray(payload.assets) ? payload.assets.length : NaN)
+          (Array.isArray(payload.assets) ? payload.assets.length : NaN) +
+          (payload.chunks === undefined ? 0 : Array.isArray(payload.chunks) ? payload.chunks.length : NaN)
         : Array.isArray(payload?.[field])
           ? payload[field].length
           : NaN;
@@ -185,6 +187,8 @@ export class JobQueue {
     )
       throw new Error("Selección de reintento inválida.");
     if (job.kind === "images") resources.add("image-import");
+    // One document is read at a time: OCR keeps the processor busy on its own.
+    if (job.kind === "documents") resources.add("document-reader");
     // Public services are asked one search at a time, whatever the property.
     if (job.kind === "heritage") resources.add("heritage-network");
     if (job.kind === "download") resources.add("model:" + payload.id);
@@ -242,8 +246,12 @@ export class JobQueue {
   visualTagOne?: (payload: { dictionaryId: string; choice: ModelChoice; assetIds: string[] }, index: number, signal: AbortSignal) => Promise<"imported" | "skipped">;
   /** Upscales one image of a queued job into a new version (set by the service). */
   upscaleOne?: (payload: import("../shared/upscale").UpscaleJobPayload, index: number, signal: AbortSignal, message: (text: string) => void) => Promise<"imported" | "skipped">;
+  /** Brings in and converts one document of a «documents» task (set by the service). */
+  documentOne?: (payload: import("./documents/documents").DocumentJobPayload, index: number, signal: AbortSignal, message: (text: string) => void) => Promise<"imported" | "skipped">;
   /** Prepares the upscaling environment, one step of its installation (set by the service). */
   upscaleEnvironment?: (signal: AbortSignal, message: (text: string) => void) => Promise<void>;
+  /** Prepares the research chat's web search engine. */
+  websearchEnvironment?: (signal: AbortSignal, message: (text: string) => void) => Promise<void>;
   /** How many API cells to run together from `from` (1 when local or retrying). */
   private remoteBatch(
     payload: { items?: { choice?: { provider?: string } }[] },
@@ -377,6 +385,8 @@ export class JobQueue {
             outcome = await this.heritageOne(payload, done, signal);
           else if (job.kind === "visualTags" && this.visualTagOne)
             outcome = await this.visualTagOne(payload, done, signal);
+          else if (job.kind === "documents" && this.documentOne)
+            outcome = await this.documentOne(payload, done, signal, (text) => this.note(job.id, text));
           else if (job.kind === "upscale" && this.upscaleOne)
             outcome = await this.upscaleOne(payload, done, signal, (text) => this.note(job.id, text));
           else if (job.kind === "download" || job.kind === "prepare") {
@@ -386,6 +396,8 @@ export class JobQueue {
                 : { id: payload.id, fileIndex: done };
             if (step.id === "upscale-env" && this.upscaleEnvironment) {
               await this.upscaleEnvironment(signal, (text) => this.note(job.id, text));
+            } else if (step.id === "websearch-env" && this.websearchEnvironment) {
+              await this.websearchEnvironment(signal, (text) => this.note(job.id, text));
             } else if (step.fileIndex === null) {
               this.note(job.id, `${this.models.get(step.id).label} · verificando integridad`, true);
               await this.models.verify(step.id);

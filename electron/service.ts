@@ -62,6 +62,8 @@ import { ThenNow } from "./thenNow/thenNow";
 import { exportLabel } from "../shared/workshop";
 import { version as APP_VERSION } from "../package.json";
 import { UPSCALE_ENV_ID, UPSCALE_MODEL_ID, UPSCALE_RUNTIME_ID } from "../shared/upscale";
+import { WebSearchSetup } from "./web/runtime";
+import { WEBSEARCH_INSTALL_LABEL } from "../shared/websearch";
 import { NeighbourSuggestions } from "./db/suggest";
 import { DetailSearch } from "./ai/detailSearch";
 import { preparePlates } from "./export/plates";
@@ -69,6 +71,10 @@ import { collectMethodology } from "./export/methodology";
 import { annotationsW3c, importIiif, importTropy } from "./import/standards";
 import { buildNetwork } from "./db/network";
 import { ChatData } from "./chat/data";
+import { Documents } from "./documents/documents";
+import { PassageSearch } from "./documents/search";
+import { ResearchData } from "./chat/research";
+import type { ResearchRequest } from "../shared/research";
 import type { SearchInput } from "../shared/imago";
 
 /** Statistics and the timeline describe one database at a time. */
@@ -84,7 +90,7 @@ const CONTENT_WRITES = new Set([
   "notionImport", "nodusImport", "restore", "_restoreBackup", "reviewProposals",
   "undo", "redo", "addColumn", "updateColumn", "deleteColumn", "saveOptions", "deleteImage",
   "convertColumn", "duplicateColumn", "reorderColumns",
-  "deleteImages", "reassignImage", "reassignImages", "relinkImage", "rotateImage", "flipImage", "cropImage", "setPrimary",
+  "deleteImages", "deleteDocument", "reassignImage", "reassignImages", "relinkImage", "rotateImage", "flipImage", "cropImage", "setPrimary",
   "automationRun", "renameDatabase", "rebuildText", "annotationSave", "annotationDelete", "heritageAddToRows", "neighbourSuggestionsApply", "iiifImport", "_tropyImport",
   "setLinkDetails", "setRelationPlace", "imageOrigin", "visualTagSave", "visualTagDelete", "visualTagReview", "visualTagUndo", "visualTagRedo", "visualTagDictionary", "visualTagApplySuggestions", "convertToRelation", "pairRelation", "createWorkFromFamily",
 ]);
@@ -142,12 +148,16 @@ export class Service {
   private heritageTowns = new WeakMap<object, Promise<Towns>>();
   restorations: Restorations;
   upscaler: Upscaler;
+  websearch: WebSearchSetup;
   workshop: Workshop;
   thenNow: ThenNow;
   suggestions: NeighbourSuggestions;
   details: DetailSearch;
   chatData: ChatData;
   images: Images;
+  documents: Documents;
+  passages: PassageSearch;
+  researchData: ResearchData;
   models: Models;
   host: InferenceHost;
   engine: Engine;
@@ -204,6 +214,7 @@ export class Service {
     this.chatData = new ChatData(this.repo);
     this.research = new AgreementResearch(this.repo);
     this.images = new Images(this.repo);
+    this.documents = new Documents(this.repo);
     this.models = new Models(this.repo);
     this.host = new InferenceHost(this.repo, script);
     this.engine = new Engine(
@@ -218,6 +229,8 @@ export class Service {
           ) => Promise<string>)
         | undefined,
     );
+    this.passages = new PassageSearch(this.repo, this.engine);
+    this.researchData = new ResearchData(this.repo, this.engine, this.passages);
     if (remote)
       this.engine.remoteEmbed = (input, signal) =>
         remote(input, signal) as Promise<number[][]>;
@@ -253,6 +266,10 @@ export class Service {
       return "imported";
     };
     this.queue.upscaleEnvironment = (signal, message) => this.upscaler.prepareEnvironment(signal, message);
+    // The research chat's optional web search engine, from runtime/searxng.
+    this.websearch = new WebSearchSetup(this.repo, this.models, this.upscaler, path.join(path.dirname(script), "searxng"));
+    this.queue.websearchEnvironment = (signal, message) => this.websearch.prepare(signal, message);
+    this.queue.documentOne = (payload, index, signal, message) => this.documents.processOne(payload, index, signal, message);
     this.works = new Works(this.repo, this.variants);
     this.visualTags = new VisualTags(this.repo);
     this.appearances = new Appearances(this.repo, this.variants, this.works);
@@ -326,7 +343,8 @@ export class Service {
       return "imported";
     };
     this.queue.onFinished = (kind) => {
-      if (kind === "images") this.autoIndex.soon();
+      // New images, or the text of new documents, become searchable soon.
+      if (kind === "images" || kind === "documents") this.autoIndex.soon();
     };
     this.queue.pump();
   }
@@ -803,6 +821,31 @@ export class Service {
       }
       case "deleteImage":
         return this.repo.deleteImage(input.id);
+      // Documents: the paths come from the system dialog in the main process.
+      case "_addDocuments": {
+        const id = this.documents.enqueue(input.rowId, input.columnId, input.paths);
+        this.queue.pump();
+        return id;
+      }
+      case "convertDocumentAgain": {
+        const id = this.documents.reconvert(input.id);
+        this.queue.pump();
+        return id;
+      }
+      case "deleteDocument":
+        return this.documents.remove(input.id);
+      case "documentText":
+        return this.documents.text(input.id);
+      case "documentStats":
+        return this.repo.db
+          .prepare("SELECT (SELECT count(*) FROM document_assets) documents,(SELECT count(*) FROM document_chunks) chunks")
+          .get() as { documents: number; chunks: number };
+      case "searchPassages":
+        return this.passages.search(input);
+      case "readDocument":
+        return this.passages.read(input);
+      case "_documentPath":
+        return this.documents.originalPath(input.id);
       case "setPrimary": {
         const a = this.repo.asset(input.id);
         this.repo.db.transaction(() => {
@@ -1744,6 +1787,23 @@ export class Service {
         return this.chats.saveMessages(input.id, input.messages, input.title);
       case "_chatContext":
         return this.chatData.context(input.databaseIds, input.mode, input.language, input.viewIds ?? [], input.criteria ?? null);
+      case "_research":
+        return this.researchData.run(input as ResearchRequest);
+      case "_webSearchRuntime":
+        return this.websearch.runtime();
+      case "webSearchStatus":
+        return this.websearch.status();
+      case "webSearchInstall": {
+        const id = await this.websearch.install();
+        this.queue.pump();
+        return id;
+      }
+      case "webSearchUninstall":
+        for (const job of this.repo.jobs())
+          if (job.kind === "prepare" && job.label === WEBSEARCH_INSTALL_LABEL && ["queued", "running", "paused"].includes(job.state))
+            this.queue.control(job.id, "cancel", false);
+        await this.websearch.uninstall();
+        return;
       case "_chatDataset":
         return this.chatData.dataset(input.databaseIds, input.viewIds ?? [], input.criteria ?? null);
       case "_chatPrompt":

@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { buildNative } from "./build-native.mjs";
 await build({
   entryPoints: [
     "electron/main.ts",
@@ -17,3 +18,5 @@ await build({
   packages: "external",
   sourcemap: true,
 });
+// The native document reader (macOS), next to the bundles it serves.
+buildNative();

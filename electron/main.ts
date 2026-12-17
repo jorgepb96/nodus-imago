@@ -1,4 +1,6 @@
 import sharp from "sharp";
+import { configureWebSearch, stopWebSearch } from "./web/search";
+import type { WebSearchRuntime } from "../shared/websearch";
 import {
   app,
   BrowserWindow,
@@ -19,6 +21,7 @@ import { pathToFileURL } from "node:url";
 import fs from "node:fs/promises";
 import { chatTurnSchema, validateCommand } from "../shared/validation";
 import { IMAGE_EXTENSIONS } from "./import/images";
+import { DOCUMENT_EXTENSIONS } from "../shared/documents";
 import { Secrets } from "./secrets/store";
 import { ApiProviders } from "./ai/apiProviders";
 import { ChatRunner } from "./chat/turn";
@@ -607,6 +610,8 @@ app.whenReady().then(async () => {
       });
     }
   });
+  // The research chat's web search engine, when the user installed it.
+  configureWebSearch(() => call("_webSearchRuntime") as Promise<WebSearchRuntime | null>);
   chats = new ChatRunner(call, providers, sandboxScript(__dirname), (delta) =>
     window?.webContents.send("imago:chat-delta", delta),
   );
@@ -697,6 +702,17 @@ app.whenReady().then(async () => {
         )
           return null;
         return { doi, version: version.replace(/^v/, ""), year: date.slice(0, 4) };
+      }
+      // A running engine stops before its files are removed (the worker removes them).
+      if (command === "webSearchUninstall") stopWebSearch();
+      if (command === "openZotero") {
+        const { library, key, page } = safe as { library: string; key: string; page?: number };
+        const where = library === "users/0" ? "library" : library;
+        // Only addresses built here: a fixed scheme, a checked library and key.
+        await shell.openExternal(
+          page ? `zotero://open-pdf/${where}/items/${key}?page=${page}` : `zotero://select/${where}/items/${key}`,
+        );
+        return;
       }
       if (command === "openExternalLink") {
         const url = externalHttpsUrl((safe as { url: string }).url);
@@ -1241,6 +1257,20 @@ app.whenReady().then(async () => {
         if (result.canceled) return null;
         return call(command, { ...data, paths: result.filePaths });
       }
+      if (command === "addDocuments") {
+        const result = await dialog.showOpenDialog(window, {
+          properties: ["openFile", "multiSelections"],
+          filters: [{ name: "Documentos", extensions: DOCUMENT_EXTENSIONS }],
+        });
+        if (result.canceled || !result.filePaths.length) return null;
+        return call("_addDocuments", { ...(safe as object), paths: result.filePaths });
+      }
+      if (command === "openDocument") {
+        const file = (await call("_documentPath", safe)) as string;
+        const error = await shell.openPath(file);
+        if (error) throw new Error("No se pudo abrir el documento con la aplicación del sistema.");
+        return;
+      }
       if (command === "relinkImage") {
         const result = await dialog.showOpenDialog(window, {
           properties: ["openFile"],
@@ -1362,6 +1392,7 @@ app.on("before-quit", (event) => {
   updates?.close();
   announcements?.close();
   chats?.cancelAll();
+  stopWebSearch();
   void (async () => {
     tunnel?.killSync();
     await mcp?.stop().catch(() => {});

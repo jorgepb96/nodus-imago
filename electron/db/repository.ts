@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { schema, scopeLegacyVisualTags, visualTagReviewsSchema } from "./schema";
+import type { RecordDocument } from "../../shared/documents";
 import {
   columnTypeHasOptions,
   decodeMultiSelect,
@@ -954,7 +955,7 @@ export class Repository {
     const match = options.matchColumnId
       ? target.columns.find((c) => c.id === options.matchColumnId)
       : target.columns.find((c) => c.type === "title");
-    if (!match || ["attachment", "files", "relation", "ai_image"].includes(match.type))
+    if (!match || ["attachment", "files", "documents", "relation", "ai_image"].includes(match.type))
       throw new Error("Elige una propiedad de la base relacionada con los mismos valores.");
     const key = (value: string) => optionKey(value);
     // The target's records by their value of the matching property.
@@ -1084,7 +1085,7 @@ export class Repository {
   /** `copy` is the word for "copy" in the interface language. */
   duplicateColumn(id: string, copy = "copia") {
     const column = this.column(id);
-    if (["title", "attachment", "files", "relation", "ai_image"].includes(column.type))
+    if (["title", "attachment", "files", "documents", "relation", "ai_image"].includes(column.type))
       throw new Error("Esta propiedad no se puede duplicar.");
     const detail = this.detail(column.databaseId),
       copyId = uuid(),
@@ -1705,6 +1706,16 @@ export class Repository {
           tags: JSON.parse(tags_json),
         });
     }
+    const documentsByRow = new Map<string, RecordDocument[]>();
+    for (const d of this.db
+      .prepare(
+        `SELECT a.id,a.row_id rowId,a.column_id columnId,a.file_name fileName,a.format,a.bytes,a.content_hash contentHash,a.position,
+           coalesce(t.state,'pending') state,t.pages,coalesce(t.done_pages,0) donePages,coalesce(t.unread_pages,0) unreadPages,t.error
+         FROM document_assets a LEFT JOIN document_texts t ON t.content_hash=a.content_hash
+         WHERE a.row_id IN (${p}) ORDER BY a.position,a.created_at`,
+      )
+      .all(...ids) as RecordDocument[])
+      (documentsByRow.get(d.rowId) ?? documentsByRow.set(d.rowId, []).get(d.rowId)!).push(d);
     // Grouped once: filtering every cell for every record was quadratic.
     const cellsByRow = new Map<string, Record<string, string | null>>(),
       assetsByRow = new Map<string, any[]>();
@@ -1745,6 +1756,7 @@ export class Repository {
             missing: false,
           };
         });
+      row.documents = documentsByRow.get(row.id) ?? [];
       row.title =
         row.cells[
           titleCols.find((c) => c.database_id === row.databaseId)?.id
@@ -1824,6 +1836,8 @@ export class Repository {
           : this.db.prepare("SELECT id FROM db_rows").all()
       ) as { id: string }[];
       this.indexRows(rows.map((row) => row.id));
+      // A whole rebuild (after a restore) also makes the documents' text index again.
+      if (!databaseId) this.db.exec("INSERT INTO document_chunks_fts(document_chunks_fts) VALUES('rebuild')");
       return rows.length;
     })();
   }
@@ -2236,7 +2250,7 @@ export class Repository {
       .prepare(
         // A failed job stays listed until the same work (same kind and
         // payload) completes later; then the old failure is no longer news.
-        "SELECT id,kind,CASE WHEN json_valid(payload_json) THEN coalesce(json_extract(payload_json,'$.label'),'') ELSE '' END label,CASE WHEN kind='index' AND json_valid(payload_json) THEN coalesce(json_array_length(payload_json,'$.rows'),0) END indexRows,CASE WHEN kind='index' AND json_valid(payload_json) THEN coalesce(json_array_length(payload_json,'$.assets'),0) END indexAssets,state,done,total,failed,skipped,message,created_at createdAt,updated_at updatedAt FROM jobs j WHERE (state IN ('queued','running','paused') OR (state='failed' AND NOT EXISTS(SELECT 1 FROM jobs later WHERE later.kind=j.kind AND later.payload_json=j.payload_json AND later.state='completed' AND later.created_at>j.created_at))) OR id IN(SELECT id FROM jobs WHERE state IN ('completed','cancelled') ORDER BY created_at DESC LIMIT 50) ORDER BY CASE state WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'paused' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END,created_at DESC",
+        "SELECT id,kind,CASE WHEN json_valid(payload_json) THEN coalesce(json_extract(payload_json,'$.label'),'') ELSE '' END label,CASE WHEN kind='index' AND json_valid(payload_json) THEN coalesce(json_array_length(payload_json,'$.rows'),0) END indexRows,CASE WHEN kind='index' AND json_valid(payload_json) THEN coalesce(json_array_length(payload_json,'$.assets'),0) END indexAssets,CASE WHEN kind='index' AND json_valid(payload_json) THEN coalesce(json_array_length(payload_json,'$.chunks'),0) END indexChunks,state,done,total,failed,skipped,message,created_at createdAt,updated_at updatedAt FROM jobs j WHERE (state IN ('queued','running','paused') OR (state='failed' AND NOT EXISTS(SELECT 1 FROM jobs later WHERE later.kind=j.kind AND later.payload_json=j.payload_json AND later.state='completed' AND later.created_at>j.created_at))) OR id IN(SELECT id FROM jobs WHERE state IN ('completed','cancelled') ORDER BY created_at DESC LIMIT 50) ORDER BY CASE state WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'paused' THEN 2 WHEN 'failed' THEN 3 ELSE 4 END,created_at DESC",
       )
       .all() as Job[];
   }

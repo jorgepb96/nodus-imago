@@ -8829,6 +8829,42 @@ body.resizing-column * {
 .record-property-image[aria-current="true"] { border-color: var(--line); }
 .record-property-image .image-frame { flex: none; width: 36px; height: 28px; }
 .record-property-image span { overflow-wrap: anywhere; }
+/* «Documentos»: each document with where its conversion stands. */
+.record-property-documents,
+.record-property-documents ul { display: grid; gap: 5px; }
+.record-property-documents ul { margin: 0; padding: 0; list-style: none; }
+.record-property-documents li { display: flex; align-items: center; gap: 4px; }
+.record-property-documents > .button { justify-self: start; }
+.record-property-document {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 6px;
+  text-align: left;
+}
+.record-property-document:not(:disabled):hover { background: var(--hover); }
+.record-property-document:disabled { cursor: default; opacity: 1; }
+.record-property-document > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.record-property-document > span { display: grid; gap: 1px; min-width: 0; }
+.document-name { overflow-wrap: anywhere; }
+.document-status { color: var(--muted); font-size: 11.5px; }
+.document-status.error { color: var(--danger, #dc2626); }
+.cell-documents { display: flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; overflow: hidden; text-align: left; }
+.cell-documents > svg { flex: none; color: var(--muted); }
+.cell-documents > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-reader { display: grid; gap: 12px; }
+.document-reader-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.document-reader-pages { display: grid; gap: 18px; max-width: 72ch; margin: 0 auto; font-size: 14.5px; line-height: 1.65; }
+.document-page { display: grid; gap: 8px; }
+.document-page + .document-page { padding-top: 12px; border-top: 1px dashed var(--line); }
+.document-page.target { scroll-margin-top: 8px; }
+.document-page.target .document-page-label { color: var(--accent-ink); font-weight: 600; }
+.document-page-label { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.document-page-note { color: var(--muted); font-size: 12.5px; font-style: italic; }
+.document-reader > .button { justify-self: center; }
 .viewer-empty { font-size: 13px; line-height: 1.55; color: #a1a1aa; }
 .viewer-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .viewer-list li { position: relative; border: 1px solid #ffffff14; border-radius: 10px; }
@@ -13471,3 +13507,22 @@ body.cell-selecting * {
 .decisions-source { width: 100%; min-height: 46vh; height: 100%; padding: 22px 28px; border: 0; resize: none; background: none; color: var(--text); font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; }
 .decisions-footer { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
 @media (max-width: 860px) { .decisions-layout { grid-template-columns: minmax(0, 1fr); } .decisions-outline { position: static; max-height: none; } }
+
+/* Search: passages of attached documents above the records found. */
+.search-documents-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--muted); font-size: 12.5px; }
+.search-documents-toggle.active { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-ink); }
+.passage-results { display: grid; gap: 10px; margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.passage-results > header { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.passage-results > header h3 { margin: 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
+.passage-results > .button { justify-self: start; }
+.passage-results ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.passage-note { margin: 0; font-size: 12px; }
+.passage { display: grid; gap: 5px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.passage-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 12.5px; }
+.passage-record { padding: 0; border: 0; background: none; color: var(--text); font-weight: 600; text-align: left; cursor: pointer; }
+.passage-record:hover { color: var(--accent-ink); text-decoration: underline; }
+.passage-pages { color: var(--accent-ink); font-variant-numeric: tabular-nums; }
+.passage-heading { font-size: 12px; }
+.passage-text { margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.passage-text mark { padding: 0 1px; border-radius: 3px; background: var(--accent-soft); color: inherit; }
+.passage-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

@@ -41,7 +41,7 @@ export const EFFORT_LABELS: Record<ChatEffort, string> = {
 };
 
 /** What a catalogue entry says about thinking. */
-export type ReasoningInfo = Pick<ProviderModel, "reasoningLevels" | "reasoningMandatory">;
+export type ReasoningInfo = Pick<ProviderModel, "reasoningLevels" | "reasoningMandatory" | "contextLength">;
 
 /** The levels a catalogue publishes, in its order, without the off stops of a mandatory model. */
 export function advertisedEfforts(levels: unknown, mandatory?: boolean): ChatEffort[] {

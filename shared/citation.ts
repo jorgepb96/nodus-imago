@@ -33,7 +33,7 @@ export function citationRoles(columns: DatabaseColumn[], sample: DatabaseRow[] =
       roles.publication = column.name;
       continue;
     }
-    if (["title", "button", "files", "attachment", "ai_image", "rich_text", "relation", "rollup"].includes(column.type)) continue;
+    if (["title", "button", "files", "documents", "attachment", "ai_image", "rich_text", "relation", "rollup"].includes(column.type)) continue;
     if (holdsFiles(column, sample)) continue;
     const role =
       column.type === "historical_date" ? "date" : ROLES.find(([re]) => re.test(column.name.trim()))?.[1];
