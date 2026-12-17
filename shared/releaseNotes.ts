@@ -34,6 +34,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.20.1",
+    date: "2026-12-17",
+    highlights: [
+      {
+        scope: "search",
+        category: "enhancement",
+        es: "La indexación con el modelo local usa la GPU del equipo cuando la hay (en Mac, Windows y Linux x64): pasajes de documentos, registros e imágenes se indexan varias veces más rápido, con los mismos resultados. Imago comprueba al empezar que la GPU calcula igual que el procesador y, si no, o si falla, sigue con el procesador.",
+        en: "Indexing with the local model uses the computer’s GPU when there is one (on Mac, Windows and Linux x64): document passages, records and images are indexed several times faster, with the same results. Imago checks at the start that the GPU computes the same as the processor and, if it does not or if it fails, carries on with the processor.",
+        fr: "L’indexation avec le modèle local utilise le GPU de l’ordinateur quand il y en a un (sur Mac, Windows et Linux x64) : passages de documents, fiches et images sont indexés plusieurs fois plus vite, avec les mêmes résultats. Imago vérifie au départ que le GPU calcule comme le processeur et, sinon, ou en cas d’échec, continue avec le processeur.",
+      },
+    ],
+  },
+  {
     version: "0.20.0",
     date: "2026-12-17",
     highlights: [
