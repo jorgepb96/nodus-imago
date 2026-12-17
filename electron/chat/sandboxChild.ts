@@ -60,7 +60,7 @@ globalThis.top = (object, n = 10) =>
 
 const MAX_RESULT = 200_000;
 
-process.on("message", (message: { code: string; json: string; timeoutMs: number }) => {
+process.on("message", (message: { code: string; json: string; timeoutMs: number; maxResult?: number }) => {
   const started = Date.now();
   const context = vm.createContext(Object.create(null), {
     codeGeneration: { strings: false, wasm: false },
@@ -86,7 +86,7 @@ process.on("message", (message: { code: string; json: string; timeoutMs: number 
       { timeout: message.timeoutMs, filename: "calc.js" },
     );
     if (typeof text !== "string") throw new Error("El cálculo no devolvió un valor JSON.");
-    if (text.length > MAX_RESULT)
+    if (text.length > (message.maxResult ?? MAX_RESULT))
       throw new Error("El resultado es demasiado grande; devuelve un resumen o los primeros elementos.");
     process.send!({ ok: true, result: text, logs: logs(), ms: Date.now() - started });
   } catch (error) {

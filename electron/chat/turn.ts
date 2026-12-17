@@ -52,8 +52,15 @@ import {
   type ResearchRecord,
   type ToolCall,
   type ToolTrace,
+  finalAnswerNote,
+  viewsNamed,
+  condenseNote,
+  contextBudget,
+  contextWeight,
+  resumeNote,
 } from "../../shared/research";
 import { anthropicVisionContent, openAiVisionContent } from "../../shared/visionContent";
+import { AgentViews, viewPrelude, viewProgram } from "./agentViews";
 
 type Call = (command: string, input?: unknown) => Promise<any>;
 
@@ -79,8 +86,12 @@ type AgentInput = {
   databases: () => Promise<{ id: string; name: string }[]>;
   /** A reference was added: citations can show. */
   onSources: () => void;
+  /** The agent's own views in this conversation. */
+  views: AgentViews;
 };
 
+/** Where a calculation or tool block begins. */
+const STEP_START = /```(?:calc|tool)[^\S\n]*\n/;
 type ApiMessage = { role: "user" | "assistant"; content: unknown; digest?: string };
 type ToolOutcome = { full: string; digest: string; trace: ToolTrace; images: ResearchImage[] };
 
@@ -126,9 +137,10 @@ export class ChatRunner {
     const api: ApiMessage[] = [{ role: "user", content: input.user }];
     const limits = RESEARCH_LIMITS[mode];
     // The levels the catalogue publishes decide how the level is sent, as in Nodus.
-    const info = effort
-      ? await this.providers.reasoningInfo(choice, input.settings.apiProfiles, input.settings.remoteEnabled, signal)
-      : undefined;
+    const catalogue = await this.providers.reasoningInfo(choice, input.settings.apiProfiles, input.settings.remoteEnabled, signal);
+    const info = effort ? catalogue : undefined;
+    // What the model can keep in view; past it the investigation condenses itself.
+    const budget = Math.max(24_000, contextBudget(catalogue?.contextLength, choice.provider === "local") - input.system.length);
     const maxTokens = chatOutputTokens(mode === "extended" ? 8192 : 4096, choice, effort, info);
     const extra = chatReasoningBody(choice, effort, maxTokens, info);
     const shown = new Set<string>();
@@ -137,7 +149,20 @@ export class ChatRunner {
       rounds = 0,
       calls = 0,
       calcs = 0,
-      vision = true;
+      vision = true,
+      pressed = false;
+    // Asks for the answer itself, once: added to the results the model is reading.
+    const answerNow = () => {
+      pressed = true;
+      const note = `\n\n${finalAnswerNote(input.language)}`;
+      const last = api[api.length - 1];
+      if (last.role !== "user") api.push({ role: "user", content: note.trim() });
+      else if (Array.isArray(last.content)) {
+        const parts = last.content as { type?: string; text?: string }[];
+        const text = parts.find((part) => part.type === "text");
+        if (text) text.text = `${text.text ?? ""}${note}`;
+      } else last.content = `${String(last.content)}${note}`;
+    };
     for (;;) {
       let live = "";
       // Each round thinks again: its thinking follows the previous one's.
@@ -177,15 +202,37 @@ export class ChatRunner {
         text = await stream(api);
       }
       if (reasoning === thoughtBefore) reasoning = reasoning.trimEnd();
-      const found = extractSteps(text);
+      let found = extractSteps(text);
+      // Some models write the step they want inside their thinking and leave
+      // the answer empty: the step is taken from there.
+      if (!found && !text.trim()) {
+        const thought = reasoning.slice(thoughtBefore.length);
+        const at = thought.search(STEP_START);
+        const inThought = at >= 0 ? extractSteps(thought.slice(at)) : null;
+        if (inThought) {
+          text = thought.slice(at, at + inThought.end);
+          found = extractSteps(text);
+        }
+      }
       if (!found) {
+        // An empty answer is never the end: the model is asked once to write it.
+        if (!text.trim() && !pressed && !signal.aborted) {
+          answerNow();
+          continue;
+        }
         content += text;
         break;
       }
       // Past the limit the model was told to answer; steps it still asks for
       // are not run, and what it wrote before them is the answer.
       if (rounds >= limits.rounds || calls >= limits.calls) {
-        content += text.slice(0, text.search(/```(?:calc|tool)[^\S\n]*\n/)).trimEnd();
+        const said = text.slice(0, text.search(STEP_START)).trimEnd();
+        if (!said && !pressed && !signal.aborted) {
+          api.push({ role: "assistant", content: text }, { role: "user", content: "" });
+          answerNow();
+          continue;
+        }
+        content += said;
         break;
       }
       rounds++;
@@ -202,7 +249,9 @@ export class ChatRunner {
             full.push("Calculation not run: the limit of calculations for this answer was reached.");
             continue;
           }
-          const outcome = await runCalc(this.sandbox, step.code, await input.dataset(), signal, {
+          // A calculation can read the agent's views as \`views.V1\` and a database as \`db("name")\`.
+          await this.workOutViews(input, input.views.known().filter((alias) => step.code.includes(alias)), signal);
+          const outcome = await runCalc(this.sandbox, `${viewPrelude(input.views.computed())}\n${step.code}`, await input.dataset(), signal, {
             timeoutMs: mode === "extended" ? 15_000 : 8000,
           });
           if (signal.aborted) throw new Error("Solicitud cancelada.");
@@ -248,9 +297,96 @@ export class ChatRunner {
         { role: "assistant", content: asked },
         { role: "user", content: message, digest: `${digest.join("\n\n---\n\n")}\n\n${after}` },
       );
-      compact(api, limits.chars);
+      await this.condense(api, budget, input, { maxTokens, extra, signal }, (trace) => {
+        content += toolResultBlock(trace);
+        input.onText(content);
+      });
     }
     return content.trim();
+  }
+
+  /**
+   * Keeps a long investigation going, as Claude Code does with its context:
+   * older images go first; if that is not enough, the model writes its research
+   * notes and goes on from them. References stay valid, as the registry keeps them.
+   */
+  private async condense(
+    api: ApiMessage[],
+    budget: number,
+    input: AgentInput,
+    options: { maxTokens: number; extra: Record<string, unknown> | undefined; signal: AbortSignal },
+    onCondensed: (trace: ToolTrace) => void,
+  ): Promise<void> {
+    const size = contextWeight(api);
+    if (size <= budget * 0.75) return;
+    compact(api, budget * 0.75);
+    if (contextWeight(api) <= budget * 0.75) return;
+    const tokens = Math.round(size / 3);
+    try {
+      const last = api[api.length - 1];
+      const ask = `\n\n${condenseNote(input.language)}`;
+      const closing =
+        typeof last.content === "string"
+          ? { role: last.role, content: `${last.content}${ask}` }
+          : { role: last.role, content: [...(last.content as unknown[]), { type: "text", text: ask }] };
+      const notes = await this.providers.chatStream(
+        {
+          choice: input.choice,
+          profiles: input.settings.apiProfiles,
+          remoteEnabled: input.settings.remoteEnabled,
+          system: input.system,
+          messages: [...api.slice(0, -1), closing].map(({ role, content }) => ({ role, content })),
+          maxTokens: Math.max(options.maxTokens, 8192),
+          extra: options.extra,
+        },
+        () => {},
+        options.signal,
+        () => {},
+      );
+      const kept = notes.replace(/```(?:calc|tool)[^\S\n]*\n[\s\S]*?```/g, "").trim();
+      if (!kept) throw new Error("empty notes");
+      api.splice(
+        0,
+        api.length,
+        { role: "user", content: input.user },
+        { role: "assistant", content: kept },
+        { role: "user", content: `${resumeNote(input.language)}${input.views.known().length ? `\n\nYour views: ${input.views.describe()}.` : ""}` },
+      );
+      onCondensed({ tool: "condense", label: `~${tokens.toLocaleString(input.language)} tokens`, count: undefined });
+    } catch (error) {
+      if (options.signal.aborted) throw error;
+      // Without notes, older results keep only their digest.
+      compact(api, budget * 0.75, { digests: true });
+    }
+  }
+
+  /** Works out the records of one view's code, over the data as it is now. */
+  private async runView(
+    input: AgentInput,
+    code: string,
+    signal: AbortSignal,
+  ): Promise<{ ids: string[]; returned: number; byDatabase: [string, number][] } | { error: string }> {
+    const outcome = await runCalc(this.sandbox, viewProgram(code, input.views.computed()), await input.dataset(), signal, { timeoutMs: 20_000, maxResult: 4_000_000 });
+    if (signal.aborted) throw new Error("Solicitud cancelada.");
+    if (!outcome.ok) return { error: outcome.error };
+    try {
+      const parsed = JSON.parse(outcome.result) as { ids: string[]; returned: number; byDatabase: [string, number][] };
+      if (!Array.isArray(parsed.ids)) throw new Error("no ids");
+      return parsed;
+    } catch {
+      return { error: "it did not return a list of records." };
+    }
+  }
+  /** Works out the views a step names, once per answer; an error names the one that failed. */
+  private async workOutViews(input: AgentInput, aliases: string[], signal: AbortSignal): Promise<string | null> {
+    for (const alias of input.views.pending(aliases)) {
+      const view = input.views.get(alias)!;
+      const worked = await this.runView(input, view.code, signal);
+      if ("error" in worked) return `view ${alias} could not be worked out again: ${worked.error}`;
+      input.views.worked(alias, worked.ids);
+    }
+    const unknown = aliases.filter((alias) => !input.views.get(alias));
+    return unknown.length ? `unknown view ${unknown.join(", ")}. Views: ${input.views.describe() || "none yet"}.` : null;
   }
 
   /** One tool call: run where the collection is, and read back as text. */
@@ -264,14 +400,33 @@ export class ChatRunner {
     });
     let names: { id: string; name: string }[] = [];
     if (call.databases) names = await input.databases();
-    const request = toRequest(call, registry, (wanted) => {
-      const ids = wanted
-        .map((w) => names.find((d) => d.id === w || d.name.toLowerCase() === w.trim().toLowerCase())?.id)
-        .filter((id): id is string => !!id);
-      return ids.length ? ids : undefined;
-    });
+    const viewError = await this.workOutViews(input, viewsNamed(call), signal);
+    if (viewError) return fail(viewError);
+    const request = toRequest(
+      call,
+      registry,
+      (wanted) => {
+        const ids = wanted
+          .map((w) => names.find((d) => d.id === w || d.name.toLowerCase() === w.trim().toLowerCase())?.id)
+          .filter((id): id is string => !!id);
+        return ids.length ? ids : undefined;
+      },
+      (alias) => input.views.records(alias),
+    );
     const label = typeof call.query === "string" ? call.query.slice(0, 120) : "";
     if ("error" in request) return fail(request.error, label);
+    if ("view" in request) {
+      const { name, code } = request.view;
+      const worked = await this.runView(input, code, signal);
+      if ("error" in worked) return fail(`the view's code failed: ${worked.error}`, name);
+      const alias = input.views.add(name, code, worked.ids);
+      const where = worked.byDatabase.filter(([, n]) => n > 0).map(([db, n]) => `${n} in ${db}`).join(", ");
+      const note =
+        `view ${alias} «${name}»: ${worked.ids.length} record(s)${where ? ` (${where})` : ""}.` +
+        (worked.returned > worked.ids.length ? ` ${worked.returned - worked.ids.length} returned value(s) were not record ids (_id) and were left out.` : "") +
+        ` Use it as "in": ["${alias}"] in search_texts and search_images, {"tool":"records","ids":["${alias}"],"offset":0} to list it, and views.${alias} (a list of _id) in calc.`;
+      return { full: note, digest: note, trace: { tool: "view", label: `${alias} · ${name}`, count: worked.ids.length }, images: [] };
+    }
     try {
       signal.throwIfAborted();
       if ("look" in request) {
@@ -393,6 +548,8 @@ export class ChatRunner {
     };
     // The references of this answer, shared by every model that works on it.
     const registry = new SourceRegistry();
+    // The agent's views of this conversation, made in earlier answers or in this one.
+    const views = new AgentViews(messages);
     let content = "",
       reasoning = "",
       concilium: ConciliumResult | undefined,
@@ -432,7 +589,7 @@ export class ChatRunner {
       let names: Promise<{ id: string; name: string }[]> | null = null;
       const databases = () =>
         (names ??= this.call("listDatabases").then((list: { id: string; name: string }[]) => list.map(({ id, name }) => ({ id, name }))));
-      const base = { system, mode: request.mode, settings, language, dataset, signal, registry, databases, onSources: () => emit() };
+      const base = { system, mode: request.mode, settings, language, dataset, signal, registry, databases, views, onSources: () => emit() };
       emit(true);
       if (!council || !chair) {
         content = await this.agent({
@@ -532,6 +689,7 @@ export class ChatRunner {
     // The last state always reaches the window, whatever the repaint limit held back.
     emit(true);
     if (concilium) answer.concilium = concilium;
+    if (views.made.length) answer.agentViews = views.made;
     if (reasoning.trim()) answer.reasoning = reasoning.trim();
     messages.push(answer);
     await this.call("_chatSaveMessages", { id: conversation.id, messages });

@@ -32,6 +32,31 @@ export function withCitations(text: string, key: string): ReactNode[] | string {
   return out;
 }
 
+/** The images a step looked at, as small thumbnails that open their record. */
+export function LookedAt({ refs }: { refs: string[] }) {
+  const { sources, onOpenRecord } = useContext(CitationContext);
+  const images = refs
+    .map((ref) => sources?.[ref.replace(/^\[\[|\]\]$/g, "")])
+    .filter((source): source is Extract<ChatSource, { kind: "image" }> => source?.kind === "image");
+  if (!images.length) return null;
+  return (
+    <span className="chat-looked">
+      {images.map((image) => (
+        <button
+          key={image.assetId}
+          type="button"
+          className="chat-looked-thumb"
+          data-tooltip={image.title}
+          aria-label={image.title}
+          onClick={() => onOpenRecord?.(image.rowId)}
+        >
+          <img src={assetUrl(image.assetId, undefined, "thumb")} alt="" loading="lazy" />
+        </button>
+      ))}
+    </span>
+  );
+}
+
 const short = (text: string, n = 34) => (text.length > n ? text.slice(0, n - 1).trimEnd() + "…" : text);
 
 function Citation({ alias }: { alias: string }) {
@@ -61,7 +86,12 @@ function Citation({ alias }: { alias: string }) {
         onClick={open}
         aria-label={label}
       >
-        <Icon size={11} aria-hidden />
+        {/* A photograph shows itself in the chip, so pictures stand out from texts. */}
+        {thumb ? (
+          <img className="citation-thumb" src={assetUrl(thumb, undefined, "thumb")} alt="" loading="lazy" />
+        ) : (
+          <Icon size={11} aria-hidden />
+        )}
         {label}
         {unverified && <AlertTriangle size={11} aria-label={t("Cita no encontrada en el texto")} />}
       </button>

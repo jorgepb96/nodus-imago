@@ -121,16 +121,31 @@ export class ResearchData {
   private async searchImages(args: Extract<ResearchRequest, { tool: "search_images" }>["args"]) {
     const ready = this.semanticReady();
     if (!ready && !args.query) throw new Error("La búsqueda por imagen necesita el modelo de búsqueda instalado.");
-    const page = await this.engine.search({
+    const input = {
       query: args.query,
-      mode: ready ? (args.mode ?? "semantic") : "literal",
-      match: "any",
+      mode: ready ? (args.mode ?? "semantic") : ("literal" as const),
+      match: "any" as const,
       databaseIds: args.databaseIds,
       similarAssetId: args.similarTo,
       semanticSources: args.sources ?? "both",
       limit: Math.min(args.limit ?? 12, 30),
       offset: args.offset,
-    });
+    };
+    if (args.rowIds?.length) {
+      // Within the agent's view: every match in order, keeping the view's records.
+      const inside = new Set(args.rowIds);
+      const ids = (await this.engine.matchIds({ ...input, limit: undefined, offset: undefined })).filter((id) => inside.has(id));
+      const from = args.offset ?? 0;
+      return {
+        total: ids.length,
+        indexed: undefined,
+        records: ids
+          .slice(from, from + input.limit)
+          .map((id) => this.record(id))
+          .filter((record): record is ResearchRecord => !!record),
+      };
+    }
+    const page = await this.engine.search(input);
     return {
       total: page.total,
       indexed: page.indexed,

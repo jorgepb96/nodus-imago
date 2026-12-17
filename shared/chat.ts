@@ -13,7 +13,8 @@ export type ChatMode = "fast" | "extended";
  * Most calculations one answer may run. The model decides how many it needs;
  * this only stops a model that would never finish.
  */
-export const CALC_ROUNDS: Record<ChatMode, number> = { fast: 12, extended: 24 };
+/** Calculations one answer may run: a quick answer stays short, an investigation has room. */
+export const CALC_ROUNDS: Record<ChatMode, number> = { fast: 20, extended: 400 };
 /** Example records per database shown to the model. */
 export const SAMPLE_ROWS: Record<ChatMode, number> = { fast: 8, extended: 20 };
 /** Most frequent values listed per property in the profile. */
@@ -38,6 +39,8 @@ export type ChatMessage = {
   scope?: string[];
   /** An answer: what its citations ([[T4.1]], [[I2]], [[R1]]) stand for. */
   sources?: Record<string, import("./research").ChatSource>;
+  /** An answer: the views the research agent made for itself, never shown. */
+  agentViews?: { alias: string; name: string; code: string; count?: number }[];
 };
 export type ChatFolder = {
   id: string;
