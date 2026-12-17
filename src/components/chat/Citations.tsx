@@ -3,7 +3,14 @@
 // their page; clicking opens the record in its panel, or the document at the
 // page quoted. A quotation not found in its passage is marked.
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { AlertTriangle, BookMarked, Image as ImageIcon, FileText, SquareStack } from "lucide-react";
+import {
+  AlertTriangle,
+  BookMarked,
+  Globe,
+  Image as ImageIcon,
+  FileText,
+  SquareStack,
+} from "lucide-react";
 import type { ChatSource } from "../../../shared/research";
 import { assetUrl } from "../../assetUrl";
 import { DocumentReader } from "../DocumentProperty";
@@ -15,7 +22,7 @@ export type CitationHandlers = {
 };
 export const CitationContext = createContext<CitationHandlers>({});
 
-const CITATION = /\[\[([TIRDZB]\d+(?:\.\d+)?)\]\]/g;
+const CITATION = /\[\[([TIRDZBW]\d+(?:\.\d+)?)\]\]/g;
 
 /** A piece of answer text with its citations as links. */
 export function withCitations(text: string, key: string): ReactNode[] | string {
@@ -37,7 +44,10 @@ export function LookedAt({ refs }: { refs: string[] }) {
   const { sources, onOpenRecord } = useContext(CitationContext);
   const images = refs
     .map((ref) => sources?.[ref.replace(/^\[\[|\]\]$/g, "")])
-    .filter((source): source is Extract<ChatSource, { kind: "image" }> => source?.kind === "image");
+    .filter(
+      (source): source is Extract<ChatSource, { kind: "image" }> =>
+        source?.kind === "image",
+    );
   if (!images.length) return null;
   return (
     <span className="chat-looked">
@@ -50,14 +60,19 @@ export function LookedAt({ refs }: { refs: string[] }) {
           aria-label={image.title}
           onClick={() => onOpenRecord?.(image.rowId)}
         >
-          <img src={assetUrl(image.assetId, undefined, "thumb")} alt="" loading="lazy" />
+          <img
+            src={assetUrl(image.assetId, undefined, "thumb")}
+            alt=""
+            loading="lazy"
+          />
         </button>
       ))}
     </span>
   );
 }
 
-const short = (text: string, n = 34) => (text.length > n ? text.slice(0, n - 1).trimEnd() + "…" : text);
+const short = (text: string, n = 34) =>
+  text.length > n ? text.slice(0, n - 1).trimEnd() + "…" : text;
 
 function Citation({ alias }: { alias: string }) {
   const t = useT();
@@ -67,30 +82,54 @@ function Citation({ alias }: { alias: string }) {
   // While the answer is written, a reference may not be known yet.
   if (!source) return <span className="citation is-pending">{alias}</span>;
   const thumb =
-    source.kind === "image" ? source.assetId : source.kind === "record" ? source.assetId : undefined;
+    source.kind === "image"
+      ? source.assetId
+      : source.kind === "record"
+        ? source.assetId
+        : undefined;
   const label =
     source.kind === "text"
       ? `${short(source.title, 26)}${source.pages ? `, ${source.pages}` : ""}`
       : source.kind === "bib"
         ? `${short(source.citation, 30)}, ${source.pages}`
-        : source.kind === "work"
+        : source.kind === "work" || source.kind === "web"
           ? short(source.citation, 34)
           : short(source.title || t("Sin título"));
   const Icon =
     source.kind === "image"
       ? ImageIcon
-      : source.kind === "work" || source.kind === "bib"
-        ? BookMarked
-        : source.kind === "text" || source.kind === "document"
-          ? FileText
-          : SquareStack;
-  const unverified = (source.kind === "text" || source.kind === "bib") && source.quote !== undefined && !source.verified;
+      : source.kind === "web"
+        ? Globe
+        : source.kind === "work" || source.kind === "bib"
+          ? BookMarked
+          : source.kind === "text" || source.kind === "document"
+            ? FileText
+            : SquareStack;
+  const unverified =
+    (source.kind === "text" ||
+      source.kind === "bib" ||
+      source.kind === "web") &&
+    source.quote !== undefined &&
+    !source.verified;
   const open = () => {
     if (source.kind === "text" || source.kind === "document") setReading(true);
     // The bibliography opens in Zotero, at the page quoted.
-    else if (source.kind === "work") void window.imago.call("openZotero", { library: source.library, key: source.key });
-    else if (source.kind === "bib") void window.imago.call("openZotero", { library: source.library, key: source.attachmentKey, page: source.page });
-    else onOpenRecord?.(source.rowId);
+    else if (source.kind === "work")
+      void window.imago.call("openZotero", {
+        library: source.library,
+        key: source.key,
+      });
+    else if (source.kind === "bib")
+      void window.imago.call("openZotero", {
+        library: source.library,
+        key: source.attachmentKey,
+        page: source.page,
+      });
+    // The internet opens in the browser.
+    else if (source.kind === "web") {
+      if (source.url.startsWith("https://"))
+        void window.imago.call("openExternalLink", { url: source.url });
+    } else onOpenRecord?.(source.rowId);
   };
   return (
     <span className="citation-wrap">
@@ -102,15 +141,31 @@ function Citation({ alias }: { alias: string }) {
       >
         {/* A photograph shows itself in the chip, so pictures stand out from texts. */}
         {thumb ? (
-          <img className="citation-thumb" src={assetUrl(thumb, undefined, "thumb")} alt="" loading="lazy" />
+          <img
+            className="citation-thumb"
+            src={assetUrl(thumb, undefined, "thumb")}
+            alt=""
+            loading="lazy"
+          />
         ) : (
           <Icon size={11} aria-hidden />
         )}
         {label}
-        {unverified && <AlertTriangle size={11} aria-label={t("Cita no encontrada en el texto")} />}
+        {unverified && (
+          <AlertTriangle
+            size={11}
+            aria-label={t("Cita no encontrada en el texto")}
+          />
+        )}
       </button>
       <span className="citation-card" role="tooltip">
-        {thumb && <img src={assetUrl(thumb, undefined, "thumb")} alt="" loading="lazy" />}
+        {thumb && (
+          <img
+            src={assetUrl(thumb, undefined, "thumb")}
+            alt=""
+            loading="lazy"
+          />
+        )}
         <strong>{source.title || t("Sin título")}</strong>
         {source.kind === "text" && (
           <>
@@ -121,32 +176,57 @@ function Citation({ alias }: { alias: string }) {
             {source.quote && <q>{short(source.quote, 280)}</q>}
             {unverified && (
               <small className="citation-warning">
-                {t("Estas palabras no aparecen tal cual en el pasaje citado: compruébalas en el documento.")}
+                {t(
+                  "Estas palabras no aparecen tal cual en el pasaje citado: compruébalas en el documento.",
+                )}
               </small>
             )}
           </>
         )}
-        {source.kind === "record" && source.databaseName && <small className="muted">{source.databaseName}</small>}
+        {source.kind === "record" && source.databaseName && (
+          <small className="muted">{source.databaseName}</small>
+        )}
         {(source.kind === "work" || source.kind === "bib") && (
           <>
             <small className="muted">
               {source.citation}
               {source.kind === "bib" ? ` · ${source.pages}` : ""} · Zotero
             </small>
-            {source.kind === "bib" && source.quote && <q>{short(source.quote, 280)}</q>}
+            {source.kind === "bib" && source.quote && (
+              <q>{short(source.quote, 280)}</q>
+            )}
             {unverified && (
               <small className="citation-warning">
-                {t("Estas palabras no aparecen tal cual en el pasaje citado: compruébalas en el documento.")}
+                {t(
+                  "Estas palabras no aparecen tal cual en el pasaje citado: compruébalas en el documento.",
+                )}
+              </small>
+            )}
+          </>
+        )}
+        {source.kind === "web" && (
+          <>
+            <small className="muted">
+              {source.citation} · {source.origin}
+            </small>
+            {source.quote && <q>{short(source.quote, 280)}</q>}
+            {unverified && (
+              <small className="citation-warning">
+                {t(
+                  "Estas palabras no aparecen tal cual en el pasaje citado: compruébalas en el documento.",
+                )}
               </small>
             )}
           </>
         )}
         <small className="citation-hint">
-          {source.kind === "text" || source.kind === "document"
-            ? t("Clic: leer en el documento")
-            : source.kind === "work" || source.kind === "bib"
-              ? t("Clic: abrir en Zotero")
-              : t("Clic: abrir la ficha")}
+          {source.kind === "web"
+            ? t("Clic: abrir en el navegador")
+            : source.kind === "text" || source.kind === "document"
+              ? t("Clic: leer en el documento")
+              : source.kind === "work" || source.kind === "bib"
+                ? t("Clic: abrir en Zotero")
+                : t("Clic: abrir la ficha")}
         </small>
       </span>
       {reading && (source.kind === "text" || source.kind === "document") && (

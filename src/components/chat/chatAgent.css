@@ -96,6 +96,9 @@
 .chat-composer-queue { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; color: #93939e; }
 .chat-composer-queue:hover:not(:disabled) { color: var(--accent); background: #8882; }
 .chat-composer-queue:disabled { opacity: .35; cursor: default; }
+.chat-composer-web { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; color: #93939e; }
+.chat-composer-web:hover { color: var(--accent); background: #8882; }
+.chat-composer-web.is-on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .chat-queue { margin: 0 12px -12px; padding: 8px 8px 20px; border: 1px solid #8883; border-radius: 18px 18px 0 0; background: #88888808; }
 .chat-queue-heading { display: flex; align-items: center; justify-content: space-between; padding: 2px 10px 6px; color: #8b8b94; font-size: 11px; }
 .chat-queue-heading > span, .chat-queue-heading button { display: inline-flex; align-items: center; gap: 6px; }

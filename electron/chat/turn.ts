@@ -53,6 +53,8 @@ import {
   type ToolTrace,
   finalAnswerNote,
   zoteroPrompt,
+  webPrompt,
+  freedomPrompt,
   viewsNamed,
   condenseNote,
   contextBudget,
@@ -63,6 +65,7 @@ import { anthropicVisionContent, openAiVisionContent } from "../../shared/vision
 import { AgentViews, viewPrelude, viewProgram } from "./agentViews";
 import { zoteroAvailable, zoteroPages } from "../zotero/client";
 import { ZoteroTools, zoteroInventory } from "../zotero/research";
+import { WebTools } from "../web/research";
 
 type Call = (command: string, input?: unknown) => Promise<any>;
 
@@ -92,6 +95,8 @@ type AgentInput = {
   views: AgentViews;
   /** The user's Zotero library, when Zotero is open. */
   zotero: ZoteroTools | null;
+  /** The internet, when the user lets the chat search outside. */
+  web: WebTools | null;
 };
 
 /** Where a calculation or tool block begins. */
@@ -404,6 +409,10 @@ export class ChatRunner {
       trace: { tool: call.tool, label, error },
       images: [],
     });
+    if (call.tool.startsWith("web_")) {
+      if (!input.web) return fail("searching the internet is off for this chat: the user can turn it on.");
+      return { ...(await input.web.run(call, signal)), images: [] };
+    }
     if (call.tool.startsWith("zotero_")) {
       if (!input.zotero) return fail("Zotero is not open, or its local API is off.");
       return { ...(await input.zotero.run(call, signal)), images: [] };
@@ -597,10 +606,9 @@ export class ChatRunner {
       // Zotero joins the research when it is open: its tools and the shape of the library.
       const inventory = (await zoteroAvailable(signal)) ? await zoteroInventory(signal) : null;
       const zotero = inventory ? new ZoteroTools(registry) : null;
-      const system = composeChatSystemPrompt(
-        `${chatSystem(language)}\n\n${researchPrompt(language)}${inventory ? `\n\n${zoteroPrompt(language, inventory)}` : ""}`,
-        custom,
-      );
+      const web = request.web ? new WebTools(registry) : null;
+      const outside = [inventory ? zoteroPrompt(language, inventory) : "", web ? webPrompt(language) : "", zotero || web ? freedomPrompt(language) : ""].filter(Boolean);
+      const system = composeChatSystemPrompt(`${chatSystem(language)}\n\n${[researchPrompt(language), ...outside].join("\n\n")}`, custom);
       // Earlier answers keep their citations: their references stay valid in the conversation.
       const history = messages.slice(0, -1);
       const user = buildChatUser(buildChatContext(parts, language), question, history, language, scope);
@@ -610,7 +618,7 @@ export class ChatRunner {
       let names: Promise<{ id: string; name: string }[]> | null = null;
       const databases = () =>
         (names ??= this.call("listDatabases").then((list: { id: string; name: string }[]) => list.map(({ id, name }) => ({ id, name }))));
-      const base = { system, mode: request.mode, settings, language, dataset, signal, registry, databases, views, zotero, onSources: () => emit() };
+      const base = { system, mode: request.mode, settings, language, dataset, signal, registry, databases, views, zotero, web, onSources: () => emit() };
       emit(true);
       if (!council || !chair) {
         content = await this.agent({

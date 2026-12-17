@@ -115,6 +115,20 @@ export type ChatSource =
       pages: string;
       quote?: string;
       verified?: boolean;
+    }
+  /** A work or a page found on the internet (OpenAlex, Crossref, a web page). */
+  | {
+      kind: "web";
+      url: string;
+      title: string;
+      /** «Author Year» for a work; the site for a page. */
+      citation: string;
+      /** Where it came from: OpenAlex, Crossref or the site's name. */
+      origin: string;
+      /** A work's DOI or OpenAlex id, to read its record again. */
+      ref?: string;
+      quote?: string;
+      verified?: boolean;
     };
 
 /**
@@ -139,15 +153,17 @@ export const LOOK_LIMIT = 6;
 
 type TextKeep = { text: string; headings: string[]; marks: PageMark[]; pageFrom: number | null; pageTo: number | null; labelFrom: string | null; labelTo: string | null };
 
+type Prefix = "T" | "I" | "R" | "D" | "Z" | "B" | "W";
+
 /** The short references of one answer, and what each stands for. */
 export class SourceRegistry {
   readonly sources: Record<string, ChatSource> = {};
   private keys = new Map<string, string>();
-  private counters: Record<string, number> = { T: 0, I: 0, R: 0, D: 0, Z: 0, B: 0 };
+  private counters: Record<string, number> = { T: 0, I: 0, R: 0, D: 0, Z: 0, B: 0, W: 0 };
   /** Passages' text, kept to check quotations; not saved. */
   readonly texts = new Map<string, TextKeep>();
 
-  private add(prefix: "T" | "I" | "R" | "D" | "Z" | "B", key: string, source: ChatSource): string {
+  private add(prefix: Prefix, key: string, source: ChatSource): string {
     const known = this.keys.get(key);
     if (known) return known;
     const alias = `${prefix}${++this.counters[prefix]}`;
@@ -190,6 +206,15 @@ export class SourceRegistry {
     this.texts.set(alias, { text, headings: [], marks: [], pageFrom: null, pageTo: null, labelFrom: null, labelTo: null });
     return alias;
   }
+  /**
+   * A work or page of the internet, under its own key (a work's id, a page's
+   * address); its text, when given, is kept to check quotations.
+   */
+  web(key: string, source: Omit<Extract<ChatSource, { kind: "web" }>, "kind">, text?: string): string {
+    const alias = this.add("W", `W:${key}`, { kind: "web", ...source });
+    if (text) this.keepPage(alias, text);
+    return alias;
+  }
   /** The id behind a reference of the given kind, or the text itself when it is not one. */
   resolve(ref: unknown, kind: ChatSource["kind"]): string | null {
     if (typeof ref !== "string" || !ref.trim()) return null;
@@ -198,12 +223,13 @@ export class SourceRegistry {
     if (source.kind !== kind) {
       // A record stands for its first image or document when one is asked for.
       if (kind === "work" && source.kind === "bib") return source.key;
-      if (source.kind === "work" || source.kind === "bib") return null;
+      if (source.kind === "work" || source.kind === "bib" || source.kind === "web") return null;
       if (kind === "record") return source.rowId;
       if (kind === "document" && source.kind === "text") return source.documentId;
       return null;
     }
     if (source.kind === "work" || source.kind === "bib") return source.key;
+    if (source.kind === "web") return source.url;
     return source.kind === "image" ? source.assetId : source.kind === "text" || source.kind === "document" ? source.documentId : source.rowId;
   }
   get(alias: string): ChatSource | undefined {
@@ -216,11 +242,12 @@ export class SourceRegistry {
   seed(earlier: (Record<string, ChatSource> | undefined)[]) {
     for (const sources of earlier)
       for (const [alias, source] of Object.entries(sources ?? {})) {
-        const match = /^([TIRDZB])(\d+)$/.exec(alias);
+        const match = /^([TIRDZBW])(\d+)$/.exec(alias);
         if (!match || this.sources[alias]) continue;
-        const prefix = match[1] as "T" | "I" | "R" | "D" | "Z" | "B";
+        const prefix = match[1] as Prefix;
         // A quotation belonged to its answer; the passage itself is what stays.
-        const plain: ChatSource = source.kind === "text" || source.kind === "bib" ? { ...source, quote: undefined, verified: undefined } : source;
+        const plain: ChatSource =
+          source.kind === "text" || source.kind === "bib" || source.kind === "web" ? { ...source, quote: undefined, verified: undefined } : source;
         this.sources[alias] = plain;
         const key =
           plain.kind === "text"
@@ -233,7 +260,9 @@ export class SourceRegistry {
                   ? `Z:${plain.library}/${plain.key}`
                   : plain.kind === "bib"
                     ? `B:${plain.library}/${plain.attachmentKey}#${plain.page}`
-                    : `D:${plain.documentId}`;
+                    : plain.kind === "web"
+                      ? `W:${plain.url}`
+                      : `D:${plain.documentId}`;
         this.keys.set(key, alias);
         this.counters[prefix] = Math.max(this.counters[prefix], Number(match[2]));
       }
@@ -404,7 +433,7 @@ export function toRequest(
       return { look: ids.slice(0, LOOK_LIMIT) };
     }
     default:
-      return { error: `Unknown tool «${call.tool}». Tools: search_texts, read, search_images, look, records, view, and with Zotero open zotero_search, zotero_collections, zotero_item, zotero_find, zotero_read.` };
+      return { error: `Unknown tool «${call.tool}». Tools: search_texts, read, search_images, look, records, view, with Zotero open zotero_search, zotero_collections, zotero_item, zotero_find, zotero_read, and with the internet on web_works, web_authors, web_work, web_read, web_search.` };
   }
 }
 
@@ -465,7 +494,7 @@ export function recordText(registry: SourceRegistry, record: ResearchRecord): { 
 // --- Checking citations ------------------------------------------------------------
 
 // A citation, with or without the number of an earlier quotation ([[T4]], [[T4.2]]).
-const CITE_RE = /\[\[([TIRDZB]\d+)(?:\.\d+)?\]\]/gi;
+const CITE_RE = /\[\[([TIRDZBW]\d+)(?:\.\d+)?\]\]/gi;
 const OPEN_QUOTES: Record<string, string> = { "»": "«", "”": "“", '"': '"', "’": "‘" };
 
 /**
@@ -550,15 +579,15 @@ export function checkCitations(answer: string, registry: SourceRegistry): { text
   // A reference written bare or in single brackets, "(R7)" or "[I3]" instead
   // of "[[R7]]", is a citation too when a tool returned it.
   const marked = answer
-    .replace(/(?<!\[)\[([TIRDZB]\d+(?:\.\d+)?)\](?!\])/g, (single, alias: string) =>
+    .replace(/(?<!\[)\[([TIRDZBW]\d+(?:\.\d+)?)\](?!\])/g, (single, alias: string) =>
       registry.get(alias.replace(/\.\d+$/, "")) ? `[[${alias}]]` : single,
     )
-    .replace(/(?<![\w[\]])([TIRDZB]\d+)(?![\w\].])/g, (bare, alias: string) => (registry.get(alias) ? `[[${alias}]]` : bare));
+    .replace(/(?<![\w[\]])([TIRDZBW]\d+)(?![\w\].])/g, (bare, alias: string) => (registry.get(alias) ? `[[${alias}]]` : bare));
   const text = marked.replace(CITE_RE, (token, raw: string, offset: number) => {
     const alias = raw.toUpperCase();
     const source = registry.get(alias);
     if (!source) return "";
-    if (source.kind !== "text" && source.kind !== "bib") {
+    if (source.kind !== "text" && source.kind !== "bib" && source.kind !== "web") {
       sources[alias] = source;
       return `[[${alias}]]`;
     }
@@ -569,11 +598,13 @@ export function checkCitations(answer: string, registry: SourceRegistry): { text
       return `[[${alias}]]`;
     }
     const found = findQuote(kept.text, quote);
-    if (source.kind === "bib") {
-      // A page of the bibliography: the quotation is checked against it.
+    if (source.kind === "bib" || source.kind === "web") {
+      // A page of the bibliography or of the internet: the quotation is checked against it.
       const n = (derived.get(alias) ?? 0) + 1;
       derived.set(alias, n);
-      sources[`${alias}.${n}`] = { ...source, quote: quote.slice(0, 2000), verified: !!found };
+      // The work's own title, quoted to name it, is as it reads too.
+      const named = !found && !!findQuote(source.title, quote, false);
+      sources[`${alias}.${n}`] = { ...source, quote: quote.slice(0, 2000), verified: !!found || named };
       return `[[${alias}.${n}]]`;
     }
     // A chapter or section title quoted from the passage's headings.
@@ -772,6 +803,43 @@ Works are Z references and their pages B. Cite authors with [[Z1]] and their lit
 Les œuvres sont des références Z et leurs pages B. Citez les auteurs avec [[Z1]] et leurs mots littéraux avec «…» [[B3]] (vérifiés sur la page). Distinguez toujours ce que montrent les sources de la collection de ce qu'interprètent les auteurs de la bibliographie.
 - Distinguez aussi les œuvres publiées (avec auteur et année : livres, articles, chapitres) du matériel de l'utilisateur lui-même (ses notes et PDF isolés sans auteur, comme des rapports ou brouillons) : c'est son travail, pas de la bibliographie ; ne l'attribuez pas à des auteurs et ne le présentez pas comme littérature publiée.`,
 };
+const WEB_PROMPT: Record<"es" | "en" | "fr", string> = {
+  es: `INTERNET. El usuario te deja buscar también fuera: bibliografía académica y páginas públicas. Solo envías tus consultas; nada de la colección.
+- {"tool":"web_authors","query":"…"} quién es un autor por su nombre; {"tool":"web_authors","topic":"…"} quién ha publicado más sobre un tema (OpenAlex): obras, citas, años, instituciones y temas; cada autor es una referencia W que sirve en "author" de web_works.
+- {"tool":"web_works","query":"…"} obras por palabras de su título, resumen y texto (OpenAlex); "author": un autor (W) de web_authors o un nombre; "from"/"to": años; "sort":"cited"|"date"; "source":"crossref"|"both" (Crossref recoge muchas revistas y editoriales con DOI, también españolas); "limit" y "offset".
+- {"tool":"web_work","ids":["W1"]} la ficha completa y el resumen de una obra (o un DOI).
+- {"tool":"web_read","url":"…"} el texto de una página pública (o "id":"W1" para la de una obra); "part" para seguir leyendo.
+- {"tool":"web_search","query":"…"} busca en la web abierta cuando hay un buscador disponible; "site":"dialnet.unirioja.es" (u otro) limita a un sitio; "kind":"science" prioriza fuentes académicas.
+Lo encontrado son referencias W: cita las obras con [[W1]] y las palabras literales de un resumen o una página con «…» [[W1]] (se comprueban contra el texto leído). Di siempre de dónde viene cada cosa: tu colección, la bibliografía del usuario (Zotero) o internet.`,
+  en: `INTERNET. The user lets you search outside too: academic bibliography and public pages. Only your queries are sent; nothing of the collection.
+- {"tool":"web_authors","query":"…"} who an author is, by name; {"tool":"web_authors","topic":"…"} who has published most on a subject (OpenAlex): works, citations, years, institutions and topics; each author is a W reference to use in "author" of web_works.
+- {"tool":"web_works","query":"…"} works by words of their title, abstract and text (OpenAlex); "author": an author (W) from web_authors or a name; "from"/"to": years; "sort":"cited"|"date"; "source":"crossref"|"both" (Crossref holds many journals and publishers with DOIs); "limit" and "offset".
+- {"tool":"web_work","ids":["W1"]} the whole record and abstract of a work (or a DOI).
+- {"tool":"web_read","url":"…"} the text of a public page (or "id":"W1" for a work's); "part" to read on.
+- {"tool":"web_search","query":"…"} searches the open web when a search engine is available; "site":"dialnet.unirioja.es" (or another) keeps to one site; "kind":"science" favours academic sources.
+What you find are W references: cite works with [[W1]] and the literal words of an abstract or a page with «…» [[W1]] (checked against the text read). Always say where each thing comes from: the collection, the user's bibliography (Zotero) or the internet.`,
+  fr: `INTERNET. L'utilisateur vous laisse aussi chercher dehors : bibliographie académique et pages publiques. Seules vos requêtes sont envoyées ; rien de la collection.
+- {"tool":"web_authors","query":"…"} qui est un auteur, par son nom ; {"tool":"web_authors","topic":"…"} qui a le plus publié sur un sujet (OpenAlex) : œuvres, citations, années, institutions et thèmes ; chaque auteur est une référence W à utiliser dans "author" de web_works.
+- {"tool":"web_works","query":"…"} des œuvres par les mots de leur titre, résumé et texte (OpenAlex) ; "author" : un auteur (W) de web_authors ou un nom ; "from"/"to" : années ; "sort":"cited"|"date" ; "source":"crossref"|"both" (Crossref recense beaucoup de revues et d'éditeurs avec DOI) ; "limit" et "offset".
+- {"tool":"web_work","ids":["W1"]} la fiche complète et le résumé d'une œuvre (ou un DOI).
+- {"tool":"web_read","url":"…"} le texte d'une page publique (ou "id":"W1" pour celle d'une œuvre) ; "part" pour lire la suite.
+- {"tool":"web_search","query":"…"} cherche sur le web ouvert quand un moteur est disponible ; "site":"dialnet.unirioja.es" (ou un autre) s'en tient à un site ; "kind":"science" privilégie les sources académiques.
+Ce que vous trouvez sont des références W : citez les œuvres avec [[W1]] et les mots littéraux d'un résumé ou d'une page avec «…» [[W1]] (vérifiés sur le texte lu). Dites toujours d'où vient chaque chose : la collection, la bibliographie de l'utilisateur (Zotero) ou internet.`,
+};
+const FREEDOM_PROMPT: Record<"es" | "en" | "fr", string> = {
+  es: `CÓMO COMBINAR LAS FUENTES. No hay un orden fijo: en cada paso elige la vía que más te ayude y vuelve a cualquiera cuando un hallazgo lo pida. Puedes orientarte primero en internet para saber quién ha estudiado un tema y luego buscar esas obras en la bibliografía del usuario, o partir de la colección y buscar después quién lo ha interpretado, o ir y volver varias veces. No des por sabido qué autores han tratado un tema ni qué dicen, ni siquiera los conocidos: compruébalo en las fuentes y cítalo.`,
+  en: `HOW TO COMBINE THE SOURCES. There is no fixed order: at each step choose the way that helps most and go back to any of them when a finding calls for it. You may first get your bearings on the internet to learn who has studied a subject and then look for those works in the user's bibliography, or start from the collection and then look for who has interpreted it, or go back and forth several times. Do not take for granted which authors have dealt with a subject or what they say, not even well-known ones: check it in the sources and cite it.`,
+  fr: `COMMENT COMBINER LES SOURCES. Il n'y a pas d'ordre fixe : à chaque étape choisissez la voie qui aide le plus et revenez à n'importe laquelle quand une trouvaille l'exige. Vous pouvez d'abord vous orienter sur internet pour savoir qui a étudié un sujet puis chercher ces œuvres dans la bibliographie de l'utilisateur, ou partir de la collection et chercher ensuite qui l'a interprétée, ou faire plusieurs allers-retours. Ne tenez pas pour acquis quels auteurs ont traité un sujet ni ce qu'ils disent, même les plus connus : vérifiez-le dans les sources et citez-le.`,
+};
+const inLanguage = (prompts: Record<"es" | "en" | "fr", string>, language: string) => prompts[language as keyof typeof prompts] ?? prompts.es;
+/** The internet tools, when the user lets the chat search outside. */
+export function webPrompt(language: string): string {
+  return inLanguage(WEB_PROMPT, language);
+}
+/** Said once there is more than the collection to search: the order is the agent's. */
+export function freedomPrompt(language: string): string {
+  return inLanguage(FREEDOM_PROMPT, language);
+}
 /** The Zotero tools, with the shape of the user's library, when Zotero is open. */
 export function zoteroPrompt(language: string, inventory: string): string {
   return `${ZOTERO_PROMPT[language as keyof typeof ZOTERO_PROMPT] ?? ZOTERO_PROMPT.es}\n\n${inventory}`;
