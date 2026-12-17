@@ -1836,6 +1836,8 @@ export class Repository {
           : this.db.prepare("SELECT id FROM db_rows").all()
       ) as { id: string }[];
       this.indexRows(rows.map((row) => row.id));
+      // A whole rebuild (after a restore) also makes the documents' text index again.
+      if (!databaseId) this.db.exec("INSERT INTO document_chunks_fts(document_chunks_fts) VALUES('rebuild')");
       return rows.length;
     })();
   }

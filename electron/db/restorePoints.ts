@@ -29,7 +29,7 @@ import type { RestorePoint, RestorePointAction } from "../../shared/restorePoint
 const INDEX = "index.json";
 /** What a return leaves as it is: this computer's preferences, the queue and derived search tables. */
 const KEPT = new Set(["settings", "jobs", "job_errors", "automation_control", "automation_events", "imago_schema", "search_documents", "records_fts"]);
-const kept = (table: string) => KEPT.has(table) || table.startsWith("records_fts_") || table.startsWith("sqlite_");
+const kept = (table: string) => KEPT.has(table) || table.startsWith("records_fts_") || table.startsWith("document_chunks_fts") || table.startsWith("sqlite_");
 
 export class RestorePoints {
   readonly folder: string;

@@ -4,6 +4,19 @@
 // fails when a new message has no entry here or in src/i18n.tsx.
 export const backendEn: Record<string, string> = {
   "Convertir documentos": "Convert documents",
+  "Conversión pausada.": "Conversion paused.",
+  "El EPUB no contiene texto.": "The EPUB contains no text.",
+  "El EPUB no tiene un índice de contenido legible.": "The EPUB has no readable table of contents.",
+  "El PDF no tiene páginas.": "The PDF has no pages.",
+  "El archivo de Word no contiene texto.": "The Word file contains no text.",
+  "El archivo de Word no tiene documento legible.": "The Word file has no readable document.",
+  "El buscador web no está disponible para este sistema.": "The web search engine is not available for this system.",
+  "El buscador web ya está instalado.": "The web search engine is already installed.",
+  "El documento es demasiado grande una vez descomprimido.": "The document is too large once decompressed.",
+  "El lector de PDF no respondió.": "The PDF reader did not answer.",
+  "La conversión de PDF todavía solo está disponible en macOS.": "PDF conversion is only available on macOS for now.",
+  "La descarga de SearXNG no coincide con su huella SHA-256.": "The SearXNG download does not match its SHA-256 fingerprint.",
+  "Respuesta no válida del lector de PDF.": "Invalid answer from the PDF reader.",
   "Elige una propiedad de documentos de este registro.": "Choose a documents property of this record.",
   "No hay documentos compatibles entre los archivos elegidos.": "None of the chosen files is a supported document.",
   "Añade como máximo 500 documentos cada vez.": "Add at most 500 documents at a time.",
@@ -532,4 +545,7 @@ export const backendPatterns: [string, string][] = [
   ["Enderezado {0}°", "Straightened {0}°"],
   ["Canal {0}", "Channel {0}"],
   ["Escalado ×{0} · IA", "Upscaling ×{0} · AI"],
+  ["El lector de PDF se detuvo ({0}).", "The PDF reader stopped ({0})."],
+  ["No se pudo descargar SearXNG ({0}).", "SearXNG could not be downloaded ({0})."],
+  ["SearXNG ha cambiado: {0} no admite el ajuste para Windows.", "SearXNG has changed: {0} does not accept the Windows adjustment."],
 ];
