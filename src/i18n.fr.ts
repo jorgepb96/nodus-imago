@@ -785,6 +785,8 @@ export const fr: Record<string, string> = {
   "Indexar imágenes": "Indexer les images",
   "Indexar fichas": "Indexer les fiches",
   "Indexar fichas e imágenes": "Indexer les fiches et les images",
+  "Indexar fichas, imágenes y documentos": "Indexer les fiches, les images et les documents",
+  "Indexar documentos": "Indexer les documents",
   "Reconstruir índice literal": "Reconstruire l'index littéral",
   "Crear copia completa": "Créer une sauvegarde complète",
   "Restaurar copia": "Restaurer la sauvegarde",

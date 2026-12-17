@@ -9,7 +9,7 @@ module.exports = {
   artifactName: "Nodus-Imago-${os}-${arch}.${ext}",
   directories: { output: "release" },
   files: ["dist/**/*", "dist-electron/**/*", "electron/assets/gazetteer/**/*", "package.json"],
-  asarUnpack: ["**/*.node", "**/sharp/**/*", "**/@img/**/*", "**/onnxruntime-node/**/*", "dist-electron/chat/sandboxChild.cjs"],
+  asarUnpack: ["**/*.node", "**/sharp/**/*", "**/@img/**/*", "**/onnxruntime-node/**/*", "dist-electron/chat/sandboxChild.cjs", "dist-electron/bin/**"],
   afterPack: "scripts/after-pack.cjs",
   extraResources: [
     { from: "build/icon.png", to: "icons/icon.png" },
