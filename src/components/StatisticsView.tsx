@@ -46,7 +46,7 @@ const KINDS: { id: Kind; label: string; hint: string; icon: typeof Sigma }[] = [
 ];
 // Relations count the titles of the records they link to.
 const NOT_CATEGORICAL = new Set([
-  "title", "rich_text", "attachment", "files", "button", "ai_image", "unique_id",
+  "title", "rich_text", "attachment", "files", "documents", "button", "ai_image", "unique_id",
 ]);
 const categorical = (c: DatabaseColumn) => !NOT_CATEGORICAL.has(c.type);
 

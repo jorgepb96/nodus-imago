@@ -1113,6 +1113,13 @@ export type Commands = {
   };
   setPrimary: { input: { id: string }; result: void };
   deleteImage: { input: { id: string }; result: string };
+  /** Opens the system dialog to choose documents for a record; null when cancelled. */
+  addDocuments: { input: { rowId: string; columnId: string }; result: string | null };
+  /** Opens a document's original in the system's own reader. */
+  openDocument: { input: { id: string }; result: void };
+  deleteDocument: { input: { id: string }; result: void };
+  documentText: { input: { id: string }; result: import("./documents").DocumentText };
+  convertDocumentAgain: { input: { id: string }; result: string };
   deleteImages: { input: { ids: string[] }; result: number };
   reassignImages: {
     input: { ids: string[]; rowId: string; columnId?: string };

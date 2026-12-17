@@ -75,6 +75,10 @@ export const RESTORE_EXTRA_TABLES = [
   "image_tag_options",
   "image_tag_reviews",
   "image_tag_suggestions",
+  // Documents and their converted text; their files travel with the originals.
+  "document_assets",
+  "document_texts",
+  "document_pages",
   "image_miniatures",
   "automation_control",
 ] as const;
@@ -137,7 +141,13 @@ export async function writeBackup(
     await repo.db.backup(snapshot);
     backupDb = new Database(snapshot);
     const assetSources = backupDb
-      .prepare("SELECT original_path,content_hash FROM image_assets")
+      .prepare(
+        `SELECT original_path,content_hash FROM image_assets${
+          backupDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='document_assets'").get()
+            ? " UNION SELECT original_path,content_hash FROM document_assets"
+            : ""
+        }`,
+      )
       .all() as { original_path: string; content_hash: string }[];
     const expected = new Map(
       assetSources.map((a) => [a.original_path, a.content_hash]),
@@ -464,6 +474,16 @@ export async function restoreBackup(
             fs.copyFileSync(moved, target);
             carried.add(moved);
             r.file = target;
+          }
+          if (table === "document_assets") {
+            const moved = relocated.get(r.original_path as string);
+            if (!moved) throw new Error("La copia omite un original.");
+            // Managed originals keep their extension, so the system opens them.
+            const target = path.join(repo.root, "originals", path.basename(moved) + path.extname(r.original_path as string).toLowerCase());
+            if (!fs.existsSync(target)) fs.copyFileSync(moved, target);
+            carried.add(moved);
+            r.original_path = target;
+            r.managed = 1;
           }
           if (table === "then_now_files") {
             const moved = relocated.get(r.file as string);

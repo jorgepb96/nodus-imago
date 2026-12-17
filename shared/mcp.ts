@@ -86,6 +86,7 @@ export const MCP_READ_ONLY_TYPES = new Set([
   "last_edited_by",
   "attachment",
   "files",
+  "documents",
   "ai_image",
   "button",
 ]);

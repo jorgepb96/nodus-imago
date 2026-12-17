@@ -40,6 +40,7 @@ import {
   ScanSearch,
   Sparkles,
   Loader2,
+  FileText,
   ChartScatter,
   Trash2,
   Check,
@@ -1457,6 +1458,28 @@ function Workspace({ onLanguage }: { onLanguage: (v: Language) => void }) {
         >
           <Thumbnail revision={images[0]?.revision} id={images[0]?.id} />
           <span>{images.length || "—"}</span>
+        </button>
+      );
+    }
+    if (c.type === "documents") {
+      // The documents by name, with a mark while they convert; the record panel reads them.
+      const documents = (row.documents ?? []).filter((d) => d.columnId === c.id);
+      const busy = documents.some((d) => d.state === "pending" || d.state === "running");
+      return (
+        <button
+          className="cell-documents"
+          title={documents.map((d) => d.fileName).join("\n")}
+          onClick={() => void perform(() => open(row))}
+        >
+          {documents.length ? (
+            <>
+              <FileText size={14} aria-hidden="true" />
+              <span>{documents.length === 1 ? documents[0].fileName : `${documents.length} ${t("documentos")}`}</span>
+              {busy && <Loader2 size={12} className="spin" aria-label={t("Convirtiendo")} />}
+            </>
+          ) : (
+            <span className="muted">—</span>
+          )}
         </button>
       );
     }

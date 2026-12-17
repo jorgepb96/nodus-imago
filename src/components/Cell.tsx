@@ -100,6 +100,7 @@ export function Cell({
   };
   if (["attachment", "files"].includes(column.type))
     return <span className="muted">{t("Imágenes")}</span>;
+  if (column.type === "documents") return <span className="muted">{t("Documentos")}</span>;
   if (["select", "multi_select", "status"].includes(column.type)) {
     const selected =
       column.type === "multi_select"

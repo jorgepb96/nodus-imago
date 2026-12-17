@@ -69,6 +69,7 @@ import { collectMethodology } from "./export/methodology";
 import { annotationsW3c, importIiif, importTropy } from "./import/standards";
 import { buildNetwork } from "./db/network";
 import { ChatData } from "./chat/data";
+import { Documents } from "./documents/documents";
 import type { SearchInput } from "../shared/imago";
 
 /** Statistics and the timeline describe one database at a time. */
@@ -84,7 +85,7 @@ const CONTENT_WRITES = new Set([
   "notionImport", "nodusImport", "restore", "_restoreBackup", "reviewProposals",
   "undo", "redo", "addColumn", "updateColumn", "deleteColumn", "saveOptions", "deleteImage",
   "convertColumn", "duplicateColumn", "reorderColumns",
-  "deleteImages", "reassignImage", "reassignImages", "relinkImage", "rotateImage", "flipImage", "cropImage", "setPrimary",
+  "deleteImages", "deleteDocument", "reassignImage", "reassignImages", "relinkImage", "rotateImage", "flipImage", "cropImage", "setPrimary",
   "automationRun", "renameDatabase", "rebuildText", "annotationSave", "annotationDelete", "heritageAddToRows", "neighbourSuggestionsApply", "iiifImport", "_tropyImport",
   "setLinkDetails", "setRelationPlace", "imageOrigin", "visualTagSave", "visualTagDelete", "visualTagReview", "visualTagUndo", "visualTagRedo", "visualTagDictionary", "visualTagApplySuggestions", "convertToRelation", "pairRelation", "createWorkFromFamily",
 ]);
@@ -148,6 +149,7 @@ export class Service {
   details: DetailSearch;
   chatData: ChatData;
   images: Images;
+  documents: Documents;
   models: Models;
   host: InferenceHost;
   engine: Engine;
@@ -204,6 +206,7 @@ export class Service {
     this.chatData = new ChatData(this.repo);
     this.research = new AgreementResearch(this.repo);
     this.images = new Images(this.repo);
+    this.documents = new Documents(this.repo);
     this.models = new Models(this.repo);
     this.host = new InferenceHost(this.repo, script);
     this.engine = new Engine(
@@ -253,6 +256,7 @@ export class Service {
       return "imported";
     };
     this.queue.upscaleEnvironment = (signal, message) => this.upscaler.prepareEnvironment(signal, message);
+    this.queue.documentOne = (payload, index, signal, message) => this.documents.processOne(payload, index, signal, message);
     this.works = new Works(this.repo, this.variants);
     this.visualTags = new VisualTags(this.repo);
     this.appearances = new Appearances(this.repo, this.variants, this.works);
@@ -803,6 +807,23 @@ export class Service {
       }
       case "deleteImage":
         return this.repo.deleteImage(input.id);
+      // Documents: the paths come from the system dialog in the main process.
+      case "_addDocuments": {
+        const id = this.documents.enqueue(input.rowId, input.columnId, input.paths);
+        this.queue.pump();
+        return id;
+      }
+      case "convertDocumentAgain": {
+        const id = this.documents.reconvert(input.id);
+        this.queue.pump();
+        return id;
+      }
+      case "deleteDocument":
+        return this.documents.remove(input.id);
+      case "documentText":
+        return this.documents.text(input.id);
+      case "_documentPath":
+        return this.documents.originalPath(input.id);
       case "setPrimary": {
         const a = this.repo.asset(input.id);
         this.repo.db.transaction(() => {

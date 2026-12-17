@@ -3,6 +3,17 @@
 // source and translated where the interface shows them. tests/i18n.test.ts
 // fails when a new message has no entry here or in src/i18n.tsx.
 export const backendEn: Record<string, string> = {
+  "Convertir documentos": "Convert documents",
+  "Elige una propiedad de documentos de este registro.": "Choose a documents property of this record.",
+  "No hay documentos compatibles entre los archivos elegidos.": "None of the chosen files is a supported document.",
+  "Añade como máximo 500 documentos cada vez.": "Add at most 500 documents at a time.",
+  "Documento no encontrado.": "Document not found.",
+  "No se encuentra el archivo original.": "The original file cannot be found.",
+  "Falta el archivo.": "The file is missing.",
+  "Formato de documento no compatible.": "Unsupported document format.",
+  "Este formato todavía no se puede convertir.": "This format cannot be converted yet.",
+  "El archivo de texto es demasiado grande.": "The text file is too large.",
+  "No se pudo abrir el documento con la aplicación del sistema.": "The document could not be opened with the system application.",
   "Espera a que termine la indexación en curso.": "Wait for the indexing in progress to finish.",
   "El recorte no es válido: elige una zona dentro de la imagen.": "The crop is not valid: choose an area inside the image.",
   "El nuevo orden debe incluir cada propiedad de la base una sola vez.": "The new order must include every property of the database exactly once.",
