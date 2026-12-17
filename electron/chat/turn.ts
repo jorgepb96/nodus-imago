@@ -62,7 +62,7 @@ import {
   resumeNote,
 } from "../../shared/research";
 import { anthropicVisionContent, openAiVisionContent } from "../../shared/visionContent";
-import { AgentViews, viewPrelude, viewProgram } from "./agentViews";
+import { AgentViews, calcProgram, viewProgram } from "./agentViews";
 import { zoteroAvailable, zoteroPages } from "../zotero/client";
 import { ZoteroTools, zoteroInventory } from "../zotero/research";
 import { WebTools } from "../web/research";
@@ -260,7 +260,7 @@ export class ChatRunner {
           }
           // A calculation can read the agent's views as \`views.V1\` and a database as \`db("name")\`.
           await this.workOutViews(input, input.views.known().filter((alias) => step.code.includes(alias)), signal);
-          const outcome = await runCalc(this.sandbox, `${viewPrelude(input.views.computed())}\n${step.code}`, await input.dataset(), signal, {
+          const outcome = await runCalc(this.sandbox, calcProgram(step.code, input.views.computed()), await input.dataset(), signal, {
             timeoutMs: mode === "extended" ? 15_000 : 8000,
           });
           if (signal.aborted) throw new Error("Solicitud cancelada.");

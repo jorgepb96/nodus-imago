@@ -16,6 +16,17 @@ export function viewPrelude(views: Record<string, string[]>): string {
   ].join("\n");
 }
 
+/**
+ * A calculation with the helpers in reach. Its own code runs in an inner
+ * function, so it may declare its own `db` or `views` and still `return`.
+ */
+export function calcProgram(code: string, views: Record<string, string[]>): string {
+  return `${viewPrelude(views)}
+return (function () {
+${code}
+})();`;
+}
+
 /** The code that works out a view: its records' ids (only real ones) and how many fall in each database. */
 export function viewProgram(code: string, views: Record<string, string[]>): string {
   return `${viewPrelude(views)}
