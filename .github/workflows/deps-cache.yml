@@ -1,0 +1,35 @@
+name: Dependency cache
+# CI runs on pull requests only, and a pull request can read the caches of
+# its own branch and of main. This fills main's node_modules cache whenever
+# the dependencies change, so a new pull request's first run (and a release)
+# starts from it instead of compiling everything again.
+on:
+  push:
+    branches: [main]
+    paths:
+      - package-lock.json
+      - scripts/install-native.mjs
+      - .github/actions/install-dependencies/**
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deps-cache
+  cancel-in-progress: true
+jobs:
+  install:
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, windows-latest, ubuntu-22.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: ./.github/actions/install-dependencies
+        with: { os: "${{ matrix.os }}" }
