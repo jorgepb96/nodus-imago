@@ -821,12 +821,14 @@ export class Service {
       }
       case "deleteImage":
         return this.repo.deleteImage(input.id);
-      // Documents: the paths come from the system dialog in the main process.
+      // Documents: the paths come from the system dialog in the main process, or from an MCP tool that checked them.
       case "_addDocuments": {
         const id = this.documents.enqueue(input.rowId, input.columnId, input.paths);
         this.queue.pump();
         return id;
       }
+      case "_mcpDocuments":
+        return this.documents.list(input);
       case "convertDocumentAgain": {
         const id = this.documents.reconvert(input.id);
         this.queue.pump();
@@ -1256,6 +1258,16 @@ export class Service {
         const size = Math.min(2200, Math.max(256, Math.round(input.maxSize ?? 1568)));
         const file: string = await this.run("_asset", { id: input.id, variant: size <= 480 ? "thumb" : "preview" });
         const { data, info } = await sharp(file)
+          .resize(size, size, { fit: "inside", withoutEnlargement: true })
+          .flatten({ background: "#ffffff" })
+          .jpeg({ quality: 85 })
+          .toBuffer({ resolveWithObject: true });
+        return { data: data.toString("base64"), mimeType: "image/jpeg", width: info.width, height: info.height };
+      }
+      case "_mcpVersion": {
+        // A version of an image (restored, colourised, upscaled, edited), for a model to look at.
+        const size = Math.min(2200, Math.max(256, Math.round(input.maxSize ?? 1568)));
+        const { data, info } = await sharp(this.restorations.file(input.id))
           .resize(size, size, { fit: "inside", withoutEnlargement: true })
           .flatten({ background: "#ffffff" })
           .jpeg({ quality: 85 })

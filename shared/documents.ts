@@ -48,6 +48,24 @@ export type RecordDocument = {
   error: string | null;
 };
 
+/** A document as a model connected through MCP lists it. */
+export type McpDocument = {
+  documentId: string;
+  fileName: string;
+  format: DocumentFormat;
+  bytes: number;
+  recordId: string;
+  recordTitle: string;
+  databaseId: string;
+  database: string;
+  propertyId: string;
+  state: DocumentTextState;
+  pages: number | null;
+  donePages: number;
+  unreadPages: number;
+  error: string | null;
+};
+
 /** The Markdown of a document, for the reader. */
 export type DocumentText = {
   id: string;

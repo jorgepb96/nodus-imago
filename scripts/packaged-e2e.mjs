@@ -28,9 +28,10 @@ const exercise = (executable) =>
     IMAGO_E2E_EXECUTABLE: executable,
     IMAGO_E2E_SMOKE: "0",
   });
-// IMAGO_PACKAGED_SMOKE=1 (pull requests): the primary package of each
-// platform (DMG, NSIS, AppImage) runs every desktop flow; the others carry
-// the same files and only need to start and work. Releases leave it unset.
+// IMAGO_PACKAGED_SMOKE=1 (pull requests and releases): the primary package of
+// each platform (DMG, NSIS, AppImage) runs every desktop flow; the others
+// carry the same files and only need to start and work. Unset, every format
+// runs every flow (CI started by hand, or this script run locally).
 const smoke = process.env.IMAGO_PACKAGED_SMOKE === "1";
 const verifyPackage = async (executable, label) => {
   if (smoke) {
