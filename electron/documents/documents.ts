@@ -6,7 +6,7 @@ import path from "node:path";
 import { randomUUID as uuid } from "node:crypto";
 import { Repository, now } from "../db/repository";
 import { hashFile } from "../import/images";
-import { documentFormat, type DocumentFormat, type DocumentText } from "../../shared/documents";
+import { documentFormat, type DocumentFormat, type DocumentText, type McpDocument } from "../../shared/documents";
 import { convertDocument, type ConvertProgress } from "./convert";
 import { chunkMarkdown } from "../../shared/documentChunks";
 
@@ -148,6 +148,34 @@ export class Documents {
       markdown: text?.markdown ?? "",
       engine: text?.engine ?? null,
     };
+  }
+
+  /** The documents of a record, a database or the collection, with their state, for MCP. */
+  list(input: { databaseId?: string; rowId?: string; documentId?: string; state?: string; limit?: number; offset?: number }): { total: number; documents: McpDocument[] } {
+    const where: string[] = [],
+      params: string[] = [];
+    for (const [column, value] of [
+      ["a.database_id", input.databaseId],
+      ["a.row_id", input.rowId],
+      ["a.id", input.documentId],
+      ["coalesce(t.state,'pending')", input.state],
+    ] as const)
+      if (value) {
+        where.push(`${column}=?`);
+        params.push(value);
+      }
+    const from = `FROM document_assets a LEFT JOIN document_texts t ON t.content_hash=a.content_hash ${where.length ? "WHERE " + where.join(" AND ") : ""}`;
+    const total = (this.repo.db.prepare(`SELECT count(*) n ${from}`).get(...params) as { n: number }).n;
+    const documents = this.repo.db
+      .prepare(
+        `SELECT a.id documentId,a.file_name fileName,a.format,a.bytes,a.row_id recordId,
+           coalesce((SELECT ce.value_text FROM db_cells ce JOIN db_columns tc ON tc.id=ce.column_id WHERE ce.row_id=a.row_id AND tc.type='title'),'') recordTitle,
+           a.database_id databaseId,coalesce((SELECT name FROM db_databases WHERE id=a.database_id),'') database,a.column_id propertyId,
+           coalesce(t.state,'pending') state,t.pages,coalesce(t.done_pages,0) donePages,coalesce(t.unread_pages,0) unreadPages,t.error
+         ${from} ORDER BY a.database_id,a.row_id,a.position,a.created_at LIMIT ? OFFSET ?`,
+      )
+      .all(...params, Math.min(input.limit ?? 100, 500), input.offset ?? 0) as McpDocument[];
+    return { total, documents };
   }
 
   /** One item of a «documents» task: bring the file in, then read it. */

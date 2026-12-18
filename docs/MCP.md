@@ -36,10 +36,13 @@ Cliente MCP ──HTTP 127.0.0.1:4329/mcp──▶ McpHost (proceso principal)
 ```
 
 - `shared/mcp.ts` — tipos (`McpConfig`, `McpStatus`), valores por defecto y la conversión pura entre celdas de Imago y valores legibles (`mcpCellValue`, `mcpEncodeValue`, `mcpFilterValue`, `mcpMissingOptions`).
-- `electron/mcp/tools.ts` — el catálogo de herramientas. No conoce Electron: recibe `call`, `access`, `changed` y `calc`, así que los tests lo usan con un `Service` real.
+- `electron/mcp/tools.ts` — el catálogo de herramientas. No conoce Electron: recibe `call`, `access`, `changed`, `calc` y `desktop`, así que los tests lo usan con un `Service` real.
+- `electron/mcp/kit.ts` — lo que comparten todos los grupos de herramientas: contexto, respuestas, errores y búsquedas por nombre. Cada grupo vive en su archivo: `documents.ts`, `images.ts`, `transfer.ts` (importar y exportar), `research.ts`, `heritage.ts`, `visualTags.ts` y `studio.ts` (mesas, «Antes y ahora», automatizaciones, propuestas de IA).
+- `electron/mcp/files.ts` — comprueba las rutas que da el cliente: completas, existentes, de un formato admitido (también detrás de un enlace simbólico) y, al exportar, nunca sobre un archivo que ya existe.
 - `electron/mcp/server.ts` — `McpHost`: ciclo de vida serializado, ajustes, token, sesiones, actividad.
 - `electron/main.ts` — crea el host, enruta `mcpStatus`, `mcpConfigure` y `mcpRegenerateToken` desde la ventana (solo desde el marco principal de confianza) y avisa a la ventana con `imago:changed` (`data` tras una escritura, `mcp` para el panel).
-- `electron/service.ts` — `_mcpImage` (la imagen tal como se muestra, en JPEG) y `_mcpImageOwner`; los comandos con `_` nunca son accesibles desde la ventana.
+- `MCP_DESKTOP_COMMANDS` (`kit.ts`) — la lista cerrada de comandos del proceso principal que usan las herramientas (autoridades, catálogos de modelos, restauración, etiquetas visuales y láminas en PDF). Ninguno toca claves, ajustes ni copias.
+- `electron/service.ts` — `_mcpImage` y `_mcpVersion` (una imagen o una versión suya, en JPEG), `_mcpDocuments` (los documentos y su estado) y `_mcpImageOwner`; los comandos con `_` nunca son accesibles desde la ventana.
 - `src/components/McpSettings.tsx` — Ajustes → Servidor MCP.
 
 Cada herramienta de escritura usa los mismos comandos que la interfaz, de modo que respeta sus reglas (opciones válidas, relaciones compatibles, tipos calculados de solo lectura…) y su historial: `imago_undo` o el botón Deshacer revierten los cambios en celdas, registros y opciones.
@@ -47,10 +50,11 @@ Cada herramienta de escritura usa los mismos comandos que la interfaz, de modo q
 ## Permisos
 
 1. **Apagado** (por defecto): no hay ningún puerto abierto.
-2. **Solo lectura** (por defecto al activarlo): solo se registran herramientas de lectura.
-3. **Lectura y escritura**: el usuario elige la opción y confirma en un modal que enumera lo que el cliente podrá hacer y qué no se puede deshacer; el botón queda desactivado hasta marcar «Entiendo los riesgos».
+2. **Solo lectura** (por defecto al activarlo): herramientas de lectura.
+3. **Lectura y escritura**: el usuario elige la opción y confirma en un modal que enumera lo que el cliente podrá hacer y qué no se puede deshacer; el botón queda desactivado hasta marcar «Entiendo los riesgos». Incluye añadir archivos de este ordenador por su ruta (y leer después su contenido) y crear archivos de exportación.
+4. **Administrador**: el usuario escribe un código que muestra Imago. Permite lo que cambia el funcionamiento de Imago, encola trabajo o puede usar una API de pago. Sus herramientas aparecen siempre en la lista, marcadas `[Administrator]`, y se niegan a ejecutarse en los otros modos.
 
-Defensa en profundidad: las herramientas de escritura solo se registran cuando la sesión nace con escritura, y cada una vuelve a comprobar el permiso al ejecutarse. Cambiar el permiso o regenerar el token cierra todas las sesiones, y los clientes vuelven a pedir la lista de herramientas. El cliente MCP no tiene ninguna herramienta para cambiar ajustes, permisos, claves de API ni modelos.
+Defensa en profundidad: las herramientas de escritura solo se registran cuando la sesión nace con escritura, y cada una vuelve a comprobar el permiso al ejecutarse. Cambiar el permiso o regenerar el token cierra todas las sesiones, y los clientes vuelven a pedir la lista de herramientas. El cliente MCP no tiene ninguna herramienta para ver o cambiar claves de API, cambiar los permisos del propio servidor ni restaurar copias de seguridad; los modelos solo se eligen en modo administrador.
 
 ## Herramientas
 
@@ -71,8 +75,18 @@ Lectura (siempre):
 | `imago_count_values` | Todos los valores distintos de una propiedad con su recuento |
 | `imago_timeline` | Registros por año |
 | `imago_run_calculation` | JavaScript arbitrario sobre todos los registros en el proceso aislado del chat (sin ficheros, red ni módulos; 15 s) |
-| `imago_list_saved` | Vistas y estadísticas guardadas |
-| `imago_list_jobs` | Cola de tareas |
+| `imago_measure_agreement`, `imago_cooccurrence_network`, `imago_circulation_summary` | Concordancia entre codificadores, red de coocurrencias y circulación de las fotografías |
+| `imago_list_saved` | Vistas, estadísticas y experimentos guardados |
+| `imago_list_jobs` | Cola de tareas: importaciones, documentos, indexación, análisis, escalado… |
+| `imago_list_documents` | Documentos adjuntos, con sus páginas y el estado de su conversión |
+| `imago_search_documents` | Busca dentro de los documentos y devuelve pasajes con sus páginas, para citarlos |
+| `imago_read_document` | El texto de un documento, por páginas o por pasajes |
+| `imago_list_image_versions` | Versiones hechas de una imagen; con `versionId`, la muestra |
+| `imago_get_visual_tags` | Regiones etiquetadas, diccionario y sugerencias pendientes |
+| `imago_find_duplicate_values` | Valores escritos de varias maneras |
+| `imago_search_authority`, `imago_get_authority_links` | Buscar en Wikidata o Iconclass, y los valores ya enlazados |
+| `imago_get_heritage` | Elementos de patrimonio: tipología, lugar, conjunto y propuestas |
+| `imago_list_boards`, `imago_list_then_now`, `imago_list_automations`, `imago_list_ai_proposals` | Mesas de comparación, «Antes y ahora», automatizaciones y propuestas de IA por revisar |
 
 Escritura (solo con permiso):
 
@@ -81,17 +95,45 @@ Escritura (solo con permiso):
 | `imago_create_database`, `imago_update_database`, `imago_delete_database` | Crear (con plantilla), renombrar/icono/tipo, eliminar (exige repetir el nombre) |
 | `imago_add_property` | Propiedad de cualquier tipo, con opciones, relación (bidireccional), rollup o configuración libre |
 | `imago_update_property` | Renombrar, configurar, añadir/renombrar/quitar opciones |
-| `imago_convert_property`, `imago_delete_property`, `imago_reorder_properties` | Cambiar tipo (con vista previa), eliminar, reordenar |
+| `imago_delete_property`, `imago_reorder_properties` | Eliminar, reordenar |
 | `imago_create_records`, `imago_update_records`, `imago_delete_records` | Registros con valores por nombre de propiedad; crea las opciones que falten |
-| `imago_import_images` | Importa ficheros o carpetas de imágenes como tarea en segundo plano |
+| `imago_create_view`, `imago_update_view`, `imago_delete_view` | Vistas guardadas |
+| `imago_import_images` | Importa ficheros o carpetas de imágenes como tarea en segundo plano, a un registro (`recordId`), por nombre de archivo o en registros nuevos |
+| `imago_add_documents` | Adjunta documentos (PDF, EPUB, DOCX, HTML, TXT, Markdown) a un registro o crea uno por archivo; su conversión a texto entra en la cola |
+| `imago_convert_document`, `imago_delete_document` | Volver a convertir o quitar un documento |
+| `imago_edit_image`, `imago_move_images`, `imago_delete_images`, `imago_delete_image_version` | Girar, reflejar, recortar, hacer principal, mover y quitar imágenes y versiones |
+| `imago_import_data` | CSV (con vista previa), Notion, Nodus, Tropy y manifiestos IIIF |
+| `imago_export_data` | Registros (CSV, JSON, XLSX), anotaciones W3C, láminas en PDF, concordancia, versiones y «Antes y ahora», siempre en un archivo nuevo |
+| `imago_merge_values` | Unifica valores escritos de varias maneras |
+| `imago_save_decisions` | Decisiones metodológicas: añadir o sustituir |
+| `imago_save_statistic`, `imago_save_agreement`, `imago_delete_saved_analysis` | Guardar y eliminar estadísticas y experimentos |
+| `imago_save_visual_tag`, `imago_delete_visual_tag`, `imago_review_visual_tags`, `imago_choose_tag_dictionary` | Etiquetas visuales: dibujar, revisar y elegir el diccionario |
+| `imago_set_authority_links`, `imago_save_heritage`, `imago_review_heritage` | Enlaces a autoridades y elementos de patrimonio |
+| `imago_save_board`, `imago_delete_board`, `imago_save_then_now`, `imago_delete_then_now` | Mesas y composiciones «Antes y ahora» |
+| `imago_review_ai_proposals` | Aceptar o rechazar propuestas de IA |
 | `imago_annotate_image`, `imago_delete_annotation` | Regiones con nota y etiquetas |
 | `imago_set_link_details` | Página, figura o lámina, pie de foto y nota de un vínculo entre dos registros (una foto en la página 12 de un libro) |
-| `imago_run_ai_properties` | Encola la IA de Imago para rellenar propiedades de IA |
 | `imago_undo`, `imago_redo` | Deshacer y rehacer |
+
+Administrador (siempre visibles; solo funcionan en ese modo):
+
+| Herramienta | Qué hace |
+|---|---|
+| `imago_convert_property` | Cambiar el tipo de una propiedad (con vista previa) |
+| `imago_manage_jobs` | Pausar, reanudar, cancelar o limpiar tareas |
+| `imago_queue_indexing` | Encolar la indexación de imágenes, textos y documentos |
+| `imago_run_ai_properties` | Encolar la IA de Imago para rellenar propiedades de IA |
+| `imago_queue_visual_tags` | Encolar sugerencias de etiquetas visuales |
+| `imago_queue_upscale` | Encolar el escalado de imágenes, con el límite de precio del usuario |
+| `imago_queue_heritage_search` | Encolar la identificación de elementos de patrimonio |
+| `imago_prepare_variants` | Encolar el análisis de versiones de una misma fotografía |
+| `imago_restore_image` | Restaurar, reparar o colorear una imagen; la versión se guarda junto al original |
+| `imago_save_automation`, `imago_run_automation`, `imago_delete_automation` | Automatizaciones |
+| `imago_list_ai_providers`, `imago_list_provider_models`, `imago_list_favorite_models`, `imago_list_image_models`, `imago_choose_model` | Proveedores y modelos (nunca las claves) |
 
 ### Valores
 
-Lectura y escritura usan el mismo formato: etiquetas de opción (no ids), números, booleanos, fechas `AAAA-MM-DD` o `{start,end,includeTime}`, fechas históricas como texto («c. 1930», «s. XIX») o `{text,start,end,certainty}`, personas como nombres, ubicaciones como `{name,address,latitude,longitude}`, relaciones como ids de registro (al escribir también títulos exactos; `imago_get_record` añade el título de cada registro enlazado y lo que guarda su vínculo) e imágenes como `{imageId,fileName}`. Bases y propiedades se nombran por id o por nombre exacto.
+Lectura y escritura usan el mismo formato: etiquetas de opción (no ids), números, booleanos, fechas `AAAA-MM-DD` o `{start,end,includeTime}`, fechas históricas como texto («c. 1930», «s. XIX») o `{text,start,end,certainty}`, personas como nombres, ubicaciones como `{name,address,latitude,longitude}`, relaciones como ids de registro (al escribir también títulos exactos; `imago_get_record` añade el título de cada registro enlazado y lo que guarda su vínculo) imágenes como `{imageId,fileName}` y documentos como `{documentId,fileName,state,pages}`. Bases y propiedades se nombran por id o por nombre exacto.
 
 ### Estadísticas por registro y por grupo
 
