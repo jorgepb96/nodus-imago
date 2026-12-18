@@ -76,6 +76,7 @@ export function chartXml(chart: ResolvedChart, sheet: string): string {
   const cat = `<c:cat><c:strRef><c:f>${ref}$A$2:$A$${last}</c:f><c:strCache><c:ptCount val="${items.length}"/>${items
     .map((e, i) => `<c:pt idx="${i}"><c:v>${esc(e.label)}</c:v></c:pt>`)
     .join("")}</c:strCache></c:strRef></c:cat>`;
+  const tallest = Math.max(0, ...items.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0)));
   const ser = series
     .map((s, k) => {
       const col = column(k + 1),
@@ -103,7 +104,11 @@ export function chartXml(chart: ResolvedChart, sheet: string): string {
               : type === "pie"
                 ? sliceLabels(chart, (color) => labels("bestFit", color))
                 : stacked
-                  ? labels("ctr", on)
+                  ? // A figure taller than its part would cover the next one.
+                    labels("ctr", on).replace(
+                      "<c:dLbls>",
+                      `<c:dLbls>${s.values.map((v, i) => ((v ?? 0) < tallest * 0.05 ? `<c:dLbl><c:idx val="${i}"/><c:delete val="1"/></c:dLbl>` : "")).join("")}`,
+                    )
                   : labels("outEnd");
       return `<c:ser><c:idx val="${k}"/><c:order val="${k}"/><c:tx><c:strRef><c:f>${ref}$${col}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${esc(s.label)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${style}${line || slices || type === "area" ? "" : '<c:invertIfNegative val="0"/>'}${points}${dLbls}${cat}<c:val><c:numRef><c:f>${ref}$${col}$2:$${col}$${last}</c:f><c:numCache><c:formatCode>${esc(format)}</c:formatCode><c:ptCount val="${items.length}"/>${s.values
         .map((v, i) => (v === null ? "" : `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`))
@@ -146,10 +151,10 @@ function sliceLabels(chart: ResolvedChart, labels: (color?: string) => string): 
     .map((_, i) => {
       const [, own] = /^<c:dLbls><c:numFmt[^>]*\/>([\s\S]*)<\/c:dLbls>$/.exec(labels(inkOn(chart.itemColors![i]).replace("#", "").toUpperCase()))!;
       // Inside the slice, where its ink applies.
-      return `<c:dLbl><c:idx val="${i}"/>${format}${own.replace('<c:dLblPos val="bestFit"/>', '<c:dLblPos val="ctr"/>')}</c:dLbl>`;
+      return `<c:dLbl><c:idx val="${i}"/>${format}${own.replace('<c:dLblPos val="bestFit"/>', '<c:dLblPos val="inEnd"/>')}</c:dLbl>`;
     })
     .join("");
-  return `<c:dLbls>${points}${format}${rest.replace('<c:dLblPos val="bestFit"/>', '<c:dLblPos val="ctr"/>')}<c:showLeaderLines val="0"/></c:dLbls>`;
+  return `<c:dLbls>${points}${format}${rest.replace('<c:dLblPos val="bestFit"/>', '<c:dLblPos val="inEnd"/>')}<c:showLeaderLines val="0"/></c:dLbls>`;
 }
 
 export function chartDocx(input: {
