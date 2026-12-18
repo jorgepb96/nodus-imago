@@ -144,7 +144,7 @@ export function McpSettings({ perform }: { perform: Perform }) {
           <Lock size={17} />
           <span>
             <strong>{t("Solo lectura")}</strong>
-            <small>{t("Recomendado. Consulta bases, propiedades, celdas, estadísticas, búsquedas e imágenes, sin cambiar nada.")}</small>
+            <small>{t("Recomendado. Consulta bases, propiedades, celdas, estadísticas, búsquedas, imágenes y documentos, sin cambiar nada.")}</small>
           </span>
         </button>
         <button
@@ -158,7 +158,7 @@ export function McpSettings({ perform }: { perform: Perform }) {
           <Pencil size={17} />
           <span>
             <strong>{t("Lectura y escritura")}</strong>
-            <small>{t("Además crea y modifica bases de datos, propiedades, registros, opciones y anotaciones.")}</small>
+            <small>{t("Además crea y modifica bases de datos, propiedades, registros y anotaciones, añade imágenes y documentos, e importa y exporta archivos.")}</small>
           </span>
         </button>
         <button
@@ -173,7 +173,7 @@ export function McpSettings({ perform }: { perform: Perform }) {
           <span>
             <strong>{t("Administrador")}</strong>
             <small>
-              {t("Además cambia tipos de propiedad, gestiona la cola, indexa, consulta proveedores y elige modelos. En los otros modos la IA ve estas herramientas pero no puede usarlas.")}
+              {t("Además cambia tipos de propiedad, gestiona la cola, indexa, encola análisis, escalado y restauración con IA, guarda automatizaciones y elige modelos. En los otros modos la IA ve estas herramientas pero no puede usarlas.")}
             </small>
           </span>
         </button>
@@ -303,7 +303,8 @@ export function McpSettings({ perform }: { perform: Perform }) {
               <li>{t("crear, renombrar y eliminar bases de datos;")}</li>
               <li>{t("añadir, configurar y eliminar propiedades de cualquier tipo;")}</li>
               <li>{t("crear, editar y eliminar registros y sus valores;")}</li>
-              <li>{t("importar imágenes de este ordenador y anotarlas.")}</li>
+              <li>{t("añadir imágenes y documentos de este ordenador indicando su ruta, y leer su contenido;")}</li>
+              <li>{t("importar datos de otros programas y crear archivos de exportación, sin sustituir ninguno que ya exista.")}</li>
             </ul>
             <p className="hint">
               {t("Los cambios de valores quedan en el historial y se pueden deshacer. Antes de eliminar registros, propiedades o bases de datos se guarda un punto de restauración, al que puedes volver en Ajustes › Almacenamiento y copias. Puedes volver a solo lectura en cualquier momento.")}
@@ -335,8 +336,8 @@ export function McpSettings({ perform }: { perform: Perform }) {
             <p>{t("Además de leer y escribir, cualquier programa que tenga el token podrá cambiar cómo funciona Imago sin preguntarte en cada paso. Podrá:")}</p>
             <ul className="mcp-write-list">
               <li>{t("cambiar el tipo de una propiedad (puede perder valores que el nuevo tipo no admite);")}</li>
-              <li>{t("encolar análisis de IA y pausar, reanudar o cancelar tareas de la cola;")}</li>
-              <li>{t("encolar la indexación de imágenes o textos;")}</li>
+              <li>{t("encolar análisis de IA, etiquetas visuales y escalado, restaurar imágenes, y pausar, reanudar o cancelar tareas de la cola;")}</li>
+              <li>{t("encolar la indexación de imágenes, textos y documentos, y guardar automatizaciones que actúan solas;")}</li>
               <li>{t("consultar los proveedores de IA, cargar sus modelos y ver tus favoritos (nunca las claves);")}</li>
               <li>{t("elegir los modelos que usa Imago. Los análisis pueden usar una API de pago.")}</li>
             </ul>

@@ -1,7 +1,7 @@
 name: Install dependencies
 description: >
-  System packages, then node_modules from the cache when the lockfile and the
-  native install script have not changed; otherwise a full npm ci (which
+  System packages, then node_modules from the cache when the dependencies and
+  the native install script have not changed; otherwise a full npm ci (which
   compiles the native modules) whose result is cached for the next run.
   Pull request caches stay on their branch; main fills its own through
   deps-cache.yml, so a release only ever reads what main built.
@@ -23,11 +23,29 @@ runs:
         fi
         echo "CC=clang-15" >> "$GITHUB_ENV"
         echo "CXX=clang++-15" >> "$GITHUB_ENV"
+    # The lockfile also carries the project's own version. Hashing it whole
+    # would discard the cache on every version bump, exactly when a release
+    # needs it, so the key leaves that version out.
+    - id: key
+      shell: bash
+      run: |
+        node --input-type=module <<'EOF'
+        import fs from "node:fs";
+        import { createHash } from "node:crypto";
+        const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+        delete lock.version;
+        delete lock.packages[""].version;
+        const hash = createHash("sha256")
+          .update(JSON.stringify(lock))
+          .update(fs.readFileSync("scripts/install-native.mjs", "utf8").replaceAll("\r\n", "\n"))
+          .digest("hex");
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `hash=${hash}\n`);
+        EOF
     - uses: actions/cache@v6
       id: modules
       with:
         path: node_modules
-        key: node-modules-v1-${{ inputs.os }}-node24-${{ hashFiles('package-lock.json', 'scripts/install-native.mjs') }}
+        key: node-modules-v2-${{ inputs.os }}-node24-${{ steps.key.outputs.hash }}
     # A native module without a prebuilt binary is compiled by node-gyp,
     # which needs distutils: better-sqlite3's git checkout prepares sqlite3
     # with an old node-gyp, and the runner's newest Python has no distutils.

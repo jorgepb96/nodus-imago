@@ -131,7 +131,9 @@ export function StatisticsView({
     /** The property detected as the one that gathers the records. */
     [detected, setDetected] = useState<string | null>(null);
   const columns = detail.columns,
-    name = (id: string | null | undefined) => columns.find((c) => c.id === id)?.name ?? "—";
+    name = (id: string | null | undefined) => columns.find((c) => c.id === id)?.name ?? "—",
+    /** The name a statistic has until the user writes one: what it calculates and of which property. */
+    defaultName = (spec: StatSpec) => `${t(KINDS.find((k) => k.id === spec.kind)!.label)} · ${name(specColumn(spec))}`;
 
   // Relations first: they say which record of another database each one belongs to.
   const groupColumns = useMemo(
@@ -158,7 +160,7 @@ export function StatisticsView({
         if (open) setDraft({ id: open.id, name: open.name, spec: open.spec });
         else {
           const spec = withGroup(defaultSpec("frequency", columns, null), found);
-          setDraft({ id: null, name: spec ? `${t("Frecuencias")} · ${name(specColumn(spec))}` : "", spec });
+          setDraft({ id: null, name: spec ? defaultName(spec) : "", spec });
           if (!spec) setReadyForYears(true);
         }
       })
@@ -223,10 +225,12 @@ export function StatisticsView({
     setDraft((d) => {
       if (!d.spec) return d;
       const spec = { ...d.spec, ...change } as StatSpec;
+      // The default name follows the property; one the user wrote stays.
+      const named = { ...d, name: d.name === defaultName(d.spec) ? defaultName(spec) : d.name };
       // Appearances are regions: they have no groups.
       if (countsAppearances(spec, columns)) delete spec.groupColumnId;
-      else if (countsAppearances(d.spec, columns)) return { ...d, spec: withGroup(spec) };
-      return { ...d, spec };
+      else if (countsAppearances(d.spec, columns)) return { ...named, spec: withGroup(spec) };
+      return { ...named, spec };
     });
   const setGroup = (id: string | null) => {
     setSpec({ groupColumnId: id ?? undefined });
@@ -240,7 +244,7 @@ export function StatisticsView({
     const spec = withGroup(defaultSpec(kind, columns, years[0]?.columnId ?? null));
     setDraft({
       id: null,
-      name: spec ? `${t(KINDS.find((k) => k.id === kind)!.label)} · ${name(specColumn(spec))}` : t(KINDS.find((k) => k.id === kind)!.label),
+      name: spec ? defaultName(spec) : t(KINDS.find((k) => k.id === kind)!.label),
       spec,
     });
   };

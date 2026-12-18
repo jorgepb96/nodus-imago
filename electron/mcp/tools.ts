@@ -23,9 +23,9 @@ import {
 import { filterOperators, pruneViewCriteria } from "../../shared/viewCriteria";
 import { combineCriteria, DATABASE_VIEWS, type DatabaseViewId, type SavedView, type SavedViewCriteria } from "../../shared/savedViews";
 import { importedOptionColor } from "../../shared/databaseCsv";
-import type { CalcOutcome } from "../../shared/chat";
-import type { ImagePlan, Page, PropertyFilter, PropertyFilterGroup, RecordRow, SearchInput, ViewSort } from "../../shared/imago";
+import type { ImagePlan, Job, Page, PropertyFilter, PropertyFilterGroup, RecordRow, SearchInput, ViewSort } from "../../shared/imago";
 import { asLanguage, LANGUAGE_NAMES } from "../../shared/language";
+import { jobTitle } from "../../shared/jobTitles";
 import {
   MCP_READ_ONLY_TYPES,
   mcpCellValue,
@@ -36,32 +36,21 @@ import {
   optionKey,
   mcpAccessAllows,
   type McpAccess,
-  type McpActivity,
 } from "../../shared/mcp";
 import { GROUP_TYPES, type StatResult, type StatSpec } from "../../shared/statistics";
-import { PROVIDERS, type ApiProvider, type ModelChoice, type ProviderModel } from "../../shared/aiConfig";
+import { PROVIDERS, type ApiProvider, type ModelChoice } from "../../shared/aiConfig";
 import { agreementColumn, defaultAgreementConfig, type AgreementResult } from "../../shared/agreement";
 
-export interface ImagoMcpContext {
-  /** A service command (the worker in the app, the service itself in tests). */
-  call: (command: string, input?: unknown) => Promise<any>;
-  /** The access the user has granted now. */
-  access: () => McpAccess;
-  /** Data changed: the window refreshes what it shows. */
-  changed: () => void;
-  /** Runs code over the data in the isolated calculation process. */
-  calc?: (code: string, json: string, timeoutMs: number) => Promise<CalcOutcome>;
-  version: string;
-  activity?: (entry: McpActivity) => void;
-  /**
-   * AI providers, which live in the main process beside the keys: which
-   * providers have a key saved, and a provider's catalogue of models.
-   */
-  ai?: {
-    keyStatus: () => { encryptionAvailable: boolean; providers: Record<string, boolean> } | Promise<{ encryptionAvailable: boolean; providers: Record<string, boolean> }>;
-    listModels: (provider: ApiProvider) => Promise<ProviderModel[]>;
-  };
-}
+import { clip, databaseRef, DESTRUCTIVE, failure, json, propertyRef, READ, savedItem, ToolError, WRITE, type ImagoMcpContext, type ToolKit } from "./kit";
+import { registerDocumentTools } from "./documents";
+import { registerImageTools } from "./images";
+import { registerTransferTools } from "./transfer";
+import { registerResearchTools } from "./research";
+import { registerHeritageTools } from "./heritage";
+import { registerVisualTagTools } from "./visualTags";
+import { registerStudioTools } from "./studio";
+
+export type { ImagoMcpContext } from "./kit";
 
 /** What a model is told when it calls a tool its access does not cover. */
 export const MCP_ADMIN_REFUSAL =
@@ -74,31 +63,21 @@ const ADMIN_TOOLS = [
   { name: "imago_convert_property", does: "change a property's type" },
   { name: "imago_run_ai_properties", does: "queue AI analyses of records" },
   { name: "imago_manage_jobs", does: "pause, resume, cancel or clear tasks" },
-  { name: "imago_queue_indexing", does: "queue indexing of images or texts" },
+  { name: "imago_queue_indexing", does: "queue indexing of images, texts and documents" },
+  { name: "imago_queue_visual_tags", does: "queue AI suggestions of visual tags" },
+  { name: "imago_queue_upscale", does: "queue AI upscaling of images" },
+  { name: "imago_queue_heritage_search", does: "queue the identification of heritage elements" },
+  { name: "imago_prepare_variants", does: "queue the analysis of versions of the same photograph" },
+  { name: "imago_restore_image", does: "restore or colourise an image with AI" },
+  { name: "imago_list_image_models", does: "list the models that restore, colourise or upscale" },
+  { name: "imago_save_automation", does: "create or change an automation" },
+  { name: "imago_run_automation", does: "run an automation over its database" },
+  { name: "imago_delete_automation", does: "delete an automation" },
   { name: "imago_list_ai_providers", does: "list AI providers, keys saved and local models" },
   { name: "imago_list_provider_models", does: "load a provider's models" },
   { name: "imago_list_favorite_models", does: "see the models the user starred" },
   { name: "imago_choose_model", does: "choose the models Imago uses" },
 ];
-
-/** A refusal the model can act on (a wrong name, a missing permission). */
-class ToolError extends Error {}
-
-const MAX_TEXT = 4000;
-const clip = (value: unknown) =>
-  typeof value === "string" && value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) + "…" : value;
-
-function json(value: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(value ?? null, null, 1) }] };
-}
-function failure(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
-  return { content: [{ type: "text" as const, text: JSON.stringify({ error: message }) }], isError: true };
-}
-
-const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
 const FILTER_OPS = [
   "contains", "not_contains", "starts_with", "ends_with", "equals", "not_equals", "gt", "gte", "lt", "lte",
@@ -112,8 +91,6 @@ const SUMMARY_FNS = [
 ] as const;
 const COLUMN_TYPE_IDS = COLUMN_TYPES.map((t) => t.id) as [string, ...string[]];
 
-const databaseRef = z.string().min(1).max(300).describe("Database id, short id (DB-XXXX) or exact name.");
-const propertyRef = z.string().min(1).max(300).describe("Property id or exact name.");
 const filtersSchema = z
   .array(
     z.object({
@@ -442,6 +419,67 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
       sorts: criteria.sorts,
     };
   }
+  /** The property a statistic is grouped by, checked. */
+  function groupColumn(detail: DatabaseDetail, ref?: string): string | undefined {
+    if (!ref) return undefined;
+    const column = resolveProperty(detail, ref);
+    if (!GROUP_TYPES.includes(column.type))
+      throw new ToolError(`«${column.name}» (${column.type}) no puede agrupar registros. Usa una propiedad de tipo ${GROUP_TYPES.join(", ")}.`);
+    return column.id;
+  }
+  /** The statistic a call describes, with property names turned into ids. */
+  function statisticSpec(detail: DatabaseDetail, args: any): StatSpec {
+    const heritage = { heritageLevel: args.heritageLevel, includeParts: args.includeParts };
+    const id = (ref: string | undefined, what: string) => {
+      if (!ref) throw new ToolError(`Falta «${what}» para la estadística «${args.kind}».`);
+      return resolveProperty(detail, ref).id;
+    };
+    const spec =
+      args.kind === "frequency"
+        ? { kind: "frequency", columnId: id(args.property, "property"), limit: args.limit, count: args.count, ...heritage }
+        : args.kind === "cooccurrence"
+        ? { kind: "cooccurrence", columnId: id(args.property, "property"), limit: args.limit, ...heritage }
+        : args.kind === "crosstab"
+          ? { kind: "crosstab", rowColumnId: id(args.rowProperty, "rowProperty"), colColumnId: id(args.columnProperty, "columnProperty"), measure: args.measure, limit: args.limit, ...heritage }
+          : args.kind === "trend"
+            ? {
+                kind: "trend",
+                yearColumnId: id(args.yearProperty, "yearProperty"),
+                seriesColumnId: args.seriesProperty ? id(args.seriesProperty, "seriesProperty") : null,
+                bucket: args.bucket,
+                limit: args.limit,
+                ...heritage,
+              }
+            : { kind: "numeric", columnId: id(args.property, "property"), bins: args.bins };
+    for (const key of Object.keys(spec)) if ((spec as Record<string, unknown>)[key] === undefined) delete (spec as Record<string, unknown>)[key];
+    const groupColumnId = groupColumn(detail, args.groupProperty);
+    return { ...(spec as StatSpec), ...(groupColumnId ? { groupColumnId } : {}) };
+  }
+  /** An agreement analysis over the raters a call names. */
+  async function runAgreement(detail: DatabaseDetail, args: any): Promise<AgreementResult> {
+    if (!args.raters?.length) throw new ToolError("Indica los codificadores en «raters» o un experimento guardado en «saved».");
+    const config = defaultAgreementConfig();
+    const property = (ref: string) => {
+      const column = resolveProperty(detail, ref);
+      if (!agreementColumn(column))
+        throw new ToolError(`«${column.name}» no sirve para la concordancia: usa propiedades de selección, estado, selección múltiple, texto o IA.`);
+      return column;
+    };
+    config.raters = args.raters.map((r: { property: string; label?: string; model?: string }) => {
+      const column = property(r.property);
+      return { columnId: column.id, label: r.label ?? column.name, model: r.model ?? "", prompt: "" };
+    });
+    if (args.reference) config.referenceId = property(args.reference).id;
+    for (const key of ["mode", "delimiter", "ignoreCase", "placeholdersMissing", "emptySetValid", "imagesOnly", "cohort", "weight", "categoryOrder"] as const)
+      if (args[key] !== undefined) (config as Record<string, unknown>)[key] = args[key];
+    config.aliases = (args.aliases ?? []).map((a: { property: string; from: string; to: string }) => ({
+      columnId: resolveProperty(detail, a.property).id,
+      from: a.from,
+      to: a.to,
+    }));
+    const search = searchInput(detail, args);
+    return run("agreementRun", { databaseId: detail.database.id, config, filters: search.filters, filterLogic: search.filterLogic });
+  }
   function coverage(page: Page, mode: string | undefined) {
     if (!mode || mode === "literal") return {};
     const warning =
@@ -541,6 +579,52 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     return rows;
   }
 
+  const statisticShape = {
+    groupProperty: propertyRef.optional().describe("Also count by the groups this property makes (relation, select, status, person, multi_select or text), by id or exact name. With «saved» it replaces the saved grouping. Not available for visual tags counted by appearances."),
+    kind: z.enum(["frequency", "crosstab", "cooccurrence", "trend", "numeric"]).optional().describe("Required unless «saved» is given."),
+    property: propertyRef.optional().describe("frequency, cooccurrence and numeric: the property."),
+    rowProperty: propertyRef.optional().describe("crosstab: rows."),
+    columnProperty: propertyRef.optional().describe("crosstab: columns."),
+    measure: z.enum(["count", "row", "residual"]).optional().describe("crosstab measure."),
+    yearProperty: propertyRef.optional().describe("trend: the property with the date or year."),
+    seriesProperty: propertyRef.optional().describe("trend: split into series by this property."),
+    bucket: z.enum(["year", "decade"]).optional(),
+    bins: z.number().int().min(2).max(60).optional().describe("numeric: number of bins."),
+    limit: z.number().int().min(2).max(60).optional().describe("How many values to keep."),
+    count: z.enum(["records", "appearances"]).optional().describe("frequency of a visual-tags property: records that hold a tag (default) or every appearance drawn."),
+    heritageLevel: z.enum(["element", "type", "group"]).optional().describe("Heritage properties: count elements (default), their types or their groups."),
+    includeParts: z.boolean().optional().describe("Heritage properties: also count a part within its whole."),
+  };
+  const agreementShape = {
+    raters: z
+      .array(
+        z.object({
+          property: propertyRef,
+          label: z.string().min(1).max(200).optional().describe("Name in the report; default the property's name."),
+          model: z.string().max(1000).optional().describe("The model behind this coder, documented in the report."),
+        }),
+      )
+      .min(1)
+      .max(8)
+      .optional()
+      .describe("The coders: select, status, multi-select, text or AI properties."),
+    reference: propertyRef.optional().describe("A human reference property the coders are compared with."),
+    mode: z.enum(["nominal", "multilabel"]).optional().describe("nominal: one category per record (default); multilabel: several."),
+    delimiter: z.string().max(10).optional().describe("Separator of several labels in text values. Default «;»."),
+    ignoreCase: z.boolean().optional().describe("Default true."),
+    placeholdersMissing: z.boolean().optional().describe("Read «-», «s.d.» or «n/a» as missing, not as a category. Default true."),
+    emptySetValid: z.boolean().optional().describe("multilabel: an empty set is a valid answer. Default false."),
+    imagesOnly: z.boolean().optional().describe("Only records with an image. Default false."),
+    cohort: z.enum(["pairwise", "complete"]).optional().describe("pairwise: every pair on the records both coded (default); complete: only records every coder coded."),
+    aliases: z
+      .array(z.object({ property: propertyRef, from: z.string().min(1).max(500), to: z.string().min(1).max(500) }))
+      .max(500)
+      .optional()
+      .describe("Labels of one coder read as another category."),
+    weight: z.enum(["none", "linear", "quadratic"]).optional().describe("Weighted kappa for ordered categories. Default none."),
+    categoryOrder: z.array(z.string().min(1).max(500)).max(100).optional().describe("The order of the categories, for weighted kappa."),
+  };
+
   // ── Reading ────────────────────────────────────────────────────────────────
   server.registerTool(
     "imago_get_overview",
@@ -552,7 +636,8 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
       annotations: READ,
     },
     handler("imago_get_overview", "read", async () => {
-      const status = await run("status");
+      const status = await run("status"),
+        documents: { documents: number; chunks: number } = await run("documentStats");
       return {
         app: "Nodus Imago",
         version: ctx.version,
@@ -561,6 +646,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
           databases: status.databases,
           records: status.rows,
           images: status.images,
+          documents: documents.documents,
           indexedImages: status.indexed,
           indexedRecords: status.textIndexed,
           semanticSearchReady: status.semanticReady,
@@ -569,9 +655,9 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         },
         propertyTypes: COLUMN_TYPES.map((t) => ({ id: t.id, label: t.label, writable: !MCP_READ_ONLY_TYPES.has(t.id) })),
         values: {
-          read: "Records come back as {property name: plain value}: option labels, numbers, booleans, ISO dates, historical dates as {text,start,end,certainty}, people as names, locations as {name,address,latitude,longitude}, relations as record ids (imago_get_record also lists each link's title, page, figure, caption and note), images as {imageId,fileName}.",
+          read: "Records come back as {property name: plain value}: option labels, numbers, booleans, ISO dates, historical dates as {text,start,end,certainty}, people as names, locations as {name,address,latitude,longitude}, relations as record ids (imago_get_record also lists each link's title, page, figure, caption and note), images as {imageId,fileName}, documents as {documentId,fileName,state,pages}.",
           write:
-            "Write the same plain values. select/status take a label, multi_select a list of labels (missing ones are created unless createMissingOptions is false), date «YYYY-MM-DD» or {start,end,includeTime}, historical_date free text («c. 1930», «s. XIX», «1925-1930») or {text,start,end}, relation record ids or exact titles, null to clear. Formula, rollup, created/edited times, unique ids and attachments are computed or attached by Imago.",
+            "Write the same plain values. select/status take a label, multi_select a list of labels (missing ones are created unless createMissingOptions is false), date «YYYY-MM-DD» or {start,end,includeTime}, historical_date free text («c. 1930», «s. XIX», «1925-1930») or {text,start,end}, relation record ids or exact titles, null to clear. Formula, rollup, created/edited times, unique ids, images and documents are not written this way: imago_import_images and imago_add_documents attach files.",
         },
         rollupFunctions: ROLLUP_FUNCTIONS.map((f) => f.id),
         write:
@@ -725,7 +811,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Get record",
       description:
-        "One record in full: every property with its type and value, its images (with their ids for imago_get_image), the regions annotated on them and the records linked to it.",
+        "One record in full: every property with its type and value, its images (with their ids for imago_get_image), its documents (with their ids for imago_read_document), the regions annotated on them and the records linked to it.",
       inputSchema: { recordId: z.string().min(1).max(200) },
       annotations: READ,
     },
@@ -943,20 +1029,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         database: databaseRef,
         saved: z.string().min(1).max(300).optional().describe("Id or exact name of a saved statistic: runs it as saved (kind and properties are then not needed)."),
         view: viewRef.optional().describe("Saved view, by id or exact name: computes over its records, narrowed by any filters given here (imago_list_saved lists them)."),
-        groupProperty: propertyRef.optional().describe("Also count by the groups this property makes (relation, select, status, person, multi_select or text), by id or exact name. With «saved» it replaces the saved grouping. Not available for visual tags counted by appearances."),
-        kind: z.enum(["frequency", "crosstab", "cooccurrence", "trend", "numeric"]).optional().describe("Required unless «saved» is given."),
-        property: propertyRef.optional().describe("frequency, cooccurrence and numeric: the property."),
-        rowProperty: propertyRef.optional().describe("crosstab: rows."),
-        columnProperty: propertyRef.optional().describe("crosstab: columns."),
-        measure: z.enum(["count", "row", "residual"]).optional().describe("crosstab measure."),
-        yearProperty: propertyRef.optional().describe("trend: the property with the date or year."),
-        seriesProperty: propertyRef.optional().describe("trend: split into series by this property."),
-        bucket: z.enum(["year", "decade"]).optional(),
-        bins: z.number().int().min(2).max(60).optional().describe("numeric: number of bins."),
-        limit: z.number().int().min(2).max(60).optional().describe("How many values to keep."),
-        count: z.enum(["records", "appearances"]).optional().describe("frequency of a visual-tags property: records that hold a tag (default) or every appearance drawn."),
-        heritageLevel: z.enum(["element", "type", "group"]).optional().describe("Heritage properties: count elements (default), their types or their groups."),
-        includeParts: z.boolean().optional().describe("Heritage properties: also count a part within its whole."),
+        ...statisticShape,
         filters: filtersSchema,
         filterLogic: z.enum(["and", "or"]).optional(),
         search: textSearchSchema,
@@ -966,13 +1039,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     handler("imago_compute_statistic", "read", async (args: any) => {
       const detail = await resolveDatabase(args.database);
       const { saved: view, input: search } = await viewSearch(detail, args);
-      let groupColumnId: string | undefined;
-      if (args.groupProperty) {
-        const column = resolveProperty(detail, args.groupProperty);
-        if (!GROUP_TYPES.includes(column.type))
-          throw new ToolError(`«${column.name}» (${column.type}) no puede agrupar registros. Usa una propiedad de tipo ${GROUP_TYPES.join(", ")}.`);
-        groupColumnId = column.id;
-      }
+      const groupColumnId = groupColumn(detail, args.groupProperty);
       const compute = async (spec: StatSpec) => {
         const result: StatResult = await run("statisticCompute", { search, spec: groupColumnId ? { ...spec, groupColumnId } : spec });
         return { ...(view ? { view: { id: view.id, name: view.name } } : {}), ...result, ...groupingNotes(result) };
@@ -984,30 +1051,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         return { saved: saved.name, ...(await compute(saved.spec)) };
       }
       if (!args.kind) throw new ToolError("Indica «kind» o el nombre de una estadística guardada en «saved».");
-      const heritage = { heritageLevel: args.heritageLevel, includeParts: args.includeParts };
-      const id = (ref: string | undefined, what: string) => {
-        if (!ref) throw new ToolError(`Falta «${what}» para la estadística «${args.kind}».`);
-        return resolveProperty(detail, ref).id;
-      };
-      const spec =
-        args.kind === "frequency"
-          ? { kind: "frequency", columnId: id(args.property, "property"), limit: args.limit, count: args.count, ...heritage }
-          : args.kind === "cooccurrence"
-          ? { kind: "cooccurrence", columnId: id(args.property, "property"), limit: args.limit, ...heritage }
-          : args.kind === "crosstab"
-            ? { kind: "crosstab", rowColumnId: id(args.rowProperty, "rowProperty"), colColumnId: id(args.columnProperty, "columnProperty"), measure: args.measure, limit: args.limit, ...heritage }
-            : args.kind === "trend"
-              ? {
-                  kind: "trend",
-                  yearColumnId: id(args.yearProperty, "yearProperty"),
-                  seriesColumnId: args.seriesProperty ? id(args.seriesProperty, "seriesProperty") : null,
-                  bucket: args.bucket,
-                  limit: args.limit,
-                  ...heritage,
-                }
-              : { kind: "numeric", columnId: id(args.property, "property"), bins: args.bins };
-      for (const key of Object.keys(spec)) if ((spec as Record<string, unknown>)[key] === undefined) delete (spec as Record<string, unknown>)[key];
-      return compute(spec as StatSpec);
+      return compute(statisticSpec(detail, args));
     }),
   );
 
@@ -1020,33 +1064,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
       inputSchema: {
         database: databaseRef,
         saved: z.string().min(1).max(300).optional().describe("Id or exact name of a saved agreement experiment."),
-        raters: z
-          .array(
-            z.object({
-              property: propertyRef,
-              label: z.string().min(1).max(200).optional().describe("Name in the report; default the property's name."),
-              model: z.string().max(1000).optional().describe("The model behind this coder, documented in the report."),
-            }),
-          )
-          .min(1)
-          .max(8)
-          .optional()
-          .describe("The coders: select, status, multi-select, text or AI properties."),
-        reference: propertyRef.optional().describe("A human reference property the coders are compared with."),
-        mode: z.enum(["nominal", "multilabel"]).optional().describe("nominal: one category per record (default); multilabel: several."),
-        delimiter: z.string().max(10).optional().describe("Separator of several labels in text values. Default «;»."),
-        ignoreCase: z.boolean().optional().describe("Default true."),
-        placeholdersMissing: z.boolean().optional().describe("Read «-», «s.d.» or «n/a» as missing, not as a category. Default true."),
-        emptySetValid: z.boolean().optional().describe("multilabel: an empty set is a valid answer. Default false."),
-        imagesOnly: z.boolean().optional().describe("Only records with an image. Default false."),
-        cohort: z.enum(["pairwise", "complete"]).optional().describe("pairwise: every pair on the records both coded (default); complete: only records every coder coded."),
-        aliases: z
-          .array(z.object({ property: propertyRef, from: z.string().min(1).max(500), to: z.string().min(1).max(500) }))
-          .max(500)
-          .optional()
-          .describe("Labels of one coder read as another category."),
-        weight: z.enum(["none", "linear", "quadratic"]).optional().describe("Weighted kappa for ordered categories. Default none."),
-        categoryOrder: z.array(z.string().min(1).max(500)).max(100).optional().describe("The order of the categories, for weighted kappa."),
+        ...agreementShape,
         disagreements: z.number().int().min(0).max(500).optional().describe("How many records with disagreement to list. Default 20."),
         filters: filtersSchema,
         filterLogic: z.enum(["and", "or"]).optional(),
@@ -1062,28 +1080,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         if (!saved) throw new ToolError(`No hay ningún experimento de concordancia guardado «${args.saved}» en esta base de datos.`);
         result = await run("agreementLoad", { id: saved.id });
       } else {
-        if (!args.raters?.length) throw new ToolError("Indica los codificadores en «raters» o un experimento guardado en «saved».");
-        const config = defaultAgreementConfig();
-        const property = (ref: string) => {
-          const column = resolveProperty(detail, ref);
-          if (!agreementColumn(column))
-            throw new ToolError(`«${column.name}» no sirve para la concordancia: usa propiedades de selección, estado, selección múltiple, texto o IA.`);
-          return column;
-        };
-        config.raters = args.raters.map((r: { property: string; label?: string; model?: string }) => {
-          const column = property(r.property);
-          return { columnId: column.id, label: r.label ?? column.name, model: r.model ?? "", prompt: "" };
-        });
-        if (args.reference) config.referenceId = property(args.reference).id;
-        for (const key of ["mode", "delimiter", "ignoreCase", "placeholdersMissing", "emptySetValid", "imagesOnly", "cohort", "weight", "categoryOrder"] as const)
-          if (args[key] !== undefined) (config as Record<string, unknown>)[key] = args[key];
-        config.aliases = (args.aliases ?? []).map((a: { property: string; from: string; to: string }) => ({
-          columnId: resolveProperty(detail, a.property).id,
-          from: a.from,
-          to: a.to,
-        }));
-        const search = searchInput(detail, args);
-        result = await run("agreementRun", { databaseId: detail.database.id, config, filters: search.filters, filterLogic: search.filterLogic });
+        result = await runAgreement(detail, args);
       }
       const { report, snapshot } = result,
         name = (columnId: string) => snapshot.columns.find((c) => c.id === columnId)?.name ?? columnId;
@@ -1296,11 +1293,14 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     "imago_list_jobs",
     {
       title: "Task queue",
-      description: "Imago's task queue: imports, indexing and AI analyses, with their state and progress.",
+      description:
+        "Imago's task queue with its state and progress: image imports, conversion of documents, indexing, AI analyses, visual tags, upscaling, heritage searches and analysis of versions. The tools that queue work return its jobId.",
       inputSchema: {},
       annotations: READ,
     },
-    handler("imago_list_jobs", "read", async () => ({ jobs: (await run("jobs")).slice(0, 50) })),
+    handler("imago_list_jobs", "read", async () => ({
+      jobs: ((await run("jobs")) as Job[]).slice(0, 50).map((job) => ({ ...job, label: job.label || jobTitle(job) })),
+    })),
   );
 
   // ── Administrator ─────────────────────────────────────────────────────────
@@ -1373,7 +1373,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Manage the task queue [Administrator]",
       description:
-        "[Administrator] Pauses, resumes or cancels a task of Imago's queue (imports, indexing, AI analyses, downloads), pauses or resumes them all, or clears finished ones from the list. imago_list_jobs gives the ids.",
+        "[Administrator] Pauses, resumes or cancels a task of Imago's queue (imports, documents, indexing, AI analyses, upscaling, downloads), pauses or resumes them all, or clears finished ones from the list. imago_list_jobs gives the ids.",
       inputSchema: {
         action: z.enum(["pause", "resume", "cancel", "pause_all", "resume_all", "clear_finished"]),
         jobId: z.string().min(1).max(200).optional().describe("Needed for pause, resume and cancel."),
@@ -1399,9 +1399,9 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Queue indexing [Administrator]",
       description:
-        "[Administrator] Queues indexing for semantic search of what is not indexed yet (or is out of date): the images, the records' texts, or both, for some databases or all. Uses the embedding model chosen in Imago (it may be a paid API). Runs in the background: follow it with imago_list_jobs.",
+        "[Administrator] Queues indexing for semantic search of what is not indexed yet (or is out of date): the images, the records' texts with the passages of their documents, or both, for some databases or all. Uses the embedding model chosen in Imago (it may be a paid API). Runs in the background: follow it with imago_list_jobs.",
       inputSchema: {
-        target: z.enum(["images", "texts", "all"]).describe("images: the photographs; texts: each record's own text; all: both."),
+        target: z.enum(["images", "texts", "all"]).describe("images: the photographs; texts: each record's own text and its documents; all: both."),
         databases: z.array(databaseRef).max(200).optional().describe("All databases when omitted."),
       },
       annotations: WRITE,
@@ -1414,7 +1414,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         ...(databaseIds ? { databaseIds } : {}),
         ...(args.target === "images" ? { only: "images" } : args.target === "texts" ? { only: "records" } : {}),
       });
-      const job = ((await run("jobs")) as { id: string; state: string; total: number; indexRows?: number | null; indexAssets?: number | null }[]).find(
+      const job = ((await run("jobs")) as { id: string; state: string; total: number; indexRows?: number | null; indexAssets?: number | null; indexChunks?: number | null }[]).find(
         (j) => j.id === jobId,
       );
       return {
@@ -1422,6 +1422,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
         state: job?.state ?? null,
         records: job?.indexRows ?? null,
         images: job?.indexAssets ?? null,
+        documentPassages: job?.indexChunks ?? null,
         ...(job && !job.total ? { note: "Nothing was pending: everything asked for is already indexed." } : {}),
       };
     }),
@@ -1595,6 +1596,36 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     ),
   );
 
+  const kit: ToolKit = {
+    server,
+    ctx,
+    writing: options.access !== "read",
+    run,
+    handler,
+    resolveDatabase,
+    resolveProperty,
+    getRecord,
+    viewSearch,
+    fetchAll,
+    compileFilters,
+    statisticSpec,
+    runAgreement,
+    shapes: {
+      filters: filtersSchema,
+      filterLogic: z.enum(["and", "or"]).optional(),
+      view: viewRef.optional(),
+      statistic: statisticShape,
+      agreement: agreementShape,
+    },
+  };
+  registerDocumentTools(kit);
+  registerImageTools(kit);
+  registerTransferTools(kit);
+  registerResearchTools(kit);
+  registerHeritageTools(kit);
+  registerVisualTagTools(kit);
+  registerStudioTools(kit);
+
   if (options.access === "read") return;
 
   // ── Writing ───────────────────────────────────────────────────────────────
@@ -1672,7 +1703,7 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Add a property",
       description:
-        "Adds a property of any type to a database. options: the choices of a select, status or multi-select. relation: the related database (twoWayName also adds the property on the other side). rollup: aggregates a property of the related records. config: any other setting, as imago_get_database shows it (number format, AI instructions, formula…).",
+        "Adds a property of any type to a database. options: the choices of a select, status or multi-select. relation: the related database (twoWayName also adds the property on the other side). rollup: aggregates a property of the related records. config: any other setting, as imago_get_database shows it (number format, AI instructions, formula…). A heritage property (buildings, monuments and works with typology and place) is a multi_select with config {heritage: true}; documents go in one of type «documents».",
       inputSchema: {
         database: databaseRef,
         name: z.string().trim().min(1).max(300),
@@ -2056,9 +2087,10 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
     {
       title: "Import images",
       description:
-        "Imports image files or folders from this computer into a database: matched to existing records by file name when possible, otherwise one new record per image (createRecords). storage copy keeps a copy inside Imago (default); link points at the original files. Runs as a background task: follow it with imago_list_jobs.",
+        "Imports image files or folders from this computer into a database: all to one record with recordId; otherwise matched to existing records by file name when possible, otherwise one new record per image (createRecords). storage copy keeps a copy inside Imago (default); link points at the original files. Runs as a background task: follow it with imago_list_jobs.",
       inputSchema: {
         database: databaseRef,
+        recordId: z.string().min(1).max(200).optional().describe("Add every image to this record of the database."),
         paths: z.array(z.string().min(1).max(4000)).min(1).max(10000).describe("Absolute paths of image files or folders."),
         property: propertyRef.optional().describe("The images property to fill (the first one when omitted)."),
         storage: z.enum(["copy", "link"]).optional(),
@@ -2066,24 +2098,28 @@ export function registerImagoTools(server: McpServer, ctx: ImagoMcpContext, opti
       },
       annotations: WRITE,
     },
-    handler("imago_import_images", "write", async (args: { database: string; paths: string[]; property?: string; storage?: "copy" | "link"; createRecords?: boolean }) => {
+    handler("imago_import_images", "write", async (args: { database: string; recordId?: string; paths: string[]; property?: string; storage?: "copy" | "link"; createRecords?: boolean }) => {
       const detail = await resolveDatabase(args.database);
       const column = args.property ? resolveProperty(detail, args.property) : undefined;
+      const row = args.recordId ? await getRecord(args.recordId) : null;
+      if (row && row.databaseId !== detail.database.id) throw new ToolError(`El registro «${args.recordId}» no es de «${detail.database.name}».`);
       // The window passes paths chosen in a dialog; here they come from the tool's own schema.
       const plan: ImagePlan = await ctx.call("imagePreview", { databaseId: detail.database.id, paths: args.paths, ...(column ? { columnId: column.id } : {}) });
       if (!plan.matches.length) throw new ToolError("No hay imágenes compatibles en esas rutas.");
+      const target = (m: ImagePlan["matches"][number]) => row?.id ?? (m.status === "safe" ? m.rowId : null);
+      const matched = plan.matches.filter(target).length;
       const jobId = await run("importImages", {
         token: plan.token,
         storage: args.storage ?? "copy",
         createUnmatched: args.createRecords !== false,
         ...(plan.columnId ? { columnId: plan.columnId } : {}),
-        assignments: plan.matches.map((m) => ({ pathToken: m.pathToken, rowId: m.status === "safe" ? m.rowId : null })),
+        assignments: plan.matches.map((m) => ({ pathToken: m.pathToken, rowId: target(m) })),
       });
       return {
         jobId,
         files: plan.files,
-        matchedToRecords: plan.matches.filter((m) => m.status === "safe" && m.rowId).length,
-        newRecords: args.createRecords !== false ? plan.matches.filter((m) => !(m.status === "safe" && m.rowId)).length : 0,
+        matchedToRecords: matched,
+        newRecords: args.createRecords !== false ? plan.matches.length - matched : 0,
       };
     }),
   );
