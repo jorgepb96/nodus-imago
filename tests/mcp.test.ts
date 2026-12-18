@@ -199,17 +199,28 @@ const READ_TOOLS = [
   "imago_search", "imago_find_similar_images", "imago_get_image", "imago_summarize_property", "imago_compute_statistic",
   "imago_count_values", "imago_timeline", "imago_run_calculation", "imago_list_saved", "imago_list_jobs",
   "imago_measure_agreement", "imago_cooccurrence_network", "imago_circulation_summary",
+  "imago_list_documents", "imago_search_documents", "imago_read_document", "imago_list_image_versions",
+  "imago_find_duplicate_values", "imago_search_authority", "imago_get_authority_links", "imago_get_heritage",
+  "imago_get_visual_tags", "imago_list_boards", "imago_list_then_now", "imago_list_automations", "imago_list_ai_proposals",
 ];
 const WRITE_TOOLS = [
   "imago_create_database", "imago_update_database", "imago_delete_database", "imago_add_property", "imago_update_property",
   "imago_delete_property", "imago_reorder_properties", "imago_create_records", "imago_update_records",
   "imago_delete_records", "imago_import_images", "imago_annotate_image", "imago_delete_annotation",
   "imago_set_link_details", "imago_create_view", "imago_update_view", "imago_delete_view", "imago_undo", "imago_redo",
+  "imago_add_documents", "imago_convert_document", "imago_delete_document", "imago_edit_image", "imago_move_images",
+  "imago_delete_images", "imago_delete_image_version", "imago_import_data", "imago_export_data", "imago_merge_values",
+  "imago_save_decisions", "imago_save_statistic", "imago_save_agreement", "imago_delete_saved_analysis",
+  "imago_set_authority_links", "imago_save_heritage", "imago_review_heritage", "imago_save_visual_tag",
+  "imago_delete_visual_tag", "imago_review_visual_tags", "imago_choose_tag_dictionary", "imago_review_ai_proposals",
+  "imago_save_board", "imago_delete_board", "imago_save_then_now", "imago_delete_then_now",
 ];
 /** Listed in every mode; they run only in administrator mode. */
 const ADMIN_TOOLS = [
   "imago_convert_property", "imago_run_ai_properties", "imago_manage_jobs", "imago_queue_indexing", "imago_list_ai_providers",
   "imago_list_provider_models", "imago_list_favorite_models", "imago_choose_model",
+  "imago_queue_visual_tags", "imago_queue_upscale", "imago_queue_heritage_search", "imago_prepare_variants",
+  "imago_restore_image", "imago_list_image_models", "imago_save_automation", "imago_run_automation", "imago_delete_automation",
 ];
 
 test("server: loopback only, a token, the settings file outside the collection", async () => {
