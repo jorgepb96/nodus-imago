@@ -2273,6 +2273,7 @@ const en: Record<string, string> = {
   "Prompts guardados": "Saved prompts",
   "Razonamiento": "Reasoning",
   "Reanudar cola": "Resume queue",
+  "La respuesta anterior ha fallado. La cola seguirá cuando la reintentes o la reanudes.": "The previous answer failed. The queue will go on once you retry it or resume the queue.",
   "Se eliminará esta petición de la cola.": "This request will be removed from the queue.",
   "System prompt": "System prompt",
   "System prompts": "System prompts",

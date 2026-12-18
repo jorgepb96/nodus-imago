@@ -59,6 +59,11 @@ export type EmbeddingRequest = {
 export class ApiFailure extends Error {
   fatal = true;
 }
+/**
+ * An answer that broke off while it was arriving: the provider gave up or the
+ * connection dropped. Asking again usually works, unlike with a refusal.
+ */
+export class StreamCut extends ApiFailure {}
 export class ApiProviders {
   nextRequest = new Map<string, number>();
   constructor(
@@ -425,7 +430,7 @@ export class ApiProviders {
           const data = sseData(event);
           if (data == null) continue;
           const delta = streamDelta(anthropic ? "anthropic" : "openai", data);
-          if (delta.error) throw new ApiFailure(`${PROVIDERS[provider].label}: ${delta.error}`);
+          if (delta.error) throw new (delta.refused ? ApiFailure : StreamCut)(`${PROVIDERS[provider].label}: ${delta.error}`);
           if (delta.stop) input.onStop?.(delta.stop);
           if (delta.reasoning) onReasoning?.(delta.reasoning);
           if (delta.text) {
@@ -438,7 +443,10 @@ export class ApiProviders {
       }
     } catch (error) {
       if (signal.aborted) throw new Error("Solicitud cancelada.");
-      throw error;
+      // Reading fails with the network's own error when the connection drops;
+      // an answer that used up its time is not asked for again.
+      if (error instanceof ApiFailure || (error as Error)?.name === "TimeoutError") throw error;
+      throw new StreamCut(`${PROVIDERS[provider].label}: la conexión se cortó mientras llegaba la respuesta.`);
     }
     return text;
   }
