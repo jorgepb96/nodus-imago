@@ -376,9 +376,16 @@ export function ThenNowView({
   };
   useUndoKeys({ undo, redo, enabled: !!comp && step === "align" });
 
+  /** The default name follows the reference image; one the user wrote stays. */
+  const nameAfter = (c: ThenNowComposition, layersNext: ThenNowLayer[], known: typeof images) => {
+    const [before, after] = [c.layers[0], layersNext[0]].map((l) => l && keyOf(l.source));
+    if (!before || before === after || c.name !== defaultName(known[before])) return c.name;
+    return after ? defaultName(known[after]) : "";
+  };
   /** The indices compared reset to the first two when the layers change. */
-  const reindex = (c: ThenNowComposition, layersNext: ThenNowLayer[]): ThenNowComposition => ({
+  const reindex = (c: ThenNowComposition, layersNext: ThenNowLayer[], known = images): ThenNowComposition => ({
     ...c,
+    name: nameAfter(c, layersNext, known),
     layers: layersNext,
     compare: { ...c.compare, a: 0, b: Math.min(1, layersNext.length - 1), time: 0 },
     design: {
@@ -403,11 +410,8 @@ export function ThenNowView({
     if (!sources.length) return;
     setError(null);
     const found = await api.call("thenNowImages", { sources });
-    setImages((current) => {
-      const next = { ...current };
-      sources.forEach((s, i) => (next[keyOf(s)] = found[i] ?? null));
-      return next;
-    });
+    const arrived = Object.fromEntries(sources.map((s, i) => [keyOf(s), found[i] ?? null]));
+    setImages((current) => ({ ...current, ...arrived }));
     const added = found.filter((x): x is ThenNowImage => !!x).map(layerFrom);
     if (!added.length) return;
     const base: ThenNowComposition =
@@ -428,9 +432,8 @@ export function ThenNowView({
       setNotice("Una composición admite como máximo seis imágenes.");
       next = next.slice(0, MAX_LAYERS);
     }
-    const reference = found.find((x) => x && keyOf(x.source) === keyOf(next[0].source));
-    const name = base.name || defaultName(reference);
-    const composed = reindex({ ...base, name }, next);
+    const renamed = reindex(base, next, { ...images, ...arrived });
+    const composed = { ...renamed, name: renamed.name || defaultName(arrived[keyOf(next[0].source)]) };
     setPast([]);
     setFuture([]);
     setComp(composed);
