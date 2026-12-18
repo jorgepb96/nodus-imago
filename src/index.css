@@ -13578,7 +13578,7 @@ body.cell-selecting * {
 .chart-more > summary { font-size: 12px; color: var(--muted); cursor: pointer; }
 .chart-more > summary::before { content: "▸ "; }
 .chart-more[open] > summary::before { content: "▾ "; }
-.chart-colours { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.chart-colours { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; max-height: 260px; overflow-y: auto; }
 .chart-colours label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
 .chart-colours input { width: 30px; height: 24px; padding: 2px; }
 .chart-colours span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

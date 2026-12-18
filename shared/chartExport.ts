@@ -65,7 +65,13 @@ export type ChartTable = {
   /** Series are exclusive parts of each item. */
   stackable: boolean;
   /** A share that follows its count when the count is corrected by hand. */
-  derived: { measure: string; from: string; base: number[] | "series" }[];
+  derived: {
+    measure: string;
+    from: string;
+    base: number[] | "series";
+    /** What adds up to the base, so a corrected count moves it: every item, or the series of each one. */
+    whole?: "items" | "series";
+  }[];
   /** Figures of the values the calculation itself left out. */
   rest?: Record<string, number | null>;
   /** Records without a value. */
@@ -98,6 +104,23 @@ export const PALETTES = {
 export type PaletteId = keyof typeof PALETTES;
 /** Negative to positive residuals, with a neutral middle. */
 export const DIVERGING = ["#b8302f", "#e66767", "#f5bcbb", "#f0efec", "#b7d3f6", "#5598e7", "#1c5cab"];
+/** Colours chosen for the ends of a heat map: its highest values and, with residuals, its lowest. */
+export const HIGH = "\u0000high";
+export const LOW = "\u0000low";
+/** From a colour (0) to white (1). */
+const tint = (hex: string, white: number) =>
+  "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - white) + 255 * white).toString(16).padStart(2, "0")).join("");
+function rampOf(options: Pick<ChartOptions, "palette" | "colors">, diverging: boolean): string[] {
+  const high = options.colors[HIGH],
+    low = options.colors[LOW];
+  if (!diverging) return high ? [0.86, 0.72, 0.57, 0.42, 0.28, 0.14, 0].map((w) => tint(high, w)) : [...PALETTES[options.palette].ramp];
+  const side = [0, 0.35, 0.7];
+  return [
+    ...(low ? side.map((w) => tint(low, w)) : DIVERGING.slice(0, 3)),
+    DIVERGING[3],
+    ...(high ? [...side].reverse().map((w) => tint(high, w)) : DIVERGING.slice(4)),
+  ];
+}
 /** What is left over recedes, whatever the palette. */
 const otherColor = (palette: PaletteId) => (palette === "gray" ? "#e6e6e6" : "#9b9b9b"),
   emptyColor = (palette: PaletteId) => (palette === "gray" ? "#f2f2f2" : "#cfcfcf");
@@ -149,7 +172,7 @@ export type ResolvedChart = {
   items: ChartEntry[];
   itemsName: string;
   series: ResolvedSeries[];
-  /** One colour per item, where items and not series are told apart. */
+  /** One colour per item, where items and not series are told apart or some stand out. */
   itemColors: string[] | null;
   ramp: string[];
   title: string;
@@ -232,7 +255,7 @@ export function chartTable(
         // Regions are always exclusive; records are when each has one value.
         parts: appearances || whole,
         stackable: false,
-        derived: [{ measure: "share", from: "count", base: items.map(() => base) }],
+        derived: [{ measure: "share", from: "count", base: items.map(() => base), ...(appearances || whole ? { whole: "items" as const } : {}) }],
         rest: {
           count: result.other,
           share: ratio(result.other, base),
@@ -399,7 +422,7 @@ export function chartTable(
         ordinal: true,
         parts: false,
         stackable: !context.multiSeries,
-        derived: [{ measure: "share", from: "count", base: result.totals }],
+        derived: [{ measure: "share", from: "count", base: result.totals, ...(context.multiSeries ? {} : { whole: "series" as const }) }],
         ...(context.multiSeries
           ? {}
           : {
@@ -428,7 +451,7 @@ export function chartTable(
         ordinal: true,
         parts: false,
         stackable: false,
-        derived: [{ measure: "share", from: "count", base: result.histogram.map(() => result.n) }],
+        derived: [{ measure: "share", from: "count", base: result.histogram.map(() => result.n), whole: "items" }],
       };
   }
 }
@@ -460,6 +483,9 @@ export function selectedMeasures(table: ChartTable, options: Pick<ChartOptions, 
   if (table.series || singleSeries(options.type)) return [first];
   return table.measures.filter((m) => m.unit === first.unit && (m === first || chosen.includes(m)) && !(m.unit === "number" && m !== first));
 }
+/** Charts where one item can stand out in a colour of its own. */
+export const canHighlight = (table: ChartTable, options: ChartOptions) =>
+  ["bar", "column", "dot", "treemap"].includes(options.type) && !table.series && selectedMeasures(table, options).length === 1;
 export const singleSeries = (type: ChartType) => ["pie", "donut", "treemap", "area"].includes(type);
 
 /** A figure corrected by hand: `measure|series|item`. Only the export sees it. */
@@ -474,19 +500,36 @@ export function applyEdits(table: ChartTable, edits: ChartEdits): ChartTable {
     values[m.key] = table.values[m.key].map((row, s) =>
       row.map((v, i) => edits[editKey(m.key, series[s].key, table.items[i].key)] ?? v),
     );
-  for (const { measure, from, base } of table.derived)
+  const rest = { ...table.rest },
+    empty = { ...table.empty },
+    seriesRest = { ...table.seriesRest },
+    part = (count: number, whole: number) => (whole ? Math.round((count / whole) * 1e4) / 1e4 : 0);
+  for (const { measure, from, base, whole } of table.derived) {
+    // Percentages keep adding up to 100: the total follows its corrected parts.
+    const moved = table.items.map((_, i) => sum(values[from].map((row, s) => (row[i] ?? 0) - (table.values[from][s][i] ?? 0)))),
+      all = sum(moved),
+      total = (i: number) => (base === "series" ? sum(values[from].map((r) => r[i])) : base[i] + (whole === "items" ? all : whole === "series" ? moved[i] : 0));
+    const touched = (s: number, i: number) =>
+      whole === "items"
+        ? values[from].some((row, n) => row.some((v, k) => v !== table.values[from][n][k]))
+        : values[from].some((row, n) => (base === "series" || whole === "series" || n === s) && row[i] !== table.values[from][n][i]);
     values[measure] = values[measure].map((row, s) =>
-      row.map((v, i) => {
-        if (editKey(measure, series[s].key, table.items[i].key) in edits) return v;
-        const touched = series.some(
-          (x, n) => (base === "series" || n === s) && editKey(from, x.key, table.items[i].key) in edits,
-        );
-        if (!touched) return v;
-        const whole = base === "series" ? sum(values[from].map((r) => r[i])) : base[i];
-        return whole ? Math.round(((values[from][s][i] ?? 0) / whole) * 1e4) / 1e4 : v;
-      }),
+      row.map((v, i) => (editKey(measure, series[s].key, table.items[i].key) in edits || !touched(s, i) || !total(i) ? v : part(values[from][s][i] ?? 0, total(i)))),
     );
-  return { ...table, values };
+    if (whole === "items" && all) {
+      if (rest[from] != null) rest[measure] = part(rest[from], total(0));
+      if (empty[from] != null) empty[measure] = part(empty[from], total(0));
+    }
+    if (whole === "series" && seriesRest[from] && seriesRest[measure])
+      seriesRest[measure] = seriesRest[measure].map((v, i) => (moved[i] ? part(seriesRest[from][i] ?? 0, total(i)) : v));
+  }
+  return {
+    ...table,
+    values,
+    ...(table.rest ? { rest } : {}),
+    ...(table.empty ? { empty } : {}),
+    ...(table.seriesRest ? { seriesRest } : {}),
+  };
 }
 
 const collate = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
@@ -619,7 +662,9 @@ export function resolveChart(source: ChartTable, options: ChartOptions, edits: C
         (e) =>
           options.colors[e.key] ?? (e.key === OTHER ? otherColor(options.palette) : e.key === EMPTY ? emptyColor(options.palette) : slot(ranks.get(e.key) ?? 0)),
       )
-    : null;
+    : canHighlight(table, options) && items.some((e) => options.colors[e.key])
+      ? items.map((e) => options.colors[e.key] ?? series[0].color)
+      : null;
   const multiple = slices || (options.type !== "heatmap" && options.type !== "treemap" && series.length > 1);
   const valuesTitle = options.valuesTitle ?? (options.type.endsWith("-full") && main ? t("Porcentaje") : multiple && !table.series && !slices ? "" : main ? measureName(options, main) : "");
   return {
@@ -631,7 +676,7 @@ export function resolveChart(source: ChartTable, options: ChartOptions, edits: C
     itemsName: table.itemsName,
     series,
     itemColors,
-    ramp: [...palette.ramp],
+    ramp: rampOf(options, !!main?.diverging),
     title: options.title.trim(),
     subtitle: options.subtitle.trim(),
     note: options.note.trim(),

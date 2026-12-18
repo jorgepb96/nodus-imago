@@ -2,7 +2,7 @@
 // it, so the preview, the image files and the copy in the clipboard are the
 // same drawing. One unit is one typographic point, so a 10 pt label measures
 // 10 pt on the page.
-import { chartTicks, chartValue, DIVERGING, type ResolvedChart } from "./chartExport";
+import { chartTicks, chartValue, type ResolvedChart } from "./chartExport";
 
 export type Measure = (text: string, size: number, bold?: boolean) => number;
 /** Close enough for the usual sans and serif fonts, where no canvas can measure. */
@@ -230,7 +230,7 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
         chart.series.forEach((s, k) => {
           const v = plotted(k, i);
           if (v === null) return;
-          out.push(`<circle cx="${n(x(v))}" cy="${n(cy)}" r="${n(r)}" fill="${s.color}" stroke="#ffffff" stroke-width="0.8"/>`);
+          out.push(`<circle cx="${n(x(v))}" cy="${n(cy)}" r="${n(r)}" fill="${chart.itemColors?.[i] ?? s.color}" stroke="#ffffff" stroke-width="0.8"/>`);
           if (chart.labels && (groups === 1 || (groups === 2 && known.length === 2)))
             if (groups === 1 || k === last) middle(value(s.values[i]), x(v) + r + fs * 0.35, cy, { size: small });
             else if (x(v) - left > measure(value(s.values[i]), small) + r + fs * 0.5)
@@ -264,7 +264,7 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
           if (chart.labels) middle("—", left + fs * 0.4, y + h / 2, { size: small, fill: MUTED });
           return;
         }
-        bar(left, y + 0.5, Math.max(v > 0 ? 0.8 : 0, x(v) - left), h - 1, s.color, false);
+        bar(left, y + 0.5, Math.max(v > 0 ? 0.8 : 0, x(v) - left), h - 1, chart.itemColors?.[i] ?? s.color, false);
         if (chart.labels) middle(value(v), Math.max(x(v), left) + fs * 0.4, y + h / 2, { size: Math.min(small, Math.max(h * 1.05, small * 0.8)) });
       });
     });
@@ -308,10 +308,11 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
       cells = squarify(
         s.values.map((v, i) => ({ i, v: Math.max(0, v ?? 0) })).filter((c) => c.v > 0),
         { x: x0, y: top, w: x1 - x0, h: end - top },
-      ),
-      ink = inkOn(s.color);
+      );
     for (const { i, x, y, w, h } of cells) {
-      rect(x + 0.6, y + 0.6, w - 1.2, h - 1.2, s.color, ' rx="1.5"');
+      const color = chart.itemColors?.[i] ?? s.color,
+        ink = inkOn(color);
+      rect(x + 0.6, y + 0.6, w - 1.2, h - 1.2, color, ' rx="1.5"');
       const room = w - fs,
         name = room > fs * 1.5 ? wrap(items[i].label, room, small, Math.max(1, Math.floor((h - fs * 0.8) / (small * line)) - (chart.labels ? 1 : 0))) : [],
         shown = chart.labels ? value(s.values[i]) : "";
@@ -357,7 +358,7 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
           v === null || (!chart.diverging && v <= 0)
             ? TRACK
             : chart.diverging
-              ? DIVERGING[3 + Math.sign(v) * (Math.abs(v) < 1 ? 0 : Math.abs(v) < 1.96 ? 1 : Math.abs(v) < 3.29 ? 2 : 3)]
+              ? chart.ramp[3 + Math.sign(v) * (Math.abs(v) < 1 ? 0 : Math.abs(v) < 1.96 ? 1 : Math.abs(v) < 3.29 ? 2 : 3)]
               : chart.ramp[Math.min(6, Math.floor((v / max) * 6.999))];
         rect(x + 0.5, y + 0.5, cell - 1, step - 1, color);
         if (!chart.labels) return;
@@ -434,7 +435,7 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
           }
           const bx = x(i) - (w * groups) / 2 + w * k,
             gap = Math.min(1, w * 0.12);
-          bar(bx + gap / 2, y(v), w - gap, Math.max(v > 0 ? 0.8 : 0, bottom - y(v)), s.color, true);
+          bar(bx + gap / 2, y(v), w - gap, Math.max(v > 0 ? 0.8 : 0, bottom - y(v)), chart.itemColors?.[i] ?? s.color, true);
           if (figures) text(value(v), bx + w / 2, y(v) - figure * 0.35, { size: figure, anchor: "middle" });
         });
       });

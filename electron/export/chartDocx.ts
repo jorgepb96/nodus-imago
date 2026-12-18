@@ -92,7 +92,13 @@ export function chartXml(chart: ResolvedChart, sheet: string): string {
         ? items
             .map((_, i) => `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr>${fill(chart.itemColors![i])}<a:ln w="12700">${fill("#ffffff")}</a:ln></c:spPr></c:dPt>`)
             .join("")
-        : "";
+        : chart.itemColors
+          ? items
+              .map((_, i) =>
+                chart.itemColors![i] === s.color ? "" : `<c:dPt><c:idx val="${i}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr>${fill(chart.itemColors![i])}<a:ln><a:noFill/></a:ln></c:spPr></c:dPt>`,
+              )
+              .join("")
+          : "";
       const dLbls = !chart.labels
         ? ""
         : line
