@@ -94,3 +94,8 @@
 :root.dark .header-balloon-checks { border-color: #27272a; }
 :root.dark .header-balloon-check + .header-balloon-check { border-top-color: #27272a; }
 :root.dark .header-balloon-error { color: #fca5a5; }
+
+/* Export: each format is one button that saves the file. */
+.chat-export-format { width: 100%; text-align: left; }
+.chat-export-format:disabled { opacity: .55; cursor: default; }
+.chat-export-saved { margin: 10px 0 0; font-size: 12px; overflow-wrap: anywhere; }

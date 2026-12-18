@@ -254,7 +254,7 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.chat-message.is-assistant { max-width: min(78%, 860px); padding-right: 72px; background: var(--chat-card); border-color: var(--chat-line); }
+.chat-message.is-assistant { max-width: min(78%, 860px); padding-right: 90px; background: var(--chat-card); border-color: var(--chat-line); }
 .chat-message.research-accent-solid { white-space: pre-wrap; background: var(--chat-accent); border-color: var(--chat-accent); color: #fff; padding-right: 40px; }
 .chat-message.is-error { background: #fef2f2; border-color: #fecaca; color: #991b1b; white-space: pre-wrap; }
 :root.dark .chat-message.is-error { background: #450a0a66; border-color: #991b1b; color: #fecaca; }
