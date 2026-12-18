@@ -158,6 +158,7 @@ export class ChatRunner {
       rounds = 0,
       calls = 0,
       calcs = 0,
+      bare = 0,
       vision = true,
       pressed = false;
     // Asks for the answer itself, once: added to the results the model is reading.
@@ -224,9 +225,16 @@ export class ChatRunner {
         }
       }
       if (!found) {
-        // An empty answer is never the end: the model is asked once to write it.
-        if (!text.trim() && !pressed && !signal.aborted) {
-          answerNow();
+        // An empty answer is never the end, and neither is the plan or the
+        // notes alone: the model goes on from them, and is at last asked once
+        // to write the answer.
+        if (!readableAnswer(text) && !pressed && !signal.aborted) {
+          if (text.trim()) {
+            content += `${text.trim()}\n`;
+            input.onText(content);
+            api.push({ role: "assistant", content: text }, { role: "user", content: nextStep(input.language, false) });
+          }
+          if (!text.trim() || ++bare > 2) answerNow();
           continue;
         }
         content += text;

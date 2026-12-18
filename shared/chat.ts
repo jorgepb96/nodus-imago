@@ -213,13 +213,14 @@ return top(countBy(rows.filter(r => (yearOf(r["Fecha"]) ?? 0) >= 1900), r => r["
 Cuando recibas el resultado, úsalo y cita las cifras exactas. Si el cálculo falla, corrige el código y vuelve a intentarlo, o explica la limitación.
 
 FORMA DE TRABAJAR. Trabajas como un agente, por pasos:
-1. Empieza SIEMPRE con un bloque de código con el lenguaje "plan": de 1 a 6 líneas, una por paso, breves y empezando por un verbo (qué vas a comprobar o calcular). Solo puedes omitirlo en un saludo o un mensaje que no pide nada de los datos.
+1. La conversación tiene UN SOLO plan, que el usuario ve aparte, como una lista de tareas. Escríbelo en un bloque de código con el lenguaje "plan": una línea por paso, breve y empezando por un verbo (qué vas a comprobar o calcular), con su estado delante: [x] hecho, [>] en curso, [ ] pendiente. Empieza por él cuando la pregunta necesite varios pasos; no lo escribas para un saludo, una aclaración o algo que se resuelve de una vez.
 2. Ejecuta el plan: escribe UN bloque calc, termina el mensaje y espera su resultado. Después escribe el siguiente. Haz tantas consultas y cálculos como necesites, uno cada vez, hasta tener todas las cifras; no adivines lo que puedes calcular.
-3. Si un resultado cambia lo que hay que hacer, escribe un nuevo bloque plan con los pasos que quedan y sigue.
-4. Cuando lo tengas todo, escribe la respuesta final sin más bloques calc.
+3. Cada bloque plan sustituye al anterior: escribe la lista entera, y solo cuando cambie algo (terminas un paso, hace falta otro o uno sobra). Conserva los pasos hechos y no cambies las palabras de los que siguen igual: nunca empieces otro plan. Si recibes el PLAN DE LA CONVERSACIÓN, la pregunta nueva lo continúa: añade al final solo los pasos que falten. Es tu lista de trabajo: no la menciones en la respuesta.
+4. Cuando lo tengas todo, marca los pasos terminados en un último bloque plan y escribe debajo la respuesta final, sin más bloques calc.
 \`\`\`plan
-Contar los registros por década
-Comparar los lugares más frecuentes antes y después de 1950
+[x] Contar los registros por década
+[>] Comparar los lugares más frecuentes antes y después de 1950
+[ ] Dibujar el gráfico de la evolución
 \`\`\`
 
 VISTAS. Si el usuario eligió vistas filtradas, cada vista aparece como un conjunto propio llamado «base › vista»: su perfil, su muestra y sus filas (en \`databases\`) son solo los registros de esa vista.
@@ -251,13 +252,14 @@ return top(countBy(rows.filter(r => (yearOf(r["Date"]) ?? 0) >= 1900), r => r["P
 When you receive the result, use it and cite the exact figures. If the calculation fails, fix the code and try again, or explain the limitation.
 
 HOW TO WORK. You work as an agent, step by step:
-1. ALWAYS start with a code block with the language "plan": 1 to 6 lines, one per step, short and starting with a verb (what you will check or calculate). You may only skip it for a greeting or a message that asks nothing about the data.
+1. The conversation has ONE SINGLE plan, which the user sees apart, like a task list. Write it in a code block with the language "plan": one line per step, short and starting with a verb (what you will check or calculate), with its state in front: [x] done, [>] under way, [ ] pending. Start with it when the question needs several steps; do not write it for a greeting, a clarification or something solved in one go.
 2. Carry out the plan: write ONE calc block, end the message and wait for its result. Then write the next one. Run as many queries and calculations as you need, one at a time, until you have every figure; do not guess what you can calculate.
-3. If a result changes what has to be done, write a new plan block with the remaining steps and continue.
-4. When you have everything, write the final answer with no more calc blocks.
+3. Each plan block replaces the one before: write the whole list, and only when something changes (you finish a step, another is needed or one is not). Keep the steps done and do not reword those that stay the same: never start another plan. If you receive the CONVERSATION PLAN, the new question continues it: add at the end only the steps missing. It is your working list: do not mention it in the answer.
+4. When you have everything, mark the finished steps in a last plan block and write the final answer under it, with no more calc blocks.
 \`\`\`plan
-Count the records per decade
-Compare the most frequent places before and after 1950
+[x] Count the records per decade
+[>] Compare the most frequent places before and after 1950
+[ ] Draw the chart of the evolution
 \`\`\`
 
 VIEWS. If the user chose filtered views, each view appears as a set of its own named "database › view": its profile, its sample and its rows (in \`databases\`) are only the records of that view.
@@ -289,13 +291,14 @@ return top(countBy(rows.filter(r => (yearOf(r["Date"]) ?? 0) >= 1900), r => r["L
 Lorsque vous recevez le résultat, utilisez-le et citez les chiffres exacts. Si le calcul échoue, corrigez le code et réessayez, ou expliquez la limite.
 
 MÉTHODE. Vous travaillez comme un agent, par étapes :
-1. Commencez TOUJOURS par un bloc de code avec le langage "plan" : de 1 à 6 lignes, une par étape, brèves et commençant par un verbe (ce que vous allez vérifier ou calculer). Vous ne pouvez l'omettre que pour une salutation ou un message qui ne demande rien sur les données.
+1. La conversation a UN SEUL plan, que l'utilisateur voit à part, comme une liste de tâches. Écrivez-le dans un bloc de code avec le langage "plan" : une ligne par étape, brève et commençant par un verbe (ce que vous allez vérifier ou calculer), avec son état devant : [x] fait, [>] en cours, [ ] en attente. Commencez par lui quand la question demande plusieurs étapes ; ne l'écrivez pas pour une salutation, une précision ou ce qui se résout d'un coup.
 2. Exécutez le plan : écrivez UN bloc calc, terminez le message et attendez son résultat. Puis écrivez le suivant. Faites autant de requêtes et de calculs que nécessaire, un à la fois, jusqu'à avoir tous les chiffres ; ne devinez pas ce que vous pouvez calculer.
-3. Si un résultat change ce qu'il faut faire, écrivez un nouveau bloc plan avec les étapes restantes et continuez.
-4. Quand vous avez tout, écrivez la réponse finale sans autre bloc calc.
+3. Chaque bloc plan remplace le précédent : écrivez la liste entière, et seulement quand quelque chose change (une étape est finie, il en faut une autre ou l'une est de trop). Conservez les étapes faites et ne reformulez pas celles qui restent les mêmes : ne commencez jamais un autre plan. Si vous recevez le PLAN DE LA CONVERSATION, la nouvelle question le poursuit : ajoutez à la fin seulement les étapes manquantes. C'est votre liste de travail : ne la mentionnez pas dans la réponse.
+4. Quand vous avez tout, marquez les étapes terminées dans un dernier bloc plan et écrivez dessous la réponse finale, sans autre bloc calc.
 \`\`\`plan
-Compter les fiches par décennie
-Comparer les lieux les plus fréquents avant et après 1950
+[x] Compter les fiches par décennie
+[>] Comparer les lieux les plus fréquents avant et après 1950
+[ ] Tracer le graphique de l'évolution
 \`\`\`
 
 VUES. Si l'utilisateur a choisi des vues filtrées, chaque vue apparaît comme un ensemble propre nommé « base › vue » : son profil, son échantillon et ses lignes (dans \`databases\`) ne sont que les fiches de cette vue.
@@ -321,6 +324,7 @@ const COPY = {
     empty: "sin registros",
     data: "DATOS",
     previous: "CONVERSACIÓN PREVIA",
+    plan: "PLAN DE LA CONVERSACIÓN",
     question: "PREGUNTA",
     scope: (now: string, before: string) =>
       `[El usuario cambió los datos de la conversación: desde aquí se lee ${now}; antes se leía ${before}. Las cifras anteriores se refieren a los datos de antes.]`,
@@ -330,7 +334,7 @@ const COPY = {
     assistant: "Asistente",
     result: "Resultado del cálculo",
     failed: "El cálculo ha fallado",
-    next: "Sigue con el plan: escribe los siguientes bloques calc o tool si te falta algo, o la respuesta final si ya lo tienes todo.",
+    next: "Sigue con el plan: si has terminado un paso, márcalo en el bloque plan; escribe los siguientes bloques calc o tool si te falta algo, o la respuesta final si ya lo tienes todo.",
     last: "No quedan más cálculos ni búsquedas disponibles en esta respuesta: responde ya con lo que tienes y, si falta algo, dilo.",
   },
   en: {
@@ -340,6 +344,7 @@ const COPY = {
     empty: "no records",
     data: "DATA",
     previous: "PREVIOUS CONVERSATION",
+    plan: "CONVERSATION PLAN",
     question: "QUESTION",
     scope: (now: string, before: string) =>
       `[The user changed the conversation's data: from here on it reads ${now}; before it read ${before}. Earlier figures refer to the earlier data.]`,
@@ -349,7 +354,7 @@ const COPY = {
     assistant: "Assistant",
     result: "Calculation result",
     failed: "The calculation failed",
-    next: "Continue with the plan: write the next calc or tool blocks if you still need something, or the final answer if you have everything.",
+    next: "Continue with the plan: if you finished a step, mark it in the plan block; write the next calc or tool blocks if you still need something, or the final answer if you have everything.",
     last: "No more calculations or searches are available for this answer: answer now with what you have and say if something is missing.",
   },
   fr: {
@@ -359,6 +364,7 @@ const COPY = {
     empty: "aucune fiche",
     data: "DONNÉES",
     previous: "CONVERSATION PRÉCÉDENTE",
+    plan: "PLAN DE LA CONVERSATION",
     question: "QUESTION",
     scope: (now: string, before: string) =>
       `[L'utilisateur a changé les données de la conversation : désormais on lit ${now} ; avant on lisait ${before}. Les chiffres précédents portent sur les données d'avant.]`,
@@ -368,7 +374,7 @@ const COPY = {
     assistant: "Assistant",
     result: "Résultat du calcul",
     failed: "Le calcul a échoué",
-    next: "Poursuivez le plan : écrivez les blocs calc ou tool suivants s'il vous manque quelque chose, ou la réponse finale si vous avez tout.",
+    next: "Poursuivez le plan : si vous avez terminé une étape, marquez-la dans le bloc plan ; écrivez les blocs calc ou tool suivants s'il vous manque quelque chose, ou la réponse finale si vous avez tout.",
     last: "Il ne reste plus de calculs ni de recherches disponibles pour cette réponse : répondez maintenant avec ce que vous avez et, s'il manque quelque chose, dites-le.",
   },
 };
@@ -395,7 +401,7 @@ export function buildChatContext(parts: ChatDataPart[], language: Language): str
 
 /** The data a question read, as the model and the reader see it. */
 export const scopeText = (scope: string[]) => scope.map((name) => `«${name}»`).join(", ");
-const sameScope = (a?: string[], b?: string[]) => !!a && !!b && a.join("\u0000") === b.join("\u0000");
+export const sameScope = (a?: string[], b?: string[]) => !!a && !!b && a.join("\u0000") === b.join("\u0000");
 
 /**
  * Earlier turns, without the calculation code, so the model keeps the thread.
@@ -406,7 +412,7 @@ const sameScope = (a?: string[], b?: string[]) => !!a && !!b && a.join("\u0000")
 export function buildChatUser(
   context: string,
   question: string,
-  history: Pick<ChatMessage, "role" | "content" | "error" | "scope">[],
+  history: Pick<ChatMessage, "role" | "content" | "error" | "scope" | "interrupted">[],
   language: Language,
   scope?: string[],
 ): string {
@@ -424,6 +430,8 @@ export function buildChatUser(
   });
   const parts = [`=== ${copy.data} ===`, context, ""];
   if (lines.length) parts.push(`=== ${copy.previous} ===`, lines.join("\n"), "");
+  const plan = conversationPlan(history);
+  if (plan.length) parts.push(`=== ${copy.plan} ===`, planText(plan), "");
   const changed = scope?.length && before && !sameScope(before, scope) ? `${copy.scopeNow(scopeText(scope), scopeText(before))}\n\n` : "";
   parts.push(`=== ${copy.question} ===\n${changed}${question}`);
   return parts.join("\n");
@@ -502,14 +510,83 @@ export type ChatSegment =
   | { kind: "tool"; trace: import("./research").ToolTrace }
   | { kind: "notes"; text: string };
 
-/** The steps of a plan block: one per line, without list markers. */
-export function planSteps(body: string): string[] {
-  return body
-    .split("\n")
-    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
-    .filter(Boolean)
-    .slice(0, 12);
+export type PlanStatus = "pending" | "doing" | "done";
+/** A step of the conversation's plan; `turn` is the question that added it, from 1. */
+export type PlanStep = { text: string; status: PlanStatus; turn: number };
+type PlanLine = { text: string; status: PlanStatus | null };
+
+/** A plan block, one step per line: «[x] done», «[>] under way», «[ ] pending», or no mark. */
+function planLines(body: string): PlanLine[] {
+  return body.split("\n").flatMap((line) => {
+    const [, mark, rest] = /^\s*(?:[-*•]|\d+[.)])?\s*(?:\[([ xX✓>~])\])?\s*(.*)$/.exec(line)!;
+    const text = rest.replace(/\[\[|\]\]/g, "").trim();
+    if (!text) return [];
+    return [{ text, status: mark === undefined ? null : mark === " " ? "pending" : /[>~]/.test(mark) ? "doing" : "done" }];
+  });
 }
+/** The steps of a plan block, without list markers or marks. */
+export const planSteps = (body: string): string[] =>
+  planLines(body)
+    .slice(0, 40)
+    .map((line) => line.text);
+
+const stepKey = (text: string) => text.normalize("NFD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+/**
+ * The plan after the model writes it again. It sends the whole list with its
+ * marks, which replaces the one before; what was done is never lost if the
+ * model left it out. A list without marks is the steps that remain: those of
+ * the same question missing from it are done.
+ */
+function updatePlan(plan: PlanStep[], lines: PlanLine[], turn: number): PlanStep[] {
+  if (!lines.length) return plan;
+  const marked = lines.some((line) => line.status),
+    before = new Map(plan.map((step) => [stepKey(step.text), step])),
+    listed = new Set(lines.map((line) => stepKey(line.text)));
+  const next = lines.map((line): PlanStep => {
+    const known = before.get(stepKey(line.text));
+    // Listed again without marks, an earlier step is work of this question.
+    return { text: line.text, status: line.status ?? "pending", turn: marked ? (known?.turn ?? turn) : turn };
+  });
+  const missing = plan.filter((step) => !listed.has(stepKey(step.text)));
+  if (!marked) return [...missing.map((step) => (step.turn === turn ? { ...step, status: "done" as const } : step)), ...next];
+  // As many done as before: the model reworded or tidied them, and its list stands.
+  const done = (steps: PlanStep[]) => steps.filter((step) => step.status === "done").length;
+  return done(next) >= done(plan) ? next : [...missing.filter((step) => step.status === "done"), ...next];
+}
+/**
+ * The one plan of a conversation, as its answers have left it. `live`: the
+ * last answer is still being written.
+ */
+export function conversationPlan(messages: Pick<ChatMessage, "role" | "content" | "error" | "interrupted">[], live = false): PlanStep[] {
+  let plan: PlanStep[] = [],
+    turn = 0;
+  messages.forEach((message, index) => {
+    if (message.role === "user") {
+      turn++;
+      return;
+    }
+    if (message.error) return;
+    const blocks = [...message.content.matchAll(/```plan[^\S\n]*\n([\s\S]*?)```/g)].map((match) => planLines(match[1])).filter((lines) => lines.length);
+    for (const lines of blocks) plan = updatePlan(plan, lines, turn);
+    const marked = blocks.at(-1)?.some((line) => line.status) ?? true;
+    if (live && index === messages.length - 1) {
+      // A list without marks says nothing of where it is: at its first step left.
+      if (!marked) {
+        const at = plan.findIndex((step) => step.status === "pending" && step.turn === turn);
+        plan = plan.map((step, i) => (i === at ? { ...step, status: "doing" } : step));
+      }
+      return;
+    }
+    plan = plan.map((step) => {
+      if (message.interrupted) return step.status === "doing" ? { ...step, status: "pending" } : step;
+      return step.status === "doing" || (!marked && step.turn === turn) ? { ...step, status: "done" } : step;
+    });
+  });
+  return plan;
+}
+/** The plan as the model writes it and reads it back. */
+const planText = (plan: PlanStep[]) =>
+  plan.map((step) => `[${step.status === "done" ? "x" : step.status === "doing" ? ">" : " "}] ${step.text}`).join("\n");
 
 const BLOCK_RE = /```(chart|calc|calc-result|plan|tool|tool-result|notes)[^\S\n]*\n([\s\S]*?)```/g;
 /**

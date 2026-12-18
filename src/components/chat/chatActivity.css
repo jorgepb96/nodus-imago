@@ -1,0 +1,72 @@
+/* The chat's activity balloon, adapted from Nodus' researchActivity.css. */
+.chat-scroll-frame { container: chat-frame / inline-size; }
+.chat-activity, .chat-activity-orb { position: absolute; z-index: 5; right: 20px; bottom: 12px; border: 1px solid var(--chat-line); background: var(--chat-card); color: var(--chat-ink); }
+.chat-activity { display: flex; flex-direction: column; width: min(340px, calc(100% - 40px)); max-height: min(600px, calc(100% - 24px)); overflow: hidden; border-radius: 16px; box-shadow: 0 10px 32px #24202b18; font-size: 12px; }
+:root.dark .chat-activity { box-shadow: 0 12px 40px #0006; }
+.chat-activity > header { flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 9px 8px 8px 14px; border-bottom: 1px solid var(--chat-line); }
+.chat-activity > header > div { flex: 1; min-width: 0; }
+.chat-activity h3 { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 1.4; }
+.chat-activity > header p { margin: 1px 0 0; font-size: 10.5px; line-height: 1.3; color: var(--chat-muted); }
+.chat-activity > header button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--chat-muted); }
+.chat-activity > header button:hover { background: var(--chat-hover); color: var(--chat-ink); }
+.chat-activity-orb { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; box-shadow: 0 6px 18px #0002; }
+.chat-activity-orb:hover { background: color-mix(in srgb, var(--chat-ink) 5%, var(--chat-card)); }
+.chat-activity button:focus-visible, .chat-activity-orb:focus-visible, .chat-activity summary:focus-visible { outline: 2px solid var(--chat-accent); outline-offset: -2px; }
+.chat-activity-orb { color: var(--chat-accent); }
+.chat-activity-orb[data-state="active"] > svg { animation: chat-activity-turn 1.6s linear infinite; }
+.chat-activity-orb[data-state="completed"] { color: #41916d; }
+.chat-activity-orb[data-state="failed"] { color: #d66464; }
+.chat-activity-orb[data-state="cancelled"] { color: #8a8d96; }
+.chat-activity[data-state="active"] > header p { color: var(--research-accent-ink); }
+@keyframes chat-activity-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .chat-activity-orb[data-state="active"] > svg { animation: none; } }
+
+/* The plan: one list for the whole conversation. */
+.chat-plan { flex-shrink: 0; max-height: 45%; overflow-y: auto; padding: 9px 13px 10px; border-bottom: 1px solid var(--chat-line); background: var(--research-accent-surface); }
+.chat-plan:last-child { border-bottom: 0; }
+.chat-plan-head { display: flex; align-items: center; gap: 7px; font-weight: 600; color: var(--research-accent-ink); }
+.chat-plan-head small { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--chat-muted); font-variant-numeric: tabular-nums; }
+.chat-plan-steps { margin: 7px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.chat-plan-steps li { display: flex; gap: 7px; line-height: 1.45; }
+.chat-plan-steps li > svg { flex: none; margin-top: 2px; color: var(--chat-muted); }
+.chat-plan-steps li[data-status="doing"] { font-weight: 600; }
+.chat-plan-steps li[data-status="doing"] > svg { color: var(--chat-accent); }
+.chat-plan-steps li[data-status="done"] { color: var(--chat-muted); }
+.chat-plan-steps li[data-status="done"] > svg { color: #41916d; }
+.chat-plan-earlier { margin-top: 6px; }
+.chat-plan-earlier > summary { display: flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; font-size: 11px; color: var(--chat-muted); }
+.chat-plan-earlier > summary::-webkit-details-marker { display: none; }
+.chat-plan-earlier[open] > summary > svg { transform: rotate(90deg); }
+
+/* Question by question, what was done for it. */
+.chat-activity-turns { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.chat-activity-question { display: flex; align-items: center; gap: 5px; width: 100%; padding: 5px 7px; border-radius: 8px; text-align: left; font-size: 12px; font-weight: 600; color: var(--chat-ink); }
+.chat-activity-question:hover { background: var(--chat-hover); }
+.chat-activity-question > svg { flex: none; color: var(--chat-muted); transition: transform .12s ease; }
+.chat-activity-question[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.chat-activity-question > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-activity-question > small { flex: none; font-size: 10.5px; font-weight: 400; color: var(--chat-muted); font-variant-numeric: tabular-nums; }
+.chat-activity-group { padding: 2px 7px 8px 25px; }
+.chat-activity-group h4 { margin: 4px 0 3px; font-size: 10.5px; font-weight: 600; color: var(--chat-muted); overflow-wrap: anywhere; }
+.chat-activity-group .chat-tool-step { margin: 4px 0; }
+.chat-activity-group .chat-tool-step > span:not(.chat-tool-label, .chat-looked) { flex: none; }
+.chat-activity-group .chat-tool-step.is-condensed > span:not(.chat-tool-label) { flex: 0 1 auto; }
+.chat-activity-group .chat-tool-step.is-failed { flex-wrap: wrap; }
+.chat-activity-group .chat-calc { margin: 5px 0; font-size: 11.5px; }
+.chat-activity-group .chat-calc > summary { padding: 5px 8px; }
+.chat-activity-group .chat-plan-steps { margin-bottom: 6px; }
+
+/* The button to the end of the conversation leaves it the corner. */
+.chat-activity ~ .chat-jump, .chat-activity-orb ~ .chat-jump { right: auto; left: 16px; }
+/* The last message can always be scrolled clear of the radar. */
+.chat-view .chat-scroll-frame .chat-scroll:has(~ .chat-activity-orb) { padding-bottom: 74px; }
+/* With room beside it, the conversation makes way for the open balloon. */
+@container chat-frame (min-width: 700px) {
+  .chat-activity { width: 300px; }
+  .chat-scroll:has(~ .chat-activity) { padding-right: 336px; }
+  .chat-scroll:has(~ .chat-activity) .chat-message.is-assistant { max-width: min(100%, 860px); }
+}
+@container chat-frame (min-width: 1000px) {
+  .chat-activity { width: 340px; }
+  .chat-scroll:has(~ .chat-activity) { padding-right: 376px; }
+}

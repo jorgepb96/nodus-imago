@@ -791,6 +791,7 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   tropyImport: z.undefined(),
   iiifImport: z.object({ url: z.string().url().max(2000).refine((u) => u.startsWith("https://")), perCanvas: z.boolean() }).strict(),
   saveCsv: z.object({ fileName: z.string().trim().min(1).max(200), text: z.string().max(20_000_000) }).strict(),
+  saveText: z.object({ fileName: z.string().trim().min(1).max(200), format: z.enum(["md", "json"]), text: z.string().max(60_000_000) }).strict(),
   chartExport: z
     .object({
       format: z.enum(["docx", "svg", "png", "jpeg", "tiff", "pdf", "xlsx"]),

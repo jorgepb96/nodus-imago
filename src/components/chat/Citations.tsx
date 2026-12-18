@@ -12,6 +12,7 @@ import {
   SquareStack,
 } from "lucide-react";
 import type { ChatSource } from "../../../shared/research";
+import { CITATION } from "../../../shared/chatReferences";
 import { assetUrl } from "../../assetUrl";
 import { DocumentReader } from "../DocumentProperty";
 import { useT } from "../../i18n";
@@ -21,8 +22,6 @@ export type CitationHandlers = {
   onOpenRecord?: (rowId: string) => void;
 };
 export const CitationContext = createContext<CitationHandlers>({});
-
-const CITATION = /\[\[([TIRDZBW]\d+(?:\.\d+)?)\]\]/g;
 
 /** A piece of answer text with its citations as links. */
 export function withCitations(text: string, key: string): ReactNode[] | string {

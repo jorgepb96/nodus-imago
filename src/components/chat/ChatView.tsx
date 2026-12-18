@@ -7,8 +7,10 @@
 // section of its own and as a panel beside a database.
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +24,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  ClipboardType,
   Copy,
   Eye,
   Image as ImageIcon,
@@ -70,14 +73,17 @@ import { Modal, Button } from "../ui";
 import { CriteriaSelect } from "../CriteriaSelect";
 import { BarList, ColumnChart, LineChart } from "../charts";
 import { ChatMarkdown } from "./ChatMarkdown";
-import { CitationContext, LookedAt } from "./Citations";
-import type { ToolTrace } from "../../../shared/research";
+import { CitationContext } from "./Citations";
 import { ChatSidebar } from "./ChatSidebar";
 import { endRun, startRun, useChatRuns } from "./chatRuns";
 import { DatabasesBalloon, ViewsBalloon } from "./ChatScope";
 import { SystemPromptControl } from "./ChatSystemPrompt";
 import { ConciliumControl, ConciliumResponses } from "./ChatConcilium";
 import { WebSearchEngine } from "./WebSearchEngine";
+import { ChatExport } from "./ChatExport";
+import { ChatActivity } from "./ChatActivity";
+import { readingCopy } from "../../../shared/chatReferences";
+import { chartsAsTables } from "../../../shared/chatExport";
 import { EffortControl } from "./ChatEffort";
 import { ChatQueue } from "./ChatQueue";
 import { useModelInfo } from "./useModelInfo";
@@ -228,6 +234,14 @@ export function ChatView({
   const [atBottom, setAtBottom] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // The composer is as tall as its text, also when it changes without typing:
+  // sending, queueing or editing a queued turn.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(224, el.scrollHeight)}px`;
+  }, [input]);
   const activeRef = useRef<string | null>(null);
   const creating = useRef(false);
   const beforeEdit = useRef<string | null>(null);
@@ -601,15 +615,19 @@ export function ChatView({
         .catch(() => {});
   };
 
-  const copy = async (message: ChatMessage) => {
-    await navigator.clipboard.writeText(
+  /** `plain`: prose without references or Markdown, as Nodus Research copies it. */
+  const copy = async (message: ChatMessage, plain = false) => {
+    const text =
       message.role === "assistant"
         ? readableAnswer(message.content)
-        : message.content,
+        : message.content;
+    await navigator.clipboard.writeText(
+      plain ? readingCopy(chartsAsTables(text)) : text,
     );
-    setCopied(message.id);
+    const key = plain ? `${message.id}:plain` : message.id;
+    setCopied(key);
     setTimeout(
-      () => setCopied((current) => (current === message.id ? null : current)),
+      () => setCopied((current) => (current === key ? null : current)),
       1500,
     );
   };
@@ -753,6 +771,13 @@ export function ChatView({
               setConcilium(next);
               if (next) setModel(next.models[next.chairman]);
             }}
+          />
+        )}
+        {!compact && (
+          <ChatExport
+            conversationId={activeId}
+            databases={databases}
+            disabled={sending || !messages.length}
           />
         )}
         <span className="chat-header-spacer" />
@@ -932,6 +957,28 @@ export function ChatView({
                               <RefreshCw size={13} />
                             </button>
                           )}
+                        {message.role === "assistant" &&
+                          message.id !== "streaming" &&
+                          message.content.trim() &&
+                          !message.error && (
+                            <button
+                              type="button"
+                              data-testid="chat-copy-plain"
+                              aria-label={t("Copiar sin referencias")}
+                              data-tooltip={
+                                copied === `${message.id}:plain`
+                                  ? t("Copiado")
+                                  : t("Copiar sin referencias")
+                              }
+                              onClick={() => void copy(message, true)}
+                            >
+                              {copied === `${message.id}:plain` ? (
+                                <Check size={13} />
+                              ) : (
+                                <ClipboardType size={13} />
+                              )}
+                            </button>
+                          )}
                         {message.id !== "streaming" &&
                           message.content.trim() &&
                           !message.error && (
@@ -980,7 +1027,7 @@ export function ChatView({
                               </button>
                             )}
                           </>
-                        ) : message.content ? (
+                        ) : hasAnswer(message.content) ? (
                           <div
                             className={
                               message.id === "streaming"
@@ -1018,6 +1065,13 @@ export function ChatView({
                 </Fragment>
               ))}
             </div>
+            <ChatActivity
+              key={activeId ?? "new"}
+              messages={messages}
+              run={run ?? null}
+              compact={compact}
+              onOpenRecord={onOpenRecord}
+            />
             {!atBottom && shown.length > 0 && (
               <button
                 type="button"
@@ -1082,12 +1136,7 @@ export function ChatView({
                   placeholder={t("Pregunta sobre tus bases de datos…")}
                   rows={1}
                   value={input}
-                  onChange={(event) => {
-                    setInput(event.target.value);
-                    const el = event.target;
-                    el.style.height = "auto";
-                    el.style.height = `${Math.min(224, el.scrollHeight)}px`;
-                  }}
+                  onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
                     if (
                       event.key === "Enter" &&
@@ -1327,171 +1376,28 @@ function Reasoning({ text }: { text?: string }) {
   );
 }
 
-/** The model's plan for the answer: the steps it set out to take. */
-function PlanCard({ steps, revision }: { steps: string[]; revision: boolean }) {
-  const t = useT();
-  return (
-    <div className="chat-plan" data-testid="chat-plan">
-      <div className="chat-plan-head">
-        <ListChecks size={14} />
-        <span>{t(revision ? "Plan revisado" : "Plan")}</span>
-        <small>
-          {steps.length === 1
-            ? t("1 paso")
-            : t("{n} pasos").replace("{n}", String(steps.length))}
-        </small>
-      </div>
-      <ol>
-        {steps.map((step, i) => (
-          <li key={i}>{step}</li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-/** Indented JSON that keeps short lists and pairs on one line. */
-function compactJson(value: unknown, indent = ""): string {
-  const flat = JSON.stringify(value);
-  if (flat === undefined) return "null";
-  if (flat.length <= 72 || value === null || typeof value !== "object")
-    return flat;
-  const next = indent + "  ";
-  if (Array.isArray(value))
-    return `[\n${value.map((v) => next + compactJson(v, next)).join(",\n")}\n${indent}]`;
-  return `{\n${Object.entries(value as Record<string, unknown>)
-    .map(([k, v]) => `${next}${JSON.stringify(k)}: ${compactJson(v, next)}`)
-    .join(",\n")}\n${indent}}`;
-}
-
-/** Steps whose label is what was searched for, shown in quotes. */
-const QUOTED_STEPS = new Set([
-  "search_texts",
-  "search_images",
-  "zotero_search",
-  "zotero_find",
-  "web_works",
-  "web_authors",
-  "web_search",
-]);
-
-/** One search, reading or look of the research agent, as a line of its work. */
-function ToolStep({ trace }: { trace: ToolTrace }) {
-  const t = useT();
-  if (trace.tool === "condense")
-    return (
-      <div className="chat-tool-step is-condensed" data-testid="chat-tool-step">
-        <Archive size={12} aria-hidden />
-        <span>
-          {t("Resumió lo investigado para seguir con el contexto despejado")}
-        </span>
-        {trace.label && <small className="muted">{trace.label}</small>}
-      </div>
-    );
-  const Icon = trace.tool.startsWith("web_")
-    ? Globe
-    : trace.tool.startsWith("zotero_")
-      ? BookMarked
-      : trace.tool === "view"
-        ? Filter
-        : trace.tool === "look"
-          ? Eye
-          : trace.tool === "search_images"
-            ? ImageIcon
-            : trace.tool === "records"
-              ? SquareStack
-              : trace.tool === "read"
-                ? BookOpen
-                : Search;
-  const what =
-    trace.tool === "search_texts"
-      ? t("Buscó en los textos")
-      : trace.tool === "search_images"
-        ? t("Buscó imágenes")
-        : trace.tool === "read"
-          ? t("Leyó")
-          : trace.tool === "look"
-            ? t("Miró imágenes")
-            : trace.tool === "records"
-              ? t("Consultó fichas")
-              : trace.tool === "view"
-                ? t("Creó una vista")
-                : trace.tool === "zotero_search"
-                  ? t("Buscó en Zotero")
-                  : trace.tool === "zotero_find"
-                    ? t("Buscó dentro de las obras")
-                    : trace.tool === "zotero_read"
-                      ? t("Leyó en Zotero")
-                      : trace.tool === "zotero_item"
-                        ? t("Consultó obras de Zotero")
-                        : trace.tool === "zotero_collections"
-                          ? t("Miró las colecciones de Zotero")
-                          : trace.tool === "web_works"
-                            ? t("Buscó bibliografía en internet")
-                            : trace.tool === "web_authors"
-                              ? t("Buscó autores")
-                              : trace.tool === "web_work"
-                                ? t("Consultó obras en internet")
-                                : trace.tool === "web_read"
-                                  ? t("Leyó una página web")
-                                  : trace.tool === "web_search"
-                                    ? t("Buscó en la web")
-                                    : t("Herramienta");
-  return (
-    <div
-      className={`chat-tool-step${trace.error ? " is-failed" : ""}`}
-      data-testid="chat-tool-step"
-    >
-      <Icon size={12} aria-hidden />
-      <span>{what}</span>
-      {trace.tool === "look" && trace.refs ? (
-        <LookedAt refs={trace.refs} />
-      ) : (
-        trace.label && (
-          <span className="chat-tool-label">
-            {QUOTED_STEPS.has(trace.tool) ? `«${trace.label}»` : trace.label}
-          </span>
-        )
-      )}
-      {trace.error ? (
-        <small className="chat-tool-error">{trace.error}</small>
-      ) : (
-        trace.count !== undefined && (
-          <small className="muted">{trace.count.toLocaleString()}</small>
-        )
-      )}
-    </div>
-  );
-}
-
-/** An answer: its plan, Markdown, charts and the calculations it ran. */
-function AnswerBody({ text }: { text: string }) {
-  const t = useT();
-  const segments = parseChatSegments(text);
+/**
+ * An answer: its Markdown and charts. How it was worked out (the plan, the
+ * searches, the calculations, the notes) shows apart, in ChatActivity.
+ */
+const AnswerBody = memo(function AnswerBody({ text }: { text: string }) {
   return (
     <>
-      {segments.map((segment, i) =>
+      {parseChatSegments(text).map((segment, i) =>
         segment.kind === "chart" ? (
           <ChatChart key={i} spec={segment.spec} />
-        ) : segment.kind === "calc" ? (
-          <CalcCard key={i} code={segment.code} result={segment.result} />
-        ) : segment.kind === "plan" ? (
-          <PlanCard key={i} steps={segment.steps} revision={segment.revision} />
-        ) : segment.kind === "tool" ? (
-          <ToolStep key={i} trace={segment.trace} />
-        ) : segment.kind === "notes" ? (
-          <details key={i} className="chat-notes">
-            <summary>
-              <NotebookPen size={13} /> {t("Notas de investigación")}
-            </summary>
-            <ChatMarkdown text={segment.text} />
-          </details>
-        ) : (
+        ) : segment.kind === "md" ? (
           <ChatMarkdown key={i} text={segment.text} />
-        ),
+        ) : null,
       )}
     </>
   );
-}
+});
+/** Whether an answer has something to read yet, besides its steps. */
+const hasAnswer = (text: string) =>
+  parseChatSegments(text).some(
+    (segment) => segment.kind === "md" || segment.kind === "chart",
+  );
 
 function ChatChart({ spec }: { spec: ChartSpec }) {
   return (
@@ -1511,57 +1417,5 @@ function ChatChart({ spec }: { spec: ChartSpec }) {
         <BarList items={spec.items.slice(0, 40)} />
       )}
     </figure>
-  );
-}
-
-function CalcCard({
-  code,
-  result,
-}: {
-  code: string;
-  result: { ok: boolean; result?: string; error?: string; ms?: number } | null;
-}) {
-  const t = useT();
-  let pretty = result?.result ?? "";
-  try {
-    if (result?.ok && pretty) pretty = compactJson(JSON.parse(pretty));
-  } catch {
-    /* Shown as it came. */
-  }
-  if (pretty.length > 6000) pretty = pretty.slice(0, 6000) + "\n…";
-  return (
-    <details
-      className={`chat-calc ${result ? (result.ok ? "is-ok" : "is-failed") : "is-pending"}`}
-      data-testid="chat-calc"
-    >
-      <summary>
-        <Calculator size={14} />
-        <span>
-          {result
-            ? result.ok
-              ? t("Cálculo en el entorno aislado")
-              : t("El cálculo ha fallado")
-            : t("Calculando…")}
-        </span>
-        {result?.ms != null && <small>{formatNumber(result.ms, 0)} ms</small>}
-        <ChevronDown size={14} className="chat-calc-chevron" />
-      </summary>
-      <div className="chat-calc-body">
-        <span className="chat-calc-label">{t("Código")}</span>
-        <pre>
-          <code>{code}</code>
-        </pre>
-        {result && (
-          <>
-            <span className="chat-calc-label">
-              {t(result.ok ? "Resultado" : "Error")}
-            </span>
-            <pre>
-              <code>{result.ok ? pretty : t(result.error ?? "")}</code>
-            </pre>
-          </>
-        )}
-      </div>
-    </details>
   );
 }
