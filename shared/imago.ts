@@ -653,6 +653,10 @@ export type Commands = {
   /** Handled in the main process: numbered figures with captions, as PDF. */
   /** Saves a CSV the interface composed (a circulation, a table) where the researcher chooses. */
   saveCsv: { input: { fileName: string; text: string }; result: string | null };
+  /** Handled in the main process: a statistic's chart, saved where the researcher chooses. */
+  chartExport: { input: import("./chartExport").ChartExportInput; result: string | null };
+  /** Handled in the main process: a chart in the clipboard, at its size on paper. */
+  chartCopy: { input: { png: Uint8Array; dpi: number }; result: void };
   /** The facts of a methodology report for some databases, with the app's environment. */
   methodologyData: { input: { databaseIds: string[] }; result: import("./methodology").MethodologyData };
   /** Prints a methodology report (and saves its technical annex) where the researcher chooses. */
