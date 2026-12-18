@@ -483,7 +483,7 @@ export function applyEdits(table: ChartTable, edits: ChartEdits): ChartTable {
         );
         if (!touched) return v;
         const whole = base === "series" ? sum(values[from].map((r) => r[i])) : base[i];
-        return whole ? (values[from][s][i] ?? 0) / whole : v;
+        return whole ? Math.round(((values[from][s][i] ?? 0) / whole) * 1e4) / 1e4 : v;
       }),
     );
   return { ...table, values };

@@ -375,11 +375,17 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
       ticks = full ? [0, 0.25, 0.5, 0.75, 1] : chartTicks(peak),
       max = ticks[ticks.length - 1],
       axisW = chart.grid ? Math.max(...ticks.map((v) => measure(axisValue(v), small))) + fs * 0.6 : 0,
-      left = x0 + titleW + axisW,
       right = x1 - (column ? 0 : fs * 0.8),
-      slot = column ? (right - left) / count : count > 1 ? (right - left) / (count - 1) : right - left,
-      heads = items.map((e) => wrap(e.label, slot - small * 0.4, small, 3)),
-      fits = heads.every((h) => h.every((l) => !l.endsWith("…"))),
+      spread = (from: number) => (column ? (right - from) / count : count > 1 ? (right - from) / (count - 1) : right - from),
+      headsIn = (room: number) => items.map((e) => wrap(e.label, room - small * 0.4, small, 3)),
+      origin = x0 + titleW + axisW,
+      fits = headsIn(spread(origin)).every((h) => h.every((l) => !l.endsWith("…"))),
+      // A slanted first label reaches to the left of its own column.
+      half = column ? 1 / (2 * count) : 0,
+      reach = chart.ordinal || fits ? 0 : Math.min(measure(items[0].label, small), fs * 13) * 0.71 + 0.5,
+      left = Math.max(origin, reach ? Math.min((pad + reach - right * half) / (1 - half), x0 + (x1 - x0) * 0.25) : 0),
+      slot = spread(left),
+      heads = headsIn(slot),
       widest = Math.max(...items.map((e) => measure(e.label, small))),
       // Periods and intervals skip labels; categories are all written, slanted.
       thin = chart.ordinal && !fits,
@@ -401,7 +407,17 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
       }
     if (column) {
       const room = slot * 0.76,
-        w = Math.min(stacked ? room : room / groups, fs * 4.5);
+        w = Math.min(stacked ? room : room / groups, fs * 4.5),
+        // Every figure in one size, or none: a number wider than its column
+        // would run into the next one.
+        figure = Math.min(
+          small,
+          ...chart.series.flatMap((s) =>
+            s.values.map((v) => (v === null ? small : (small * (groups > 1 ? w : slot) * 1.02) / Math.max(1, measure(value(v), small)))),
+          ),
+        ),
+        figures = chart.labels && figure >= small * 0.6;
+      if (chart.labels && !figures && !stacked && !chart.ordinal) crowded = true;
       items.forEach((_, i) => {
         let at = 0;
         chart.series.forEach((s, k) => {
@@ -419,13 +435,7 @@ export function drawChart(chart: ResolvedChart, locale: string, measure: Measure
           const bx = x(i) - (w * groups) / 2 + w * k,
             gap = Math.min(1, w * 0.12);
           bar(bx + gap / 2, y(v), w - gap, Math.max(v > 0 ? 0.8 : 0, bottom - y(v)), s.color, true);
-          const shown = value(v);
-          // A number wider than its column would run into the next one.
-          if (chart.labels) {
-            const size = Math.min(small, (small * (groups > 1 ? w : slot) * 0.98) / Math.max(1, measure(shown, small)));
-            if (size >= small * 0.7) text(shown, bx + w / 2, y(v) - size * 0.35, { size, anchor: "middle" });
-            else if (!chart.ordinal) crowded = true;
-          }
+          if (figures) text(value(v), bx + w / 2, y(v) - figure * 0.35, { size: figure, anchor: "middle" });
         });
       });
     } else {

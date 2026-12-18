@@ -469,7 +469,7 @@ export function ChartExportDialog({
           {TYPES.filter((x) => types.includes(x.id)).map((x) => (
             <button key={x.id} type="button" aria-pressed={type === x.id} className={type === x.id ? "active" : ""} onClick={() => pickType(x.id)}>
               <x.icon size={17} />
-              {t(x.label)}
+              {t(x.label).replace(" %", "\u00a0%")}
             </button>
           ))}
         </div>
@@ -894,6 +894,7 @@ export function ChartExportDialog({
               </div>
             </div>
           </div>
+          {error && <p className="error chart-error">{t(error)}</p>}
           <footer className="chart-export-footer">
             <div className="chart-format">
               <select
@@ -933,7 +934,6 @@ export function ChartExportDialog({
                       : t("Idéntico a la vista previa, sin poder editarlo en Word.")}
               </p>
             </div>
-            {error && <p className="error">{t(error)}</p>}
             <Button disabled={busy || !chart.items.length || !chart.series.length} onClick={() => void copy()}>
               <Copy size={14} />
               {t(copied ? "Copiada" : "Copiar imagen")}
@@ -1082,8 +1082,11 @@ function Figure({
         }}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          else if (e.key === "Escape" && text !== null) {
+          if (e.key === "Enter") {
+            // The same key press would answer the notice that may open now.
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === "Escape" && text !== null) {
             // Leaves the figure as it was, and the window open.
             e.preventDefault();
             e.stopPropagation();

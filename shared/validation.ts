@@ -211,7 +211,8 @@ const resolvedChart = z
   })
   .strict();
 export const statSpec = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("frequency"), columnId: id, limit, chart, heritageLevel, includeParts, groupColumnId, count: z.enum(["records", "appearances"]).optional() }).strict(),
+  z.object({ kind: z.literal("frequency"), columnId: id, // More than a screen shows: an export can take them.
+      limit: z.number().int().min(2).max(200).optional(), chart, heritageLevel, includeParts, groupColumnId, count: z.enum(["records", "appearances"]).optional() }).strict(),
   z
     .object({
       kind: z.literal("crosstab"),
