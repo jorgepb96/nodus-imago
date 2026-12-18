@@ -34,6 +34,33 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.22.1",
+    date: "2026-12-18",
+    highlights: [
+      {
+        scope: "ai",
+        category: "fix",
+        es: "Si el proveedor corta una respuesta del chat a medias, Imago la vuelve a pedir sola, sin repetir los cálculos y búsquedas ya hechos.",
+        en: "If the provider cuts a chat answer short, Imago asks for it again by itself, without repeating the calculations and searches already done.",
+        fr: "Si le fournisseur interrompt une réponse du chat, Imago la redemande de lui-même, sans refaire les calculs et les recherches déjà effectués.",
+      },
+      {
+        scope: "ai",
+        category: "fix",
+        es: "Si una respuesta del chat falla o la detienes, las preguntas en cola esperan en lugar de lanzarse. Siguen solas cuando la reintentas y se completa.",
+        en: "If a chat answer fails or you stop it, the queued questions wait instead of being sent. They go on by themselves once you retry it and it finishes.",
+        fr: "Si une réponse du chat échoue ou si vous l’arrêtez, les questions en file attendent au lieu d’être envoyées. Elles reprennent d’elles-mêmes une fois la réponse relancée et terminée.",
+      },
+      {
+        scope: "ai",
+        category: "fix",
+        es: "El botón «Reintentar» del chat ya no sale pegado al texto del error.",
+        en: "The chat's Retry button no longer sits against the error text.",
+        fr: "Le bouton « Réessayer » du chat n’est plus collé au texte de l’erreur.",
+      },
+    ],
+  },
+  {
     version: "0.22.0",
     date: "2026-12-18",
     highlights: [

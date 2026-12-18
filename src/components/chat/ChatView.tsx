@@ -519,6 +519,9 @@ export function ChatView({
         if (chat && activeRef.current === id) setMessages(chat.messages);
       }
     } finally {
+      // Before the run ends: that is what lets the next question start.
+      if (outcome === "completed") chatQueue.release(id);
+      else chatQueue.hold(id, outcome === "failed");
       endRun(id);
     }
     await refreshList();

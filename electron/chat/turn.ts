@@ -6,7 +6,8 @@
 // the chairman weighs their answers into one. The conversation is saved also
 // when the user has moved to another chat.
 import { randomUUID as uuid } from "node:crypto";
-import type { ApiProviders } from "../ai/apiProviders";
+import { setTimeout as sleep } from "node:timers/promises";
+import { StreamCut, type ApiProviders } from "../ai/apiProviders";
 import {
   CALC_ROUNDS,
   buildChatContext,
@@ -99,6 +100,8 @@ type AgentInput = {
   web: WebTools | null;
 };
 
+/** Waits before asking again for an answer that broke off, in milliseconds. */
+const CUT_RETRIES = [1000, 3000];
 /** Where a calculation or tool block begins. */
 const STEP_START = /```(?:calc|tool)[^\S\n]*\n/;
 type ApiMessage = { role: "user" | "assistant"; content: unknown; digest?: string };
@@ -178,7 +181,7 @@ export class ChatRunner {
       // Each round thinks again: its thinking follows the previous one's.
       if (reasoning) reasoning += "\n\n";
       const thoughtBefore = reasoning;
-      const stream = (messages: ApiMessage[]) =>
+      const ask = (messages: ApiMessage[]) =>
         this.providers.chatStream(
           {
             choice,
@@ -199,6 +202,22 @@ export class ChatRunner {
             input.onReasoning(reasoning.trim());
           },
         );
+      // An answer that breaks off is asked for again from this round: what was
+      // already worked out stays, and only its half-written text is dropped.
+      const stream = async (messages: ApiMessage[]) => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await ask(messages);
+          } catch (error) {
+            if (signal.aborted || !(error instanceof StreamCut) || attempt >= CUT_RETRIES.length) throw error;
+            await sleep(CUT_RETRIES[attempt], undefined, { signal });
+            live = "";
+            reasoning = thoughtBefore;
+            input.onText(content);
+            input.onReasoning(reasoning.trim());
+          }
+        }
+      };
       let text: string;
       try {
         text = await stream(api);

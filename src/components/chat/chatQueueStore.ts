@@ -27,6 +27,8 @@ export type QueuedTurn = { id: string; content: string; settings: ChatTurnSettin
 type QueueState = {
   items: QueuedTurn[];
   paused: boolean;
+  /** Paused because the answer before it failed: it goes on once that one is repeated. */
+  held?: boolean;
   editingId: string | null;
   deletingId: string | null;
   draggingId: string | null;
@@ -36,6 +38,7 @@ const empty: QueueState = { items: [], paused: false, editingId: null, deletingI
 const states = new Map<string, QueueState>();
 const listeners = new Set<() => void>();
 const running = new Set<string>();
+export const QUEUE_HELD = "La respuesta anterior ha fallado. La cola seguirá cuando la reintentes o la reanudes.";
 const storageKey = (key: string) => `imago.chatQueue.v1:${key}`;
 
 export const chatQueue = {
@@ -62,6 +65,8 @@ export const chatQueue = {
   },
   change(key: string, patch: Partial<QueueState>) {
     const next = { ...this.get(key), ...patch };
+    // Pausing or resuming by hand is the user's decision, no longer a wait.
+    if (patch.paused !== undefined) next.held = patch.held ?? false;
     states.set(key, next);
     try {
       if (next.items.length) localStorage.setItem(storageKey(key), JSON.stringify({ items: next.items, paused: next.paused }));
@@ -72,7 +77,17 @@ export const chatQueue = {
     for (const listener of [...listeners]) listener();
   },
   add(key: string, item: QueuedTurn) {
-    this.change(key, { items: [...this.get(key).items, structuredClone(item)] });
+    const { items } = this.get(key);
+    // A pause ends with the questions it held: a new queue starts running.
+    this.change(key, { items: [...items, structuredClone(item)], ...(items.length ? {} : { paused: false, error: "" }) });
+  },
+  /** The answer before the queue did not finish: what waits does not run on its own. */
+  hold(key: string, failed: boolean) {
+    if (this.get(key).items.length) this.change(key, { paused: true, held: true, error: failed ? QUEUE_HELD : "" });
+  },
+  /** That answer was repeated and finished: the queue goes on. */
+  release(key: string) {
+    if (this.get(key).held) this.change(key, { paused: false, error: "" });
   },
   save(key: string, id: string, content: string) {
     this.change(key, { items: this.get(key).items.map((item) => (item.id === id ? { ...item, content } : item)), editingId: null });
@@ -108,8 +123,9 @@ export const chatQueue = {
         const [item, ...rest] = state.items;
         this.change(key, { items: rest, error: "" });
         try {
-          if ((await execute(item)) !== "completed") {
-            this.change(key, { paused: true });
+          const outcome = await execute(item);
+          if (outcome !== "completed") {
+            this.hold(key, outcome === "failed");
             break;
           }
         } catch (error) {
