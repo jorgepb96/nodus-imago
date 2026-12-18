@@ -121,6 +121,7 @@ With **Keep the light and detail** enabled, colourising takes the colour from th
 - **Clean and link** catalogue data. Unify values written in different ways, link people, places and subjects to Wikidata (with Getty identifiers) and Iconclass, and complete empty fields from similar images.
 - **Cite and publish** with Chicago, ISO 690 or APA citations, PDF plates with numbered figures and W3C Web Annotations.
 - **Document your method** in a PDF report in the interface language. It includes the data and its fingerprint, vocabularies, models with their revisions and instructions, review and correction records, agreement trials, thresholds, saved views and statistics, with charts and an optional JSON annex.
+- **Export charts** from Statistics to Word as charts you can still edit there, or to SVG, PDF, PNG, JPG, TIFF, Excel and CSV. Choose the type of chart, what it shows, its texts and its colours with the result in view. A figure corrected by hand changes only the export.
 - **Export catalogue data** as CSV, JSON or XLSX. Full `.imago` backups can be scheduled and encrypted, and preserve tags, pending suggestions, annotations and heritage marks with their positions.
 - **Learn in the app** with guided tutorials that walk you through each task.
 

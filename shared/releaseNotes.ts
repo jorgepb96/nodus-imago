@@ -34,6 +34,47 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.21.0",
+    date: "2026-12-18",
+    highlights: [
+      {
+        scope: "analysis",
+        category: "new",
+        es: "Exporta los gráficos de Estadísticas a Word como gráficos que se pueden seguir editando allí, o a SVG, PDF, PNG, JPG, TIFF, Excel y CSV. «Exportar gráfico» abre un editor con vista previa: eliges entre trece tipos de gráfico (los que encajan con cada estadística), las medidas por registro o por grupo, cuántos elementos aparecen y en qué orden, los textos, el tamaño y la letra, y cada color.",
+        en: "Export the charts in Statistics to Word as charts you can still edit there, or to SVG, PDF, PNG, JPG, TIFF, Excel and CSV. “Export chart” opens an editor with a preview: choose among thirteen types of chart (those that suit each statistic), the measures by record or by group, how many items appear and in what order, the texts, the size and typeface, and every colour.",
+        fr: "Exportez les graphiques de Statistiques vers Word sous forme de graphiques encore modifiables, ou en SVG, PDF, PNG, JPG, TIFF, Excel et CSV. « Exporter le graphique » ouvre un éditeur avec aperçu : choisissez parmi treize types de graphique (ceux qui conviennent à chaque statistique), les mesures par fiche ou par groupe, le nombre d’éléments et leur ordre, les textes, la taille et la police, et chaque couleur.",
+      },
+      {
+        scope: "analysis",
+        category: "new",
+        es: "Corrige una cifra a mano antes de exportar un gráfico: Imago avisa la primera vez, marca lo cambiado, recalcula los porcentajes y puede indicarlo al pie. El cambio solo afecta a esa exportación, nunca a la base de datos.",
+        en: "Correct a figure by hand before exporting a chart: Imago warns you the first time, marks what changed, recalculates the percentages and can say so in a note. The change affects only that export, never the database.",
+        fr: "Corrigez un chiffre à la main avant d’exporter un graphique : Imago vous avertit la première fois, signale ce qui a changé, recalcule les pourcentages et peut l’indiquer en note. La modification ne concerne que cette exportation, jamais la base de données.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "El servidor MCP trabaja ya con documentos y con casi todo Imago: adjuntar, leer y buscar en documentos, importar y exportar datos, estadísticas guardadas, patrimonio, etiquetas visuales, tableros, «Antes y ahora» y la cola de tareas. Si ya diste permiso de escritura a un programa, ahora también puede adjuntar y leer archivos compatibles de este ordenador indicando su ruta y crear archivos de exportación; puedes volver a solo lectura en Ajustes.",
+        en: "The MCP server now works with documents and with almost all of Imago: attaching, reading and searching documents, importing and exporting data, saved statistics, heritage, visual tags, boards, “Then and now” and the task queue. If you already gave a program write access, it can now also attach and read supported files on this computer by their path and create export files; you can go back to read only in Settings.",
+        fr: "Le serveur MCP travaille désormais avec les documents et avec presque tout Imago : joindre, lire et rechercher dans des documents, importer et exporter des données, statistiques enregistrées, patrimoine, étiquettes visuelles, tableaux, « Avant et maintenant » et file des tâches. Si vous avez déjà donné l’accès en écriture à un programme, il peut aussi joindre et lire des fichiers compatibles de cet ordinateur par leur chemin et créer des fichiers d’exportation ; vous pouvez revenir à la lecture seule dans les Réglages.",
+      },
+      {
+        scope: "analysis",
+        category: "fix",
+        es: "El nombre automático de una estadística sigue a la propiedad elegida. Los nombres que escribes tú no cambian.",
+        en: "The automatic name of a statistic follows the property chosen. Names you write yourself do not change.",
+        fr: "Le nom automatique d’une statistique suit la propriété choisie. Les noms que vous écrivez ne changent pas.",
+      },
+      {
+        scope: "compare",
+        category: "fix",
+        es: "En «Antes y ahora», el nombre automático de una composición se actualiza al cambiar, quitar o sustituir su imagen de referencia.",
+        en: "In “Then and now”, the automatic name of a composition is updated when its reference image changes, is removed or is replaced.",
+        fr: "Dans « Avant et maintenant », le nom automatique d’une composition se met à jour quand son image de référence change, est retirée ou remplacée.",
+      },
+    ],
+  },
+  {
     version: "0.20.2",
     date: "2026-12-18",
     highlights: [
