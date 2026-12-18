@@ -4,6 +4,7 @@ import type { WebSearchRuntime } from "../shared/websearch";
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   nativeImage,
@@ -49,6 +50,8 @@ import {
 import { HeritageFinder } from "./heritage/finder";
 
 import { platesHtml } from "./export/plates";
+import { chartFile, chartPdf } from "./export/chartFile";
+import type { ChartExportInput } from "../shared/chartExport";
 import { metres } from "../shared/viewpoints";
 import { Gazetteer } from "./geo/gazetteer";
 import { isCommonsImageRequest, isMapTileRequest } from "./geo/mapRequests";
@@ -1105,6 +1108,26 @@ app.whenReady().then(async () => {
         if (target.canceled || !target.filePath) return null;
         // With a byte-order mark, so spreadsheets read accents correctly.
         await fs.writeFile(target.filePath, "\ufeff" + data.text, "utf8");
+        return target.filePath;
+      }
+      if (command === "chartCopy") {
+        const data = safe as { png: Uint8Array; dpi: number };
+        // With its scale, so what is pasted measures what it should on paper.
+        const image = nativeImage.createFromBuffer(Buffer.from(data.png), { scaleFactor: data.dpi / 72 });
+        if (image.isEmpty()) throw new Error("No se pudo copiar el gráfico.");
+        clipboard.writeImage(image);
+        return;
+      }
+      if (command === "chartExport") {
+        const data = safe as ChartExportInput;
+        const ext = { docx: "docx", svg: "svg", png: "png", jpeg: "jpg", tiff: "tif", pdf: "pdf", xlsx: "xlsx" }[data.format];
+        const label = { docx: "Word", svg: "SVG", png: "PNG", jpeg: "JPEG", tiff: "TIFF", pdf: "PDF", xlsx: "Excel" }[data.format];
+        const target = await dialog.showSaveDialog(window, {
+          defaultPath: path.join(app.getPath("documents"), `${data.fileName.replace(/[\\/:*?"<>|]/g, "-")}.${ext}`),
+          filters: [{ name: label, extensions: data.format === "jpeg" ? ["jpg", "jpeg"] : data.format === "tiff" ? ["tif", "tiff"] : [ext] }],
+        });
+        if (target.canceled || !target.filePath) return null;
+        await fs.writeFile(target.filePath, data.format === "pdf" ? await chartPdf(data) : await chartFile(data));
         return target.filePath;
       }
       if (command === "methodologyData") {
