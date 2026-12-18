@@ -10,6 +10,7 @@ import { LANGUAGES } from "./language";
 import { CHAT_EFFORTS } from "./chatReasoning";
 import { API_PARALLEL_MAX, API_PARALLEL_MIN } from "./apiParallel";
 import { CHAT_PROMPT_NAME_LIMIT, CHAT_PROMPT_TEXT_LIMIT } from "./chat";
+import { CHART_TYPES } from "./chartExport";
 import type { PropertyFilterGroup, PropertyFilterOp } from "./imago";
 const id = z.string().min(1).max(200);
 const authorityLink = z
@@ -177,8 +178,41 @@ const heritageLevel = z.enum(["element", "type", "group"]).optional();
 const includeParts = z.boolean().optional();
 /** Statistics: the property that gathers records into groups, counted besides the records. */
 const groupColumnId = id.optional();
+const chartText = z.string().max(5000),
+  chartColor = z.string().regex(/^#[0-9a-f]{6}$/i);
+/** A chart ready to draw (shared/chartExport.ts), as it reaches the export. */
+const resolvedChart = z
+  .object({
+    type: z.enum(CHART_TYPES),
+    unit: z.enum(["count", "percent", "number"]),
+    diverging: z.boolean(),
+    ordinal: z.boolean(),
+    items: z.array(z.object({ key: chartText, label: chartText }).strict()).max(2000),
+    itemsName: chartText,
+    series: z
+      .array(z.object({ key: chartText, label: chartText, color: chartColor, values: z.array(z.number().nullable()).max(2000) }).strict())
+      .max(200),
+    itemColors: z.array(chartColor).max(2000).nullable(),
+    ramp: z.array(chartColor).length(7),
+    title: chartText,
+    subtitle: chartText,
+    note: chartText,
+    itemsTitle: chartText,
+    valuesTitle: chartText,
+    legend: z.enum(["none", "top", "bottom", "right"]),
+    labels: z.boolean(),
+    grid: z.boolean(),
+    decimals: z.number().int().min(0).max(4),
+    font: z.string().min(1).max(100),
+    fontSize: z.number().min(4).max(40),
+    width: z.number().min(3).max(60),
+    height: z.number().min(3).max(60).nullable(),
+    transparent: z.boolean(),
+  })
+  .strict();
 export const statSpec = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("frequency"), columnId: id, limit, chart, heritageLevel, includeParts, groupColumnId, count: z.enum(["records", "appearances"]).optional() }).strict(),
+  z.object({ kind: z.literal("frequency"), columnId: id, // More than a screen shows: an export can take them.
+      limit: z.number().int().min(2).max(200).optional(), chart, heritageLevel, includeParts, groupColumnId, count: z.enum(["records", "appearances"]).optional() }).strict(),
   z
     .object({
       kind: z.literal("crosstab"),
@@ -757,6 +791,22 @@ export const schemas: Record<string, z.ZodTypeAny> = {
   tropyImport: z.undefined(),
   iiifImport: z.object({ url: z.string().url().max(2000).refine((u) => u.startsWith("https://")), perCanvas: z.boolean() }).strict(),
   saveCsv: z.object({ fileName: z.string().trim().min(1).max(200), text: z.string().max(20_000_000) }).strict(),
+  chartExport: z
+    .object({
+      format: z.enum(["docx", "svg", "png", "jpeg", "tiff", "pdf", "xlsx"]),
+      fileName: z.string().trim().min(1).max(200),
+      svg: z.string().min(1).max(20_000_000),
+      /** The drawing at the chosen resolution; only the formats that carry pixels need it. */
+      png: z.instanceof(Uint8Array).nullable(),
+      dpi: z.number().int().min(72).max(1200),
+      width: z.number().positive().max(100),
+      height: z.number().positive().max(300),
+      native: z.boolean(),
+      sheet: z.string().regex(/^[^[\]:*?/\\']{1,31}$/),
+      chart: resolvedChart,
+    })
+    .strict(),
+  chartCopy: z.object({ png: z.instanceof(Uint8Array), dpi: z.number().int().min(72).max(1200) }).strict(),
   methodologyData: z.object({ databaseIds: z.array(id).min(1).max(100) }).strict(),
   methodologyPdf: z
     .object({
