@@ -27,6 +27,7 @@ import { ApiProviders } from "./ai/apiProviders";
 import { ChatRunner } from "./chat/turn";
 import { runCalc, sandboxScript } from "./chat/sandbox";
 import { McpHost } from "./mcp/server";
+import { MCP_DESKTOP_COMMANDS } from "./mcp/kit";
 import { McpTunnel } from "./mcp/tunnel";
 import { isMcpTunnelDiagnosticsUrl } from "../shared/mcpTunnel";
 import { commonsError, commonsQuery, parseCommons, type CommonsPhoto } from "../shared/commons";
@@ -110,6 +111,7 @@ let chats: ChatRunner | undefined;
 let mcp: McpHost | undefined;
 let tunnel: McpTunnel | undefined;
 let restorationAbort: AbortController | null = null;
+let mcpRestoring = false;
 /** Prepared image files by «id/variant?revision», so repeat loads skip the worker. */
 const assetPaths = new Map<string, string>();
 const pending = new Map<
@@ -632,6 +634,21 @@ app.whenReady().then(async () => {
           return providers.list(provider, settings.apiProfiles, settings.remoteEnabled, AbortSignal.timeout(35_000));
         },
       },
+      // Commands answered here, from a closed list: none touches keys, settings or backups.
+      desktop: async (command, input, saveTo) => {
+        if (closing) throw new Error("Imago se está cerrando.");
+        if (!MCP_DESKTOP_COMMANDS.includes(command)) throw new Error("Operación no disponible desde el MCP.");
+        if (command === "platesExport" && !saveTo) throw new Error("Falta el archivo de destino.");
+        // The window's restoration and this one share a single slot: the user's is never cut short.
+        if (command !== "restorationRun") return perform(window as BrowserWindow, command, validateCommand(command, input), saveTo);
+        if (restorationAbort || mcpRestoring) throw new Error("Imago ya está restaurando una imagen: espera a que termine.");
+        mcpRestoring = true;
+        try {
+          return await perform(window as BrowserWindow, command, validateCommand(command, input));
+        } finally {
+          mcpRestoring = false;
+        }
+      },
     },
     onStatus: () => window?.webContents.send("imago:changed", "mcp"),
   });
@@ -683,7 +700,10 @@ app.whenReady().then(async () => {
         event.senderFrame !== window.webContents.mainFrame
       )
         throw new Error("Origen IPC no autorizado.");
-      const safe = validateCommand(command, input);
+      return perform(window, command, validateCommand(command, input));
+  };
+  /** A checked command. «saveTo» is the file an MCP tool names where the window would show a save dialog. */
+  const perform = async (window: BrowserWindow, command: string, safe: unknown, saveTo?: string) => {
       if (command === "latestCitation") {
         const response = await fetch("https://zenodo.org/api/records/24290615/versions/latest", {
           headers: { Accept: "application/json" },
@@ -1154,7 +1174,7 @@ app.whenReady().then(async () => {
       }
       if (command === "platesExport") {
         const data = safe as { rowIds: string[]; template: string; title: string; label: string; listTitle: string; start: number };
-        const target = await dialog.showSaveDialog(window, {
+        const target = saveTo ? { canceled: false, filePath: saveTo } : await dialog.showSaveDialog(window, {
           defaultPath: path.join(app.getPath("documents"), (data.title || "Laminas").replace(/[\\/:*?"<>|]/g, "-") + ".pdf"),
           filters: [{ name: "PDF", extensions: ["pdf"] }],
         });
@@ -1166,7 +1186,7 @@ app.whenReady().then(async () => {
         try {
           await printer.loadFile(page);
           const pdf = await printer.webContents.printToPDF({ pageSize: "A4", printBackground: false, preferCSSPageSize: true });
-          await fs.writeFile(target.filePath, pdf);
+          await fs.writeFile(target.filePath, pdf, saveTo ? { flag: "wx" } : {});
         } finally {
           printer.destroy();
           await fs.rm(prepared.folder, { recursive: true, force: true });

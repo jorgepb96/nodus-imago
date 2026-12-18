@@ -165,6 +165,10 @@ export function mcpCellValue(
       if (images.length) return images.map((image) => ({ imageId: image.id, fileName: image.fileName }));
       return (row.attachments?.[column.id] ?? []).map((a) => ({ imageId: a.id, fileName: a.fileName }));
     }
+    case "documents":
+      return (row.documents ?? [])
+        .filter((document) => document.columnId === column.id)
+        .map((document) => ({ documentId: document.id, fileName: document.fileName, state: document.state, pages: document.pages }));
     case "button":
       return decodeDatabaseButton(raw).clicks;
     default:
