@@ -20,6 +20,10 @@ on:
         description: Published release tag (vX.Y.Z or vX.Y.Z-beta.N)
         required: true
         type: string
+      pr_validated:
+        description: A pull request's CI, Intel included, already passed on exactly these files
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,25 +51,28 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.event.release.tag_name }}
-      # The application comes from the tag. The stapling retry comes from this
-      # workflow's commit and stays out of the bundle, so a tooling fix can
-      # also rebuild a tag published before it.
-      - name: Checkout this workflow's macOS build tooling
+      # The application comes from the tag. The stapling retry and the install
+      # action come from this workflow's commit and stay out of the bundle, so
+      # a tooling fix can also rebuild a tag published before it.
+      - name: Checkout this workflow's build tooling
         uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           path: .release-tools
           sparse-checkout: |
             scripts/macos-stapler-retry.cjs
+            .github/actions/install-dependencies/action.yml
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Apply this workflow's macOS build tooling
+      - name: Apply this workflow's build tooling
         shell: bash
         run: |
           cp .release-tools/scripts/macos-stapler-retry.cjs scripts/
+          mkdir -p .github/actions/install-dependencies
+          cp .release-tools/.github/actions/install-dependencies/action.yml .github/actions/install-dependencies/
           rm -rf .release-tools
       - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
+        with: { node-version: 24 }
       - name: Validate the tag and the published release
         id: release
         shell: bash
@@ -89,21 +96,9 @@ jobs:
             echo "Intel is already in $IMAGO_RELEASE_TAG"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-      # A native module without a prebuilt binary is compiled by node-gyp,
-      # which needs distutils: better-sqlite3's git checkout prepares sqlite3
-      # with an old node-gyp, and the runner's newest Python has no distutils.
-      # Give node-gyp a Python with setuptools, which provides it.
       - if: steps.release.outputs.skip != 'true'
-        uses: actions/setup-python@v6
-        id: gyp-python
-        with: { python-version: "3.12" }
-      - if: steps.release.outputs.skip != 'true'
-        shell: bash
-        run: |
-          python -m pip install --disable-pip-version-check setuptools
-          echo "npm_config_python=${{ steps.gyp-python.outputs.python-path }}" >> "$GITHUB_ENV"
-      - if: steps.release.outputs.skip != 'true'
-        run: npm ci
+        uses: ./.github/actions/install-dependencies
+        with: { os: macos-15-intel }
       # Only the renderer/main build is needed before packaging. The source
       # checks and the real CPU inference audit run after the signed package
       # has been validated: launching the unsigned audit build first left the
@@ -178,9 +173,14 @@ jobs:
       - name: Validate the installed package
         if: steps.release.outputs.skip != 'true'
         run: node scripts/packaged-e2e.mjs
-      - if: steps.release.outputs.skip != 'true'
+        env:
+          IMAGO_PACKAGED_SMOKE: "1"
+      # The release says whether a pull request's CI, which includes Intel,
+      # already passed on these exact files. If not, or when started any other
+      # way, the source checks run here.
+      - if: steps.release.outputs.skip != 'true' && !inputs.pr_validated
         run: npm run verify
-      - if: steps.release.outputs.skip != 'true'
+      - if: steps.release.outputs.skip != 'true' && !inputs.pr_validated
         run: npm run test:desktop:all
       # The release's quality gate leaves Intel out, so the real CPU
       # inference audit from CI runs here, on a clean profile, against the

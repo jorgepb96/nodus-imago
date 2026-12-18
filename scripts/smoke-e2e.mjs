@@ -1,7 +1,7 @@
 // A quick check of an installed package that shares its files with another
 // package already exercised in full: it starts, its window and worker answer,
-// and SQLite with its text search works. Pull requests run it on the extra
-// package formats (ZIP, DEB, RPM); releases run the whole suite on all of them.
+// and SQLite with its text search works. Pull requests and releases run it on
+// the extra package formats (ZIP, DEB, RPM).
 import fs from "node:fs/promises";
 import path from "node:path";
 import assert from "node:assert/strict";
