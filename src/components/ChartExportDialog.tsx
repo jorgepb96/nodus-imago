@@ -28,6 +28,7 @@ import {
   applyEdits,
   canFold,
   canFoldSeries,
+  canHighlight,
   canShowEmpty,
   chartRows,
   chartTable,
@@ -35,6 +36,8 @@ import {
   chartValue,
   editKey,
   EMPTY,
+  HIGH,
+  LOW,
   MAX_SERIES,
   MAX_SLICES,
   MEASURE_PREFIX,
@@ -265,8 +268,8 @@ export function ChartExportDialog({
     const kept = Object.fromEntries(
       Object.entries(options).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base[k as keyof ChartOptions])),
     );
-    const timer = setTimeout(() => writeChartPrefs(statistic.id, signature, { ...kept, ...look(options) }, settings), 300);
-    return () => clearTimeout(timer);
+    // At once: closing the window right after a change must not lose it.
+    writeChartPrefs(statistic.id, signature, { ...kept, ...look(options) }, settings);
   }, [options, settings, base, signature, statistic.id]);
 
   const context = { t, name, spec, swap: options.swap, multiSeries: source.multiSeries, number: formatNumber };
@@ -694,10 +697,23 @@ export function ChartExportDialog({
 
   const colours: { key: string; label: string; color: string }[] =
     type === "heatmap"
-      ? []
-      : chart.itemColors
-        ? chart.items.map((e, i) => ({ key: e.key, label: e.label, color: chart.itemColors![i] }))
+      ? [
+          { key: HIGH, label: t(chart.diverging ? "Más de lo esperado" : "Valores más altos"), color: chart.ramp[6] },
+          ...(chart.diverging ? [{ key: LOW, label: t("Menos de lo esperado"), color: chart.ramp[0] }] : []),
+        ]
+      : type === "pie" || type === "donut"
+        ? chart.items.map((e, i) => ({ key: e.key, label: e.label, color: chart.itemColors?.[i] ?? "#000000" }))
         : chart.series.map((s) => ({ key: (table.series ? SERIES_PREFIX : MEASURE_PREFIX) + s.key, label: s.label, color: s.color }));
+  const swatches = (list: typeof colours) => (
+    <div className="chart-colours">
+      {list.map((c) => (
+        <label key={c.key}>
+          <input type="color" value={c.color} onChange={(e) => set({ colors: { ...options.colors, [c.key]: e.target.value } })} />
+          <span>{c.label}</span>
+        </label>
+      ))}
+    </div>
+  );
   const appearance = (
     <>
       <section>
@@ -761,17 +777,22 @@ export function ChartExportDialog({
           ))}
         </div>
         {!!colours.length && (
+          <div role="group" aria-label={t("Elegir cada color")}>
+            <p className="hint">{t("Elegir cada color")}</p>
+            {swatches(colours)}
+          </div>
+        )}
+        {canHighlight(table, effective) && !!chart.series.length && (
           <details className="chart-more">
-            <summary>{t("Elegir cada color")}</summary>
-            <div className="chart-colours">
-              {colours.map((c) => (
-                <label key={c.key}>
-                  <input type="color" value={c.color} onChange={(e) => set({ colors: { ...options.colors, [c.key]: e.target.value } })} />
-                  <span>{c.label}</span>
-                </label>
-              ))}
-            </div>
+            <summary>{t("Destacar elementos con otro color")}</summary>
+            {swatches(chart.items.map((e, i) => ({ key: e.key, label: e.label, color: chart.itemColors?.[i] ?? chart.series[0].color })))}
           </details>
+        )}
+        {Object.keys(options.colors).length > 0 && (
+          <Button onClick={() => set({ colors: {} })}>
+            <Undo2 size={14} />
+            {t("Volver a los colores de la paleta")}
+          </Button>
         )}
       </section>
       <section>
@@ -796,7 +817,7 @@ export function ChartExportDialog({
   const data = (
     <>
       <p className="hint">
-        {t("Corrige aquí una cifra solo para esta exportación: la base de datos no cambia. Al corregir un recuento se recalcula su porcentaje; las medidas por grupo se corrigen aparte.")}
+        {t("Corrige aquí una cifra solo para esta exportación: la base de datos no cambia. Al corregir un recuento se recalculan los porcentajes; las medidas por grupo se corrigen aparte.")}
       </p>
       <div className="chart-data">
         <table>
