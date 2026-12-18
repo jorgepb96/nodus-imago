@@ -682,7 +682,7 @@ export function sseData(event: string): string | null {
 export function streamDelta(
   provider: "anthropic" | "openai",
   data: string,
-): { text: string; reasoning?: string; done: boolean; error?: string; stop?: string } {
+): { text: string; reasoning?: string; done: boolean; error?: string; refused?: boolean; stop?: string } {
   if (data === "[DONE]") return { text: "", done: true };
   let json: any;
   try {
@@ -690,7 +690,10 @@ export function streamDelta(
   } catch {
     return { text: "", done: false };
   }
-  if (json?.error) return { text: "", done: true, error: String(json.error.message ?? json.error) };
+  if (json?.error) {
+    const refused = [json.error.code, json.error.status, json.error.type].some((value) => /^(?:400|401|402|403|404|413|422)$|invalid|authentication|permission|not_found|billing|quota|policy|moderation|context_length|too_large/i.test(String(value ?? "")));
+    return { text: "", done: true, error: String(json.error.message ?? json.error), ...(refused ? { refused } : {}) };
+  }
   if (provider === "anthropic") {
     if (json.type === "content_block_delta" && json.delta?.type === "text_delta")
       return { text: String(json.delta.text ?? ""), done: false };

@@ -2141,6 +2141,7 @@ export const fr: Record<string, string> = {
   "Prompts guardados": "Prompts enregistrés",
   "Razonamiento": "Raisonnement",
   "Reanudar cola": "Reprendre la file",
+  "La respuesta anterior ha fallado. La cola seguirá cuando la reintentes o la reanudes.": "La réponse précédente a échoué. La file reprendra quand vous la relancerez ou reprendrez la file.",
   "Se eliminará esta petición de la cola.": "Cette demande sera retirée de la file.",
   "System prompt": "Prompt système",
   "System prompts": "Prompts système",
