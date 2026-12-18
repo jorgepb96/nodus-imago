@@ -9,6 +9,7 @@ import {
   ClipboardCopy,
   Grid3x3,
   Hash,
+  ImageDown,
   Plus,
   Save,
   Sigma,
@@ -27,6 +28,8 @@ import {
 import type { ColumnPrefs } from "../columnPrefs";
 import { formatNumber, uiLocale, useT } from "../i18n";
 import { BarList, ColumnChart, Heatmap, LineChart } from "./charts";
+import { ChartExportDialog, type ChartExportSource } from "./ChartExportDialog";
+import { forgetChartPrefs } from "../chartExportPrefs";
 import { CriteriaSelect } from "./CriteriaSelect";
 import type { Perform } from "./Properties";
 import { Button, Empty, Modal, Spinner } from "./ui";
@@ -123,6 +126,7 @@ export function StatisticsView({
     [error, setError] = useState<string | null>(null),
     [confirmDelete, setConfirmDelete] = useState(false),
     [copied, setCopied] = useState(false),
+    [exporting, setExporting] = useState<ChartExportSource | null>(null),
     [unit, setUnit] = useState<Unit>("records"),
     /** The property detected as the one that gathers the records. */
     [detected, setDetected] = useState<string | null>(null);
@@ -362,6 +366,27 @@ export function StatisticsView({
             {draft.id && (
               <Button disabled={!spec} onClick={() => save(true)}>
                 {t("Guardar como nueva")}
+              </Button>
+            )}
+            {spec && (
+              <Button
+                disabled={!table?.rows.length || loading}
+                data-testid="stats-export"
+                onClick={() => {
+                  const by = spec.kind === "trend" ? columns.find((c) => c.id === spec.seriesColumnId) : undefined;
+                  setExporting({
+                    statistic: { id: draft.id, name: draft.name },
+                    spec,
+                    result: result!,
+                    search,
+                    unit: result!.grouping ? unit : "records",
+                    name,
+                    multiSeries: !!by && (MULTI_TYPES.includes(by.type) || by.type === "relation" || isHeritageColumn(by)),
+                  });
+                }}
+              >
+                <ImageDown size={14} />
+                {t("Exportar gráfico")}
               </Button>
             )}
             {draft.id && (
@@ -651,6 +676,13 @@ export function StatisticsView({
           </div>
         )}
       </section>
+      {exporting && (
+        <ChartExportDialog
+          source={exporting}
+          onClose={() => setExporting(null)}
+          onDone={(message) => void perform(async () => {}, message)}
+        />
+      )}
       {confirmDelete && draft.id && (
         <Modal icon={Trash2} title={t("Eliminar estadística")} onClose={() => setConfirmDelete(false)}>
           <div className="modal-body">
@@ -664,6 +696,7 @@ export function StatisticsView({
               onClick={() =>
                 void perform(async () => {
                   await api.call("statisticDelete", { id: draft.id! });
+                  forgetChartPrefs(draft.id!);
                   setConfirmDelete(false);
                   const list = await load();
                   setSaved(list);
