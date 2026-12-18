@@ -79,7 +79,8 @@ tests and packages the app on macOS (Apple silicon and Intel), Windows, and
 Linux (x64 and ARM64), and runs real CPU inference on each. Its final `test`
 job is the single required check: it passes only when every platform passed
 and the repository automation tests (CLA and PR checks) pass. A merge into
-`main` does not run CI again; a release runs it as its quality gate.
+`main` does not run CI again; a release runs it as its quality gate only when
+no pull request already validated exactly the same files.
 
 ## Publishing releases
 
@@ -95,11 +96,12 @@ To publish a version:
 1. Update the version in `package.json` and `package-lock.json` and add its
    notes, through a pull request.
 2. After it merges, **Release on version bump** tags the merged commit
-   (`vX.Y.Z`) and starts the **Stable release** workflow. It runs the CI on
-   the tagged commit as its quality gate and, beside it, builds, signs,
-   notarizes and checks every installer. The release is published only once
-   both pass; if anything fails, nothing is published. It can also be started
-   by hand for an existing tag.
+   (`vX.Y.Z`) and starts the **Stable release** workflow. It builds, signs,
+   notarizes and checks every installer and, beside it, runs the CI on the
+   tagged commit as its quality gate, unless the pull request was up to date
+   with `main` and its CI already passed on the same files. The release is
+   published only once everything passes; if anything fails, nothing is
+   published. It can also be started by hand for an existing tag.
 3. Once the release is published, the macOS Intel build starts on its own and
    adds its DMG and ZIP to the published release. The download counters
    update automatically.

@@ -69,15 +69,16 @@ jobs:
       - run: npm run test:agreement:reference
         env:
           IMAGO_REFERENCE_PYTHON: python
-      # On pull requests every desktop flow runs once, on the installed
-      # package below; a release also runs them from source first.
-      - if: github.event_name != 'pull_request'
+      # On pull requests, and as a release's quality gate (inputs.ref), every
+      # desktop flow runs once, on the installed package below. Started by
+      # hand, they also run from source first and on every package format.
+      - if: github.event_name != 'pull_request' && !inputs.ref
         run: npm run test:desktop:all
       - run: npx electron-builder --${{ matrix.target }} --${{ matrix.arch }} --config build/electron-builder.cjs --publish never
       - name: Install and exercise current packages
         run: node scripts/packaged-e2e.mjs
         env:
-          IMAGO_PACKAGED_SMOKE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          IMAGO_PACKAGED_SMOKE: ${{ (github.event_name == 'pull_request' || inputs.ref) && '1' || '0' }}
       - run: node scripts/artifact-manifest.mjs release
       - uses: actions/upload-artifact@v7
         if: always()
