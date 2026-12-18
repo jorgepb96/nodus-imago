@@ -34,6 +34,47 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.22.0",
+    date: "2026-12-18",
+    highlights: [
+      {
+        scope: "ai",
+        category: "new",
+        es: "El chat muestra lo que hace en un globo aparte, abajo a la derecha: el plan, las búsquedas, las lecturas y los cálculos, ordenados por pregunta. La conversación queda solo con las preguntas y las respuestas, y el globo se puede minimizar.",
+        en: "The chat shows what it is doing in a panel of its own, at the bottom right: the plan, searches, readings and calculations, question by question. The conversation keeps only the questions and answers, and the panel can be minimised.",
+        fr: "Le chat montre ce qu’il fait dans un panneau à part, en bas à droite : le plan, les recherches, les lectures et les calculs, question par question. La conversation ne garde que les questions et les réponses, et le panneau peut être réduit.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Exporta una conversación del chat en Markdown, PDF o JSON estructurado, con las referencias o sin ellas. El plan, los cálculos y el razonamiento no se incluyen.",
+        en: "Export a chat conversation as Markdown, PDF or structured JSON, with or without its references. The plan, the calculations and the reasoning are left out.",
+        fr: "Exportez une conversation du chat en Markdown, PDF ou JSON structuré, avec ou sans ses références. Le plan, les calculs et le raisonnement ne sont pas inclus.",
+      },
+      {
+        scope: "ai",
+        category: "new",
+        es: "Copia una respuesta del chat sin referencias, con un botón nuevo junto al de copiar.",
+        en: "Copy a chat answer without its references, with a new button next to Copy.",
+        fr: "Copiez une réponse du chat sans ses références, avec un nouveau bouton à côté de Copier.",
+      },
+      {
+        scope: "ai",
+        category: "enhancement",
+        es: "Cada conversación tiene un solo plan, que el chat actualiza y amplía con cada pregunta en lugar de empezar otro.",
+        en: "Each conversation has a single plan, which the chat updates and extends with every question instead of starting another.",
+        fr: "Chaque conversation a un seul plan, que le chat met à jour et complète à chaque question au lieu d’en commencer un autre.",
+      },
+      {
+        scope: "ai",
+        category: "fix",
+        es: "El cuadro de texto del chat recupera su tamaño al enviar un texto largo o cambiar de conversación.",
+        en: "The chat's text box returns to its size after sending a long text or switching conversation.",
+        fr: "La zone de texte du chat retrouve sa taille après l’envoi d’un long texte ou un changement de conversation.",
+      },
+    ],
+  },
+  {
     version: "0.21.0",
     date: "2026-12-18",
     highlights: [

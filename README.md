@@ -91,7 +91,7 @@ Use your catalogue to ask questions such as how many photographs show bridges or
 
 ![Statistics: the photographs counted by heritage group](docs/screenshots/readme-statistics.png)
 
-The **chat** can run calculations over the records on your computer. You can check its answers against your own catalogue. The **Agreement** tool lets you compare model classifications with your own.
+The **chat** can run calculations over the records on your computer. You can check its answers against your own catalogue. Its plan, searches and calculations appear in an activity panel beside the conversation, which you can minimise. Export a conversation as Markdown, PDF or structured JSON, with or without its references. The **Agreement** tool lets you compare model classifications with your own.
 
 ### 6. Review optional AI suggestions
 

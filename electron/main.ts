@@ -1130,6 +1130,16 @@ app.whenReady().then(async () => {
         await fs.writeFile(target.filePath, "\ufeff" + data.text, "utf8");
         return target.filePath;
       }
+      if (command === "saveText") {
+        const data = safe as { fileName: string; format: "md" | "json"; text: string };
+        const target = await dialog.showSaveDialog(window, {
+          defaultPath: path.join(app.getPath("documents"), `${data.fileName.replace(/[\\/:*?"<>|]/g, "-")}.${data.format}`),
+          filters: [{ name: data.format === "md" ? "Markdown" : "JSON", extensions: [data.format] }],
+        });
+        if (target.canceled || !target.filePath) return null;
+        await fs.writeFile(target.filePath, data.text, "utf8");
+        return target.filePath;
+      }
       if (command === "chartCopy") {
         const data = safe as { png: Uint8Array; dpi: number };
         // With its scale, so what is pasted measures what it should on paper.
