@@ -29,6 +29,7 @@
     "dist:win": "npm run build && electron-builder --win --config build/electron-builder.cjs",
     "dist:linux": "npm run build && electron-builder --linux --config build/electron-builder.cjs",
     "postinstall": "node scripts/install-native.mjs",
+    "hooks:install": "node scripts/ai-attribution.mjs --install",
     "licenses": "node scripts/generate-licenses.mjs",
     "icons": "node scripts/icons.mjs",
     "prebuild": "npm run licenses && npm run icons",

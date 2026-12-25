@@ -158,7 +158,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - name: Repository automation tests
-        run: node --test scripts/test-cla.mjs scripts/test-cla-reminder.mjs scripts/test-pr-checks.mjs
+        run: node --test scripts/test-cla.mjs scripts/test-cla-reminder.mjs scripts/test-pr-checks.mjs scripts/test-ai-attribution.mjs
       - name: Every platform passed
         run: |
           test "${{ needs.static.result }}" = success
