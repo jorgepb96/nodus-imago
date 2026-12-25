@@ -1,0 +1,11 @@
+#!/bin/sh
+# nodus-imago-ai-attribution-hook
+# Removes AI tool and bot attributions from the commit message. Install it with
+# "npm run hooks:install". It never blocks a commit: without Node.js the message
+# stays as written, and the pull request check still reports it.
+if command -v node >/dev/null 2>&1; then
+  node "$(dirname "$0")/ai-attribution.mjs" --clean "$1" || true
+else
+  echo "Node.js not found: the commit message was not checked for AI attributions." >&2
+fi
+exit 0

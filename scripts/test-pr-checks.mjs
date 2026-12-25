@@ -565,7 +565,7 @@ test('additional required branch rules are respected and setup preserves CI and 
   assert.equal(h.comments.length, 0);
   const ruleset = JSON.parse(await readFile(new URL('../.github/rulesets/cla-main.json', import.meta.url), 'utf8'));
   const required = ruleset.rules.find(rule => rule.type === 'required_status_checks').parameters.required_status_checks;
-  assert.deepEqual(required.map(check => check.context).sort(), ['CLA / signature', 'Issue linked', 'test']);
+  assert.deepEqual(required.map(check => check.context).sort(), ['CLA / signature', 'Issue linked', 'No AI attribution', 'test']);
   assert.ok(required.every(check => check.integration_id === 15368));
   assert.ok(h.writes.every(write => write.type === 'status'));
   assert.ok(COMMENT_MARKER.startsWith('<!--'));

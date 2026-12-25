@@ -69,6 +69,9 @@ login, name and email above. A similar name or login on another account does
 not qualify. Copilot cannot provide an acceptance signature or replace the
 human PR author; every human author and coauthor remains subject to the gate.
 
+The separate [AI attribution check](ai-attribution.md) asks contributors to
+remove tool attributions before merging. This list only decides who must sign.
+
 These are tool attributions, not human signatures or proof of authorship. The
 human PR author is always checked even if every commit is attributed to a tool.
 Do not exempt an account based just on its name, a `[bot]` suffix, or a PR label.

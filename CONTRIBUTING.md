@@ -161,8 +161,8 @@ Keep each pull request focused on one coherent change. In the pull request:
 - Call out migrations, privacy effects, network access, or compatibility risks.
 - Update documentation, translations, and release notes when behavior changes.
 
-All required checks, **test**, **Issue linked** and **CLA / signature**, must
-pass. Every human author and coauthor must accept the
+All required checks, **test**, **Issue linked**, **CLA / signature** and
+**No AI attribution**, must pass. Every human author and coauthor must accept the
 [Contributor License Agreement](CLA.md) before a pull request can be merged.
 Maintainers may ask for a smaller scope, additional tests, or changes needed to
 preserve the project's privacy and evidence standards.
@@ -183,6 +183,24 @@ the retry option and PR number. Successful CI jobs are retained; CLA and
 external checks follow their own instructions.
 
 Maintainer setup and operation: [PR checks automation](docs/pr-checks.md).
+
+### AI tools and commit credit
+
+AI-assisted contributions are welcome, but commits are credited only to the
+people responsible for them. The **No AI attribution** check fails when a commit
+or the PR description credits an AI tool or a bot, for example with a
+`Co-authored-by` line for Claude, Codex or Copilot, or a "Generated with" footer.
+The bot then comments on the PR with the lines to remove and the commands to do
+it. You can still explain in your own words that you used an AI tool, and human
+coauthors must stay credited.
+
+Run this once in your clone to have those lines removed as you commit:
+
+```bash
+npm run hooks:install
+```
+
+Details: [AI attribution check](docs/ai-attribution.md).
 
 ## Licensing
 
@@ -212,7 +230,7 @@ account mappings, incomplete contributor data, and unsigned accounts block the
 check. Maintainers must accept too. AI-assisted contributions are welcome: the
 person submitting them must review them, accept the CLA, and have the authority
 to grant the required rights. Recognized Claude/Codex/Copilot tool attributions do not
-need a separate signature; they never exempt the responsible human or another
+need a separate signature, although **No AI attribution** asks for their removal; they never exempt the responsible human or another
 human coauthor. Unrecognized or misattributed identities must be corrected;
 never remove a real author's attribution to avoid obtaining their acceptance.
 See the exact recognized tool identities in
